@@ -1,0 +1,38 @@
+# ---- Flutter / Dart ----
+.dart_tool/
+.packages
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+pubspec.lock
+**/ios/Pods/
+**/android/.gradle/
+**/android/app/build/
+**/android/local.properties
+
+# ---- IDE ----
+.idea/
+.vscode/
+*.iml
+*.swp
+
+# ---- 本地环境与密钥 ----
+.env
+.env.*
+!.env.example
+**/secrets.dart
+supabase/.env
+
+# ---- 日志与临时 ----
+*.log
+.tmp/
+.tmp-tool-results/
+
+# ---- 操作系统 ----
+.DS_Store
+Thumbs.db
+
+# ---- 数据库本地文件（开发期）----
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal

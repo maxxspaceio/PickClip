@@ -1,0 +1,60 @@
+# Weaveclip · 织藏
+
+> 多端 AI 剪藏与个人知识库：把网页、文章、视频、帖子收进一处，自动摘要、分类、打标签，全文 + 语义检索，跨端云端同步，数据可导入导出。
+
+## 名称释义
+
+| 语言 | 名称 | 含义 |
+|------|------|------|
+| English | **Weaveclip** | `weave`（编织）+ `clip`（剪藏）：把零散收藏编织成一张知识网络 |
+| 中文 | **织藏** | 织合内容，收藏成库；与英文名呼应 |
+
+- 仓库名（GitHub）：`weaveclip`
+- 一句话定位：Clip it, weave it, find it.（剪下来，织成网，找得到。）
+
+## 核心功能
+
+- **多端采集**：Windows 桌面、iOS、Android（Flutter 一套代码）；浏览器扩展后续接入
+- **结构化留存**：正文 + 原网址 + 标题 + 站点 + 时间 + 标签 + 高亮 + 截图 + 摘要
+- **AI 自动整理**：摘要、自动分类、自动打标签；云端 API 默认，本地小模型可插拔
+- **强搜索**：全文检索（FTS5）+ pgvector 语义向量检索 + 标签/站点/时间过滤
+- **云端同步**：Supabase（Auth + PostgreSQL + RLS + Realtime + Storage + Edge Functions）
+- **开放数据**：导入书签 HTML / CSV / 链接列表；导出 JSON / Markdown / CSV / PDF / HTML 存档
+
+## 技术栈（已确认）
+
+| 层 | 选型 |
+|----|------|
+| 客户端框架 | Flutter（Dart）：Windows / iOS / Android |
+| 本地存储 | SQLite（drift / sqflite）+ FTS5；本地向量索引 sqlite-vec / LanceDB |
+| 后端 BaaS | Supabase：Auth、PostgreSQL、pgvector、Realtime、Storage、Edge Functions |
+| AI | 云端大模型 API（摘要/分类/标签/embedding）；Provider 接口抽象，预留本地量化小模型 |
+| 浏览器扩展 | TypeScript MV3（二期），复用同一数据模型与后端 API |
+
+## 目录结构
+
+```
+weaveclip/
+├── app/                  # Flutter 客户端（Windows / iOS / Android）
+├── packages/             # 共享 Dart 包：数据模型、解析、同步、搜索客户端
+├── docs/                 # 产品与技术方案、设计文档
+├── assets/logo/          # Logo 资源
+├── scripts/              # 工程脚本（初始化、导入导出、索引重建等）
+└── README.md
+```
+
+## 开发路线
+
+- **阶段 1 MVP**：三端剪藏闭环 + Supabase 账号同步 + 基础全文搜索 + 书签/CSV 导入 + JSON/MD/CSV 导出
+- **阶段 2**：自动分类、语义向量搜索、站点适配器（视频 / 社交长帖 / 开发者站点 / PDF）
+- **阶段 3**：分享扩展打磨、冲突合并与版本历史、本地小模型 Provider
+- **阶段 4**：更多导入来源与导出格式、本地优先同步、开放 API
+
+## 文档
+
+- [产品与技术方案](../多端剪藏软件-产品与技术方案.md)（项目根目录上级）
+- [命名与品牌方案](./docs/naming-and-brand.md)
+
+## 许可证
+
+待定（建议 MIT / Apache-2.0，开源前确认）。
