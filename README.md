@@ -39,6 +39,7 @@ weaveclip/
 ├── packages/             # 共享 Dart 包：数据模型、解析、同步、搜索客户端
 ├── docs/                 # 产品与技术方案、设计文档
 ├── assets/logo/          # Logo 资源
+├── supabase/             # Supabase 迁移脚本（表结构、RLS、pgvector、Realtime）
 ├── scripts/              # 工程脚本（初始化、导入导出、索引重建等）
 └── README.md
 ```
