@@ -1,6 +1,6 @@
 import '../local/local_store.dart';
 import '../models/clip_item.dart';
-import '../remote/supabase_items_api.dart';
+import '../remote/supabase_items_api.dart' show SemanticMatch, SupabaseItemsApi;
 
 /// Reads/writes clipped items. Local cache is the source of truth offline;
 /// the remote Supabase table mirrors it once signed in. Every remote call is
@@ -59,6 +59,47 @@ class ItemRepository {
     await _runRemote(() => _remote!.tombstone(id));
   }
 
+  /// Best-effort write of an item's embedding to the remote `embeddings`
+  /// table. Failures are recorded but never block clipping.
+  Future<void> upsertEmbedding({
+    required String itemId,
+    required List<double> vector,
+    required String model,
+    required int dims,
+  }) async {
+    final remote = _remote;
+    if (remote == null) return;
+    await _runRemote(() => remote.upsertEmbedding(
+          itemId: itemId,
+          vector: vector,
+          model: model,
+          dims: dims,
+        ));
+  }
+
+  /// Semantic search via the `match_items` RPC. Returns an empty list when
+  /// offline, unsigned in, or the RPC fails; keyword search still works.
+  Future<List<SemanticMatch>> semanticSearch({
+    required List<double> queryEmbedding,
+    int matchCount = 20,
+    double minSimilarity = 0.35,
+  }) async {
+    final remote = _remote;
+    if (remote == null) return const [];
+    try {
+      final matches = await remote.semanticSearch(
+        queryEmbedding: queryEmbedding,
+        matchCount: matchCount,
+        minSimilarity: minSimilarity,
+      );
+      lastError = null;
+      return matches;
+    } catch (e) {
+      lastError = e;
+      return const [];
+    }
+  }
+
   Future<void> _runRemote(Future<void> Function() action) async {
     if (_remote == null) return;
     try {
@@ -67,6 +108,39 @@ class ItemRepository {
     } catch (e) {
       lastError = e;
     }
+  }
+
+  /// Merges keyword hits with semantic hits: keyword matches keep their
+  /// order; semantic-only items are appended sorted by similarity descending.
+  /// Duplicates and ids not present in the cache are dropped.
+  static List<ClipItem> mergeSearchResults(
+    List<ClipItem> keyword,
+    List<SemanticMatch> semantic,
+    List<ClipItem> cache,
+  ) {
+    final byId = {for (final e in cache) e.id: e};
+    final seen = <String>{};
+    final result = <ClipItem>[];
+    for (final item in keyword) {
+      if (seen.add(item.id)) result.add(item);
+    }
+    // Dedupe semantic hits by itemId, keeping the highest similarity.
+    final best = <String, SemanticMatch>{};
+    for (final m in semantic) {
+      final existing = best[m.itemId];
+      if (existing == null || m.similarity > existing.similarity) {
+        best[m.itemId] = m;
+      }
+    }
+    final semanticOnly = best.values
+        .where((m) => !seen.contains(m.itemId) && byId.containsKey(m.itemId))
+        .toList()
+      ..sort((a, b) => b.similarity.compareTo(a.similarity));
+    for (final m in semanticOnly) {
+      result.add(byId[m.itemId]!);
+      seen.add(m.itemId);
+    }
+    return result;
   }
 
   /// Client-side keyword search over cached items (title, excerpt, content,

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
+import '../core/env.dart';
 import '../core/utils/url_normalizer.dart';
 import '../data/models/clip_item.dart';
 import '../data/remote/auth_service.dart';
@@ -11,6 +12,7 @@ import '../data/remote/supabase_client.dart';
 import '../data/remote/supabase_items_api.dart';
 import '../data/repositories/item_repository.dart';
 import '../services/ai/ai_service.dart';
+import '../services/ai/embedding_provider.dart';
 import '../services/import_export/exporter.dart';
 import '../services/import_export/importer.dart';
 
@@ -21,12 +23,14 @@ class ClipStore extends ChangeNotifier {
     ItemRepository? repository,
     AuthService? auth,
     AiService? aiService,
+    EmbeddingProvider? embedder,
     Exporter? exporter,
     Importer? importer,
   })  : _auth = auth ?? AuthService(),
         _repository = repository ??
             ItemRepository(remote: ClipStore._defaultRemote()),
         ai = aiService ?? AiService(),
+        embedder = embedder ?? const CloudEmbeddingProvider(),
         exporter = exporter ?? Exporter(),
         importer = importer ?? Importer() {
     _authSub = _auth.authStateChanges.listen((_) {
@@ -37,6 +41,7 @@ class ClipStore extends ChangeNotifier {
   final AuthService _auth;
   final ItemRepository _repository;
   final AiService ai;
+  final EmbeddingProvider embedder;
   final Exporter exporter;
   final Importer importer;
 
@@ -45,11 +50,24 @@ class ClipStore extends ChangeNotifier {
   String _query = '';
   bool _loading = false;
 
+  /// Semantic hits from the last RPC search, itemId -> similarity.
+  final Map<String, double> _semanticMatches = {};
+  Timer? _searchDebounce;
+  int _searchToken = 0;
+
   RealtimeChannel? _changesChannel;
   StreamSubscription<AuthState>? _authSub;
 
   List<ClipItem> get items => List.unmodifiable(_items);
-  List<ClipItem> get filtered => _repository.search(_items, _query);
+  List<ClipItem> get filtered {
+    final keyword = _repository.search(_items, _query);
+    if (_semanticMatches.isEmpty) return keyword;
+    final semantic = _semanticMatches.entries
+        .map((e) => SemanticMatch(itemId: e.key, similarity: e.value))
+        .toList();
+    return ItemRepository.mergeSearchResults(keyword, semantic, _items);
+  }
+
   String get query => _query;
   bool get loading => _loading;
 
@@ -66,13 +84,50 @@ class ClipStore extends ChangeNotifier {
     _loading = true;
     notifyListeners();
     _items = await _repository.fetchAll();
+    _semanticMatches.clear();
     _loading = false;
     _subscribeRemote();
     notifyListeners();
+    if (_query.trim().isNotEmpty) _scheduleSemanticSearch();
   }
 
   void setQuery(String value) {
     _query = value;
+    notifyListeners();
+    _scheduleSemanticSearch();
+  }
+
+  /// Debounced semantic search: embed the query and call `match_items` once
+  /// the user stops typing. Keyword results stay visible meanwhile.
+  void _scheduleSemanticSearch() {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 350), _runSemanticSearch);
+  }
+
+  Future<void> _runSemanticSearch() async {
+    final q = _query.trim();
+    if (q.isEmpty || !isSignedIn) {
+      if (_semanticMatches.isNotEmpty) {
+        _semanticMatches.clear();
+        notifyListeners();
+      }
+      return;
+    }
+    final token = ++_searchToken;
+    final vector = await embedder.embed(q);
+    if (token != _searchToken) return; // a newer query superseded this one
+    if (vector.isEmpty) {
+      if (_semanticMatches.isNotEmpty) {
+        _semanticMatches.clear();
+        notifyListeners();
+      }
+      return;
+    }
+    final matches = await _repository.semanticSearch(queryEmbedding: vector);
+    if (token != _searchToken) return;
+    _semanticMatches
+      ..clear()
+      ..addEntries(matches.map((m) => MapEntry(m.itemId, m.similarity)));
     notifyListeners();
   }
 
@@ -106,8 +161,30 @@ class ClipStore extends ChangeNotifier {
       updatedAt: now,
     );
     await _repository.add(item);
+    await _embedAndStore(item);
     await load();
     return item;
+  }
+
+  /// Best-effort embedding write for the newly clipped item. Failures are
+  /// swallowed: semantic search simply falls back to keywords.
+  Future<void> _embedAndStore(ClipItem item) async {
+    if (!isSignedIn) return;
+    final text = [
+      item.title,
+      item.excerpt ?? '',
+      item.content ?? '',
+    ].where((s) => s.trim().isNotEmpty).join('\n');
+    if (text.trim().isEmpty) return;
+    final vector = await embedder.embed(text);
+    if (vector.isEmpty) return;
+    if (vector.length != Env.cloudEmbeddingDims) return; // dimension mismatch
+    await _repository.upsertEmbedding(
+      itemId: item.id,
+      vector: vector,
+      model: Env.cloudEmbeddingModel,
+      dims: Env.cloudEmbeddingDims,
+    );
   }
 
   Future<ClipItem?> getById(String id) => _repository.getById(id);
@@ -176,6 +253,7 @@ class ClipStore extends ChangeNotifier {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _authSub?.cancel();
     _changesChannel?.unsubscribe();
     super.dispose();

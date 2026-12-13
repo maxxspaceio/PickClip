@@ -3,6 +3,14 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/clip_item.dart';
 import 'association_parser.dart';
 
+/// One semantic-search hit returned by the `match_items` RPC.
+class SemanticMatch {
+  const SemanticMatch({required this.itemId, required this.similarity});
+
+  final String itemId;
+  final double similarity;
+}
+
 /// Remote read/write against the Supabase `items` table and its tag /
 /// collection links.
 ///
@@ -57,6 +65,55 @@ class SupabaseItemsApi {
         .update({'deleted_at': DateTime.now().toUtc().toIso8601String()})
         .eq('id', id);
   }
+
+  /// Replaces the embedding row for an item (re-embedding after an edit).
+  /// The vector must match the column dimension (1024 for bge-m3).
+  Future<void> upsertEmbedding({
+    required String itemId,
+    required List<double> vector,
+    required String model,
+    required int dims,
+  }) async {
+    await _client.from('embeddings').delete().eq('item_id', itemId);
+    await _client.from('embeddings').insert({
+      'user_id': _userId,
+      'item_id': itemId,
+      'embedding': _vectorLiteral(vector),
+      'embedding_model': model,
+      'dims': dims,
+    });
+  }
+
+  /// Calls the `match_items` RPC and returns hits ordered by similarity.
+  Future<List<SemanticMatch>> semanticSearch({
+    required List<double> queryEmbedding,
+    int matchCount = 20,
+    double minSimilarity = 0.35,
+  }) async {
+    final rows = await _client.rpc(
+      'match_items',
+      params: {
+        'query_embedding': _vectorLiteral(queryEmbedding),
+        'match_count': matchCount,
+        'min_similarity': minSimilarity,
+      },
+    );
+    final matches = <SemanticMatch>[];
+    for (final raw in (rows as List)) {
+      final row = Map<String, dynamic>.from(raw as Map);
+      matches.add(
+        SemanticMatch(
+          itemId: row['item_id'] as String,
+          similarity: (row['similarity'] as num?)?.toDouble() ?? 0,
+        ),
+      );
+    }
+    return matches;
+  }
+
+  /// pgvector accepts a bracketed comma-separated literal, e.g. [0.1,0.2].
+  static String _vectorLiteral(List<double> v) =>
+      '[${v.map((e) => e.toString()).join(',')}]';
 
   /// Ensures a tag row exists per tag name, then replaces `item_tags` links.
   Future<void> _syncTags(ClipItem item) async {

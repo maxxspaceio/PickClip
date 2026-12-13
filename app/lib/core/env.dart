@@ -23,6 +23,25 @@ class Env {
   static const String cloudAiModel =
       String.fromEnvironment('CLOUD_AI_MODEL', defaultValue: 'deepseek-chat');
 
+  /// Embedding endpoint for semantic search. Defaults to the same base URL as
+  /// the chat API; point it at an embedding-capable service (豆包 Ark
+  /// doubao-embedding, OpenAI text-embedding-3-small, etc.).
+  /// Leave CLOUD_EMBEDDING_API_KEY empty to reuse CLOUD_AI_API_KEY.
+  static const String cloudEmbeddingApiKey =
+      String.fromEnvironment('CLOUD_EMBEDDING_API_KEY', defaultValue: '');
+  static const String cloudEmbeddingBaseUrl = String.fromEnvironment(
+    'CLOUD_EMBEDDING_BASE_URL',
+    defaultValue: '',
+  );
+
+  /// Embedding model name. Defaults to bge-m3 (1024 dims), matching the
+  /// `vector(1024)` column in 0001_init.sql. Switching to a 1536-dim model
+  /// requires altering the embeddings column and match_items signature.
+  static const String cloudEmbeddingModel =
+      String.fromEnvironment('CLOUD_EMBEDDING_MODEL', defaultValue: 'bge-m3');
+  static const int cloudEmbeddingDims =
+      int.fromEnvironment('CLOUD_EMBEDDING_DIMS', defaultValue: 1024);
+
   static bool get hasSupabase =>
       supabaseUrl.isNotEmpty && supabaseAnonKey.isNotEmpty;
 }

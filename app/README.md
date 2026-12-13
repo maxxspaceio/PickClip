@@ -72,8 +72,15 @@ flutter run --dart-define=SUPABASE_URL=https://xxx.supabase.co \
   --dart-define=SUPABASE_ANON_KEY=your-key \
   --dart-define=CLOUD_AI_API_KEY=sk-xxx \
   --dart-define=CLOUD_AI_BASE_URL=https://api.deepseek.com \
-  --dart-define=CLOUD_AI_MODEL=deepseek-chat
+  --dart-define=CLOUD_AI_MODEL=deepseek-chat \
+  --dart-define=CLOUD_EMBEDDING_API_KEY=sk-xxx \
+  --dart-define=CLOUD_EMBEDDING_BASE_URL=https://your-embedding-endpoint \
+  --dart-define=CLOUD_EMBEDDING_MODEL=bge-m3
 ```
+
+> 语义搜索需要一个支持 `/embeddings` 的端点（豆包 Ark、OpenAI 等）。
+> 不配置时剪藏与关键词搜索照常工作，只是不做向量检索。
+> 默认 `bge-m3` 1024 维，与 SQL 的 `vector(1024)` 一致；换 1536/2048 维模型需同步改 `embeddings` 列与 `match_items` 签名。
 
 ## 已实现 vs. 待接入
 
@@ -86,10 +93,10 @@ flutter run --dart-define=SUPABASE_URL=https://xxx.supabase.co \
 - Supabase Auth：邮箱密码登录 / 注册 / 退出，会话状态变化自动刷新缓存
 - Supabase 条目读写：远程拉取（含标签 / 集合关联扁平化）、插入 / 更新 / 软删除墓碑；标签行与 `item_tags`、集合行与 `item_collections` 链接同步；离线时本地缓存优先，远程失败记入 `lastSyncError`
 - Realtime 订阅 `items` 表变更，多端增量刷新
+- 语义检索：云端 `/embeddings` 生成向量并写入 `embeddings` 表；搜索时调用 `match_items` RPC，关键词结果与语义命中合并去重，未配置或失败时静默回退关键词，含单元测试
 - Supabase 表 / RLS / pgvector / Realtime 对应 SQL（见 `../supabase/migrations/0001_init.sql`）
 
 **下一步待补**
-- pgvector 语义搜索 RPC 客户端接入（`match_items`）与 embedding 写入
 - drift/SQLite 替换 JSON 文件缓存；本地向量索引（sqlite-vec / LanceDB）
 - 浏览器扩展（TypeScript MV3）复用同一数据模型与 API
 - 文件选择器接入（file_picker）开放书签 / CSV 导入到界面
