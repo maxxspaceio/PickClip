@@ -58,13 +58,17 @@ flutter build ios
 | `SUPABASE_URL` | Supabase 项目地址；留空则进入本地模式，远程读写跳过 |
 | `SUPABASE_ANON_KEY` | Supabase anon / publishable key |
 | `CLOUD_AI_API_KEY` | 云端大模型 API Key（可选，未配置时 AI 返回空结果） |
-| `CLOUD_AI_BASE_URL` | 云端模型接口地址（可选） |
+| `CLOUD_AI_BASE_URL` | OpenAI 兼容接口地址，默认 `https://api.deepseek.com` |
+| `CLOUD_AI_MODEL` | 模型名，默认 `deepseek-chat`（豆包 Ark / OpenAI 等填各自模型） |
 
 示例：
 
 ```bash
 flutter run --dart-define=SUPABASE_URL=https://xxx.supabase.co \
-  --dart-define=SUPABASE_ANON_KEY=your-key
+  --dart-define=SUPABASE_ANON_KEY=your-key \
+  --dart-define=CLOUD_AI_API_KEY=sk-xxx \
+  --dart-define=CLOUD_AI_BASE_URL=https://api.deepseek.com \
+  --dart-define=CLOUD_AI_MODEL=deepseek-chat
 ```
 
 ## 已实现 vs. 待接入
@@ -73,11 +77,11 @@ flutter run --dart-define=SUPABASE_URL=https://xxx.supabase.co \
 - 条目模型、本地缓存仓库、关键词全文搜索、URL 规范化去重
 - 列表 / 详情 / 手动剪藏 / 标签 / 集合 / 设置页面与路由
 - AI Provider 抽象（云端、本地两套实现契约），设置可切换后端
+- 云端 Provider 真实调用 OpenAI 兼容 `/chat/completions`，结构化 JSON 解析（摘要 / 分类 / 标签），失败静默降级，含单元测试
 - 导出 JSON / Markdown / CSV；导入书签 HTML 与链接列表解析
 - Supabase Auth / 表 / RLS / pgvector / Realtime 对应 SQL（见 `../supabase/migrations/0001_init.sql`）
 
 **下一步待补**
-- 真实云端 LLM HTTP 调用与结构化 JSON 解析
 - pgvector 语义搜索 RPC 客户端接入（`match_items`）
 - drift/SQLite 替换 JSON 文件缓存；本地向量索引（sqlite-vec / LanceDB）
 - 浏览器扩展（TypeScript MV3）复用同一数据模型与 API
