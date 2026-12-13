@@ -1,0 +1,37 @@
+name: weaveclip
+description: "Weaveclip · 织藏 — multi-platform AI web clipper and personal knowledge base"
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.14.3
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+
+  # Backend: Supabase (Auth, Postgres, pgvector, Realtime, Storage)
+  supabase_flutter: ^2.8.0
+
+  # Navigation
+  go_router: ^14.6.0
+
+  # Local settings / lightweight cache
+  shared_preferences: ^2.3.4
+
+  # Content hash, unique ids, local file paths
+  crypto: ^3.0.6
+  uuid: ^4.5.1
+  path_provider: ^2.1.5
+  path: ^1.9.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - ../assets/logo/logo-main.png

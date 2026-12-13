@@ -1,0 +1,86 @@
+# Weaveclip App（Flutter 客户端）
+
+多端 AI 剪藏与个人知识库的 Flutter 工程，覆盖 **Windows 桌面、iOS、Android**（同一套 Dart 代码）。
+
+## 目录结构
+
+```
+lib/
+├── main.dart                      # 启动入口：初始化 Supabase + ClipStore
+├── app/
+│   ├── app.dart                   # MaterialApp.router
+│   ├── router.dart                # go_router 路由表
+│   └── theme.dart                 # 品牌配色与主题
+├── core/
+│   ├── env.dart                   # 构建期环境变量（Supabase / AI Key）
+│   ├── result.dart                # Result<T> 错误包装
+│   └── utils/url_normalizer.dart  # URL 规范化 + 正文哈希去重
+├── data/
+│   ├── models/                    # 与 Supabase 表对应的领域模型
+│   ├── remote/supabase_client.dart# Supabase 单例封装（未配置时本地模式）
+│   ├── local/local_store.dart     # JSON 文件本地缓存（后续可换 drift/SQLite）
+│   └── repositories/item_repository.dart  # 条目读写 + 本地关键词搜索
+├── services/
+│   ├── ai/                        # AI Provider 接口 + 云端 / 本地实现 + AiService
+│   └── import_export/             # Exporter（JSON/Markdown/CSV）+ Importer（书签 HTML/链接列表）
+├── state/clip_store.dart          # ChangeNotifier 应用状态，串联仓库与服务
+└── features/
+    ├── home/                      # 条目列表 + 搜索
+    ├── detail/                    # 条目详情
+    ├── capture/                   # 手动剪藏链接
+    ├── tags/                      # 标签视图
+    ├── collections/               # 分类集合视图
+    └── settings/                  # 后端状态、AI 后端切换、导出
+```
+
+## 运行
+
+前置：Flutter SDK 3.50+，Dart 3.14+。
+
+```bash
+cd app
+flutter pub get
+flutter run            # 连接的设备上运行（Windows / iOS / Android）
+```
+
+平台构建：
+
+```bash
+flutter build windows
+flutter build apk
+flutter build ios
+```
+
+## 环境变量（构建期，`--dart-define` 传入）
+
+| 变量 | 说明 |
+|------|------|
+| `SUPABASE_URL` | Supabase 项目地址；留空则进入本地模式，远程读写跳过 |
+| `SUPABASE_ANON_KEY` | Supabase anon / publishable key |
+| `CLOUD_AI_API_KEY` | 云端大模型 API Key（可选，未配置时 AI 返回空结果） |
+| `CLOUD_AI_BASE_URL` | 云端模型接口地址（可选） |
+
+示例：
+
+```bash
+flutter run --dart-define=SUPABASE_URL=https://xxx.supabase.co \
+  --dart-define=SUPABASE_ANON_KEY=your-key
+```
+
+## 已实现 vs. 待接入
+
+**已实现（MVP 骨架，静态分析与单元测试通过）**
+- 条目模型、本地缓存仓库、关键词全文搜索、URL 规范化去重
+- 列表 / 详情 / 手动剪藏 / 标签 / 集合 / 设置页面与路由
+- AI Provider 抽象（云端、本地两套实现契约），设置可切换后端
+- 导出 JSON / Markdown / CSV；导入书签 HTML 与链接列表解析
+- Supabase Auth / 表 / RLS / pgvector / Realtime 对应 SQL（见 `../supabase/migrations/0001_init.sql`）
+
+**下一步待补**
+- 真实云端 LLM HTTP 调用与结构化 JSON 解析
+- pgvector 语义搜索 RPC 客户端接入（`match_items`）
+- drift/SQLite 替换 JSON 文件缓存；本地向量索引（sqlite-vec / LanceDB）
+- 浏览器扩展（TypeScript MV3）复用同一数据模型与 API
+- 文件选择器接入（file_picker）开放书签 / CSV 导入到界面
+- 分享扩展（iOS Share Extension、Android Intent）
+- 冲突字段级合并与版本历史界面
