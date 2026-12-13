@@ -20,7 +20,7 @@ lib/
 │   ├── remote/
 │   │   ├── supabase_client.dart    # Supabase 单例封装（未配置时本地模式）
 │   │   ├── auth_service.dart      # 邮箱密码登录 / 注册 / 退出封装
-│   │   ├── supabase_items_api.dart# 条目远程读写 + 标签关联同步
+│   │   ├── supabase_items_api.dart# 条目远程读写 + 标签 / 集合关联同步
 │   │   └── association_parser.dart # PostgREST 嵌套关联行扁平化（纯函数，可测试）
 │   ├── local/local_store.dart     # JSON 文件本地缓存（后续可换 drift/SQLite）
 │   └── repositories/item_repository.dart  # 条目读写 + 本地关键词搜索
@@ -84,12 +84,11 @@ flutter run --dart-define=SUPABASE_URL=https://xxx.supabase.co \
 - 云端 Provider 真实调用 OpenAI 兼容 `/chat/completions`，结构化 JSON 解析（摘要 / 分类 / 标签），失败静默降级，含单元测试
 - 导出 JSON / Markdown / CSV；导入书签 HTML 与链接列表解析
 - Supabase Auth：邮箱密码登录 / 注册 / 退出，会话状态变化自动刷新缓存
-- Supabase 条目读写：远程拉取（含标签关联扁平化）、插入 / 更新 / 软删除墓碑；标签行与 `item_tags` 链接同步；离线时本地缓存优先，远程失败记入 `lastSyncError`
+- Supabase 条目读写：远程拉取（含标签 / 集合关联扁平化）、插入 / 更新 / 软删除墓碑；标签行与 `item_tags`、集合行与 `item_collections` 链接同步；离线时本地缓存优先，远程失败记入 `lastSyncError`
 - Realtime 订阅 `items` 表变更，多端增量刷新
 - Supabase 表 / RLS / pgvector / Realtime 对应 SQL（见 `../supabase/migrations/0001_init.sql`）
 
 **下一步待补**
-- 集合关联（`item_collections`）远程链接同步；当前分类路径只写在条目行 `category_path`
 - pgvector 语义搜索 RPC 客户端接入（`match_items`）与 embedding 写入
 - drift/SQLite 替换 JSON 文件缓存；本地向量索引（sqlite-vec / LanceDB）
 - 浏览器扩展（TypeScript MV3）复用同一数据模型与 API

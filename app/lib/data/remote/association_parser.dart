@@ -42,3 +42,43 @@ class AssociationCodec {
     return ids;
   }
 }
+
+/// Pure reconciliation for name-based link sync (tags / collections).
+///
+/// Given desired names and existing remote rows (each with `id` and `name`),
+/// returns the names that are missing remotely and the name→id map for rows
+/// already present. The caller inserts the missing rows, merges the returned
+/// ids into the map, then writes link rows.
+class NameReconciliation {
+  const NameReconciliation({required this.missing, required this.nameToId});
+
+  /// Desired names not yet present remotely (trimmed, de-duplicated).
+  final List<String> missing;
+
+  /// Existing remote name → id map.
+  final Map<String, String> nameToId;
+}
+
+NameReconciliation reconcileNames(
+  List<String> desiredNames,
+  List<Map<String, dynamic>> existing,
+) {
+  final nameToId = <String, String>{};
+  for (final row in existing) {
+    final name = row['name']?.toString().trim();
+    final id = row['id']?.toString();
+    if (name != null && name.isNotEmpty && id != null && id.isNotEmpty) {
+      nameToId[name] = id;
+    }
+  }
+
+  final missing = <String>[];
+  final seen = <String>{};
+  for (final raw in desiredNames) {
+    final name = raw.trim();
+    if (name.isEmpty || seen.contains(name)) continue;
+    seen.add(name);
+    if (!nameToId.containsKey(name)) missing.add(name);
+  }
+  return NameReconciliation(missing: missing, nameToId: nameToId);
+}

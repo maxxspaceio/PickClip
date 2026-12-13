@@ -3,11 +3,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/clip_item.dart';
 import 'association_parser.dart';
 
-/// Remote read/write against the Supabase `items` table and its tag links.
+/// Remote read/write against the Supabase `items` table and its tag /
+/// collection links.
 ///
 /// RLS already scopes every row to `auth.uid()`, so the API never filters by
-/// user id explicitly. Collection links are not synced in the MVP: the
-/// category path lives on the item row (`category_path`); see app README.
+/// user id explicitly. The category path also lives on the item row
+/// (`category_path`); collection links are synced separately here.
 class SupabaseItemsApi {
   SupabaseItemsApi(this._client);
 
@@ -41,10 +42,12 @@ class SupabaseItemsApi {
     return items;
   }
 
-  /// Inserts or updates the item row, then reconciles its tag links.
+  /// Inserts or updates the item row, then reconciles its tag and collection
+  /// links.
   Future<void> upsertItem(ClipItem item) async {
     await _client.from('items').upsert(item.toRow());
     await _syncTags(item);
+    await _syncCollections(item);
   }
 
   /// Marks the item as deleted on the remote (soft-delete tombstone).
@@ -58,34 +61,31 @@ class SupabaseItemsApi {
   /// Ensures a tag row exists per tag name, then replaces `item_tags` links.
   Future<void> _syncTags(ClipItem item) async {
     await _client.from('item_tags').delete().eq('item_id', item.id);
-    if (item.tagIds.isEmpty) return;
+    final desired = _normalizedNames(item.tagIds);
+    if (desired.isEmpty) return;
 
     final existing = await _client
         .from('tags')
         .select('id, name')
         .eq('user_id', _userId);
-    final byName = <String, String>{
-      for (final tag in existing)
-        tag['name'] as String: tag['id'] as String,
-    };
+    final plan = reconcileNames(desired, existing);
+    final byName = Map<String, String>.from(plan.nameToId);
 
-    for (final name in item.tagIds) {
-      if (!byName.containsKey(name)) {
-        final inserted = await _client
-            .from('tags')
-            .insert({
-              'user_id': _userId,
-              'name': name,
-              'is_auto': true,
-            })
-            .select()
-            .single();
-        byName[name] = inserted['id'] as String;
-      }
+    for (final name in plan.missing) {
+      final inserted = await _client
+          .from('tags')
+          .insert({
+            'user_id': _userId,
+            'name': name,
+            'is_auto': true,
+          })
+          .select()
+          .single();
+      byName[name] = inserted['id'] as String;
     }
 
     final links = [
-      for (final name in item.tagIds)
+      for (final name in desired)
         {
           'item_id': item.id,
           'tag_id': byName[name],
@@ -93,5 +93,56 @@ class SupabaseItemsApi {
         },
     ];
     await _client.from('item_tags').insert(links);
+  }
+
+  /// Ensures a collection row exists per collection name, then replaces
+  /// `item_collections` links.
+  Future<void> _syncCollections(ClipItem item) async {
+    await _client.from('item_collections').delete().eq('item_id', item.id);
+    final desired = _normalizedNames(item.collectionIds);
+    if (desired.isEmpty) return;
+
+    final existing = await _client
+        .from('collections')
+        .select('id, name')
+        .eq('user_id', _userId);
+    final plan = reconcileNames(desired, existing);
+    final byName = Map<String, String>.from(plan.nameToId);
+
+    for (final name in plan.missing) {
+      final inserted = await _client
+          .from('collections')
+          .insert({
+            'user_id': _userId,
+            'name': name,
+            'path': name,
+          })
+          .select()
+          .single();
+      byName[name] = inserted['id'] as String;
+    }
+
+    final links = [
+      for (final name in desired)
+        {
+          'item_id': item.id,
+          'collection_id': byName[name],
+          'source': 'manual',
+        },
+    ];
+    await _client.from('item_collections').insert(links);
+  }
+
+  /// Trims, de-duplicates and drops blank names from a local name list.
+  static List<String> _normalizedNames(List<String> names) {
+    final seen = <String>{};
+    final result = <String>[];
+    for (final raw in names) {
+      final name = raw.trim();
+      if (name.isEmpty || seen.contains(name)) continue;
+      seen.add(name);
+      result.add(name);
+    }
+    return result;
   }
 }

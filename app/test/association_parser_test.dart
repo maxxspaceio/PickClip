@@ -38,4 +38,24 @@ void main() {
     ];
     expect(AssociationCodec.idsFromLinks(links, 'collection_id'), ['c1', 'c2']);
   });
+
+  test('reconcileNames returns missing names and existing id map', () {
+    final existing = [
+      {'id': 'c1', 'name': 'AI'},
+      {'id': 'c2', 'name': '阅读'},
+    ];
+    final plan = reconcileNames(['AI', '收藏', '  阅读  ', '收藏'], existing);
+    expect(plan.missing, ['收藏']);
+    expect(plan.nameToId, {'AI': 'c1', '阅读': 'c2'});
+  });
+
+  test('reconcileNames ignores blank, duplicate and malformed rows', () {
+    final plan = reconcileNames(['', '  ', 'x'], [
+      {'id': 'c1', 'name': 'x'},
+      {'id': null, 'name': 'y'},
+      {'name': 'z'},
+    ]);
+    expect(plan.missing, isEmpty);
+    expect(plan.nameToId, {'x': 'c1'});
+  });
 }
