@@ -1,31 +1,33 @@
-import 'package:supabase_flutter/supabase_flutter.dart';
 import '../local/local_store.dart';
 import '../models/clip_item.dart';
-import '../remote/supabase_client.dart';
+import '../remote/supabase_items_api.dart';
 
 /// Reads/writes clipped items. Local cache is the source of truth offline;
-/// remote Supabase tables mirror it once signed in.
+/// the remote Supabase table mirrors it once signed in. Every remote call is
+/// best-effort: failures are recorded in [lastError] and the cache keeps
+/// working without a network connection.
 class ItemRepository {
-  ItemRepository({LocalStore? local}) : _local = local ?? LocalStore.instance;
+  ItemRepository({LocalStore? local, SupabaseItemsApi? remote})
+      : _local = local ?? LocalStore.instance,
+        _remote = remote;
 
   final LocalStore _local;
-  SupabaseClient? get _remote => SupabaseClientHolder.client;
+  final SupabaseItemsApi? _remote;
+
+  /// Last remote failure, for diagnostics in the settings screen. Null when
+  /// the last operation succeeded or no remote call was attempted.
+  Object? lastError;
 
   Future<List<ClipItem>> fetchAll() async {
-    // Remote pull (MVP best-effort; RLS already scopes rows to current user).
     if (_remote != null) {
       try {
-        final rows = await _remote!
-            .from('items')
-            .select()
-            .isFilter('deleted_at', null)
-            .order('updated_at', ascending: false);
-        for (final row in rows) {
-          final item = ClipItem.fromRow(row);
+        final remoteItems = await _remote.fetchItems();
+        for (final item in remoteItems) {
           await _local.upsert(item);
         }
-      } catch (_) {
-        // Offline or schema not deployed yet: keep cache.
+        lastError = null;
+      } catch (e) {
+        lastError = e;
       }
     }
     final cached = await _local.loadItems();
@@ -41,32 +43,34 @@ class ItemRepository {
 
   Future<void> add(ClipItem item) async {
     await _local.upsert(item);
-    if (_remote != null) {
-      try {
-        await _remote!.from('items').insert(item.toRow());
-      } catch (_) {}
-    }
+    await _runRemote(() => _remote!.upsertItem(item));
   }
 
   Future<void> update(ClipItem item) async {
     await _local.upsert(item);
-    if (_remote != null) {
-      try {
-        await _remote!
-            .from('items')
-            .update(item.toRow())
-            .eq('id', item.id);
-      } catch (_) {}
-    }
+    await _runRemote(() => _remote!.upsertItem(item));
   }
 
   Future<void> softDelete(String id) async {
     final item = await getById(id);
     if (item == null) return;
-    await update(item.copyWith(deletedAt: DateTime.now().toUtc()));
+    final tombstoned = item.copyWith(deletedAt: DateTime.now().toUtc());
+    await _local.upsert(tombstoned);
+    await _runRemote(() => _remote!.tombstone(id));
   }
 
-  /// Client-side keyword search over cached items (title, excerpt, content, tags).
+  Future<void> _runRemote(Future<void> Function() action) async {
+    if (_remote == null) return;
+    try {
+      await action();
+      lastError = null;
+    } catch (e) {
+      lastError = e;
+    }
+  }
+
+  /// Client-side keyword search over cached items (title, excerpt, content,
+  /// tags, category path).
   List<ClipItem> search(List<ClipItem> items, String query) {
     final q = query.trim().toLowerCase();
     if (q.isEmpty) return items;
