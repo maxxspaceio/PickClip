@@ -8,7 +8,7 @@ import '../remote/supabase_items_api.dart' show SemanticMatch, SupabaseItemsApi;
 /// working without a network connection.
 class ItemRepository {
   ItemRepository({LocalStore? local, SupabaseItemsApi? remote})
-      : _local = local ?? LocalStore.instance,
+      : _local = local ?? LazyLocalStore(),
         _remote = remote;
 
   final LocalStore _local;

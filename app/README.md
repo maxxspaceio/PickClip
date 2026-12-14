@@ -22,7 +22,8 @@ lib/
 │   │   ├── auth_service.dart      # 邮箱密码登录 / 注册 / 退出封装
 │   │   ├── supabase_items_api.dart# 条目远程读写 + 标签 / 集合关联同步
 │   │   └── association_parser.dart # PostgREST 嵌套关联行扁平化（纯函数，可测试）
-│   ├── local/local_store.dart     # JSON 文件本地缓存（后续可换 drift/SQLite）
+│   ├── local/local_store.dart     # LocalStore 接口 + JSON 兜底 + 懒加载工厂
+│   ├── local/sqlite_local_store.dart # SQLite 本地缓存（sqflite，桌面 ffi，首启迁移 JSON）
 │   └── repositories/item_repository.dart  # 条目读写 + 本地关键词搜索
 ├── services/
 │   ├── ai/                        # AI Provider 接口 + 云端 / 本地实现 + AiService
@@ -94,10 +95,11 @@ flutter run --dart-define=SUPABASE_URL=https://xxx.supabase.co \
 - Supabase 条目读写：远程拉取（含标签 / 集合关联扁平化）、插入 / 更新 / 软删除墓碑；标签行与 `item_tags`、集合行与 `item_collections` 链接同步；离线时本地缓存优先，远程失败记入 `lastSyncError`
 - Realtime 订阅 `items` 表变更，多端增量刷新
 - 语义检索：云端 `/embeddings` 生成向量并写入 `embeddings` 表；搜索时调用 `match_items` RPC，关键词结果与语义命中合并去重，未配置或失败时静默回退关键词，含单元测试
+- 本地缓存：SQLite（sqflite，桌面走 ffi）持久化条目，首启自动迁移旧 JSON 缓存；SQLite 打不开时回退 JSON 文件，含单元测试
 - Supabase 表 / RLS / pgvector / Realtime 对应 SQL（见 `../supabase/migrations/0001_init.sql`）
 
 **下一步待补**
-- drift/SQLite 替换 JSON 文件缓存；本地向量索引（sqlite-vec / LanceDB）
+- 本地向量索引（sqlite-vec / LanceDB）；SQLite FTS5 全文检索替代内存过滤
 - ~~浏览器扩展（TypeScript MV3）复用同一数据模型与 API~~ → 已在 `../extension/` 落地（采集、AI 摘要、Supabase 登录与条目同步，20 个单测通过），待真实联调
 - 文件选择器接入（file_picker）开放书签 / CSV 导入到界面
 - 分享扩展（iOS Share Extension、Android Intent）
