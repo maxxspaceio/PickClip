@@ -98,7 +98,7 @@ flutter run --dart-define=SUPABASE_URL=https://xxx.supabase.co \
 
 **下一步待补**
 - drift/SQLite 替换 JSON 文件缓存；本地向量索引（sqlite-vec / LanceDB）
-- 浏览器扩展（TypeScript MV3）复用同一数据模型与 API
+- ~~浏览器扩展（TypeScript MV3）复用同一数据模型与 API~~ → 已在 `../extension/` 落地（采集、AI 摘要、Supabase 登录与条目同步，20 个单测通过），待真实联调
 - 文件选择器接入（file_picker）开放书签 / CSV 导入到界面
 - 分享扩展（iOS Share Extension、Android Intent）
 - 冲突字段级合并与版本历史界面；本地既有数据登录后回推远程

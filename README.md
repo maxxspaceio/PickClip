@@ -14,7 +14,7 @@
 
 ## 核心功能
 
-- **多端采集**：Windows 桌面、iOS、Android（Flutter 一套代码）；浏览器扩展后续接入
+- **多端采集**：Windows 桌面、iOS、Android（Flutter 一套代码）；浏览器扩展（MV3）已落地，可直接加载使用
 - **结构化留存**：正文 + 原网址 + 标题 + 站点 + 时间 + 标签 + 高亮 + 截图 + 摘要
 - **AI 自动整理**：摘要、自动分类、自动打标签；云端 API 默认，本地小模型可插拔
 - **强搜索**：全文检索（FTS5）+ pgvector 语义向量检索 + 标签/站点/时间过滤
@@ -29,13 +29,14 @@
 | 本地存储 | SQLite（drift / sqflite）+ FTS5；本地向量索引 sqlite-vec / LanceDB |
 | 后端 BaaS | Supabase：Auth、PostgreSQL、pgvector、Realtime、Storage、Edge Functions |
 | AI | 云端大模型 API（摘要/分类/标签/embedding）；Provider 接口抽象，预留本地量化小模型 |
-| 浏览器扩展 | TypeScript MV3（二期），复用同一数据模型与后端 API |
+| 浏览器扩展 | TypeScript MV3，复用同一数据模型与后端 API（已落地，见 extension/） |
 
 ## 目录结构
 
 ```
 weaveclip/
 ├── app/                  # Flutter 客户端（Windows / iOS / Android），见 app/README.md
+├── extension/            # 浏览器扩展（MV3，TypeScript），见 extension/README.md
 ├── docs/                 # 产品与技术方案、命名品牌、仓库设置文档
 ├── assets/logo/          # Logo 资源
 ├── supabase/             # Supabase 迁移脚本（表结构、RLS、pgvector、Realtime）

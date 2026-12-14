@@ -1,0 +1,35 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { canonicalizeUrl, siteNameFromUrl, contentHash } from '../src/url';
+
+test('canonicalizeUrl strips tracking params and fragment', () => {
+  const out = canonicalizeUrl(
+    'https://example.com/article?utm_source=wechat&utm_medium=share&id=42#section',
+  );
+  assert.equal(out, 'https://example.com/article?id=42');
+});
+
+test('canonicalizeUrl removes trailing slash and lowercases host', () => {
+  assert.equal(canonicalizeUrl('https://Example.COM/path/'), 'https://example.com/path');
+});
+
+test('canonicalizeUrl keeps non-tracking params', () => {
+  const out = canonicalizeUrl('https://example.com/search?q=hello&page=2');
+  assert.equal(out, 'https://example.com/search?q=hello&page=2');
+});
+
+test('canonicalizeUrl tolerates invalid input', () => {
+  assert.equal(canonicalizeUrl('not-a-url'), 'not-a-url');
+});
+
+test('siteNameFromUrl strips www', () => {
+  assert.equal(siteNameFromUrl('https://www.news.example.com/a'), 'news.example.com');
+});
+
+test('contentHash is deterministic and stable', async () => {
+  const a = await contentHash('hello world');
+  const b = await contentHash('hello world');
+  assert.equal(a, b);
+  assert.notEqual(a, await contentHash('hello world!'));
+  assert.equal(await contentHash(''), '');
+});

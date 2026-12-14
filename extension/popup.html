@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Weaveclip 织藏</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="head">
+    <span class="logo">织藏</span>
+    <span class="slogan">Clip it, weave it, find it.</span>
+  </header>
+
+  <section id="login-panel" class="panel">
+    <label>邮箱</label>
+    <input id="login-email" type="email" placeholder="you@example.com" />
+    <label>密码</label>
+    <input id="login-password" type="password" placeholder="密码" />
+    <div class="row">
+      <button id="login-btn" class="primary">登录</button>
+      <button id="signup-btn">注册</button>
+    </div>
+  </section>
+
+  <section id="clip-panel" class="panel" style="display:none">
+    <div class="whoami">已登录：<span id="whoami"></span> <button id="logout-btn" class="link">退出</button></div>
+    <label>手动标签（逗号分隔，可选）</label>
+    <input id="manual-tags" type="text" placeholder="如：AI, 论文" />
+    <button id="clip-btn" class="primary big">剪藏当前页</button>
+  </section>
+
+  <section class="panel config">
+    <details>
+      <summary>设置（Supabase / AI）</summary>
+      <label>Supabase URL</label>
+      <input id="cfg-url" type="text" placeholder="https://xxxx.supabase.co" />
+      <label>Anon Key</label>
+      <input id="cfg-anon" type="password" placeholder="anon / publishable key" />
+      <label>AI API Key（可选）</label>
+      <input id="cfg-ai-key" type="password" placeholder="OpenAI 兼容 Key" />
+      <label>AI Base URL</label>
+      <input id="cfg-ai-base" type="text" placeholder="https://api.deepseek.com" />
+      <label>AI Model</label>
+      <input id="cfg-ai-model" type="text" placeholder="deepseek-chat" />
+      <button id="save-config">保存配置</button>
+    </details>
+  </section>
+
+  <div id="status" class="status"></div>
+  <script src="dist/popup.js"></script>
+</body>
+</html>

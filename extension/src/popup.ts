@@ -1,0 +1,224 @@
+/**
+ * 弹窗逻辑：配置 Supabase / AI、登录、采集当前页、AI 摘要、上传条目。
+ */
+import { SupabaseClient, type StorageAdapter, type ClipPayload } from './supabase';
+import { canonicalizeUrl, contentHash, siteNameFromUrl } from './url';
+import { callChat, buildClipPrompt, parseAiResult, type AiConfig } from './ai';
+import type { PageExtract } from './content';
+import { PENDING_KEY } from './background';
+
+interface ExtensionConfig {
+  supabaseUrl: string;
+  anonKey: string;
+  aiKey: string;
+  aiBaseUrl: string;
+  aiModel: string;
+}
+
+const CONFIG_KEY = 'weaveclip.config';
+
+class ChromeStorage implements StorageAdapter {
+  async get(key: string): Promise<string | null> {
+    const data = await chrome.storage.local.get(key);
+    return data[key] ?? null;
+  }
+  async set(key: string, value: string): Promise<void> {
+    await chrome.storage.local.set({ [key]: value });
+  }
+  async remove(key: string): Promise<void> {
+    await chrome.storage.local.remove(key);
+  }
+}
+
+const $ = (id: string) => document.getElementById(id) as HTMLInputElement | HTMLButtonElement | HTMLTextAreaElement;
+
+async function loadConfig(): Promise<ExtensionConfig> {
+  const data = await chrome.storage.local.get(CONFIG_KEY);
+  const cfg = (data[CONFIG_KEY] ?? {}) as Partial<ExtensionConfig>;
+  return {
+    supabaseUrl: cfg.supabaseUrl ?? '',
+    anonKey: cfg.anonKey ?? '',
+    aiKey: cfg.aiKey ?? '',
+    aiBaseUrl: cfg.aiBaseUrl ?? 'https://api.deepseek.com',
+    aiModel: cfg.aiModel ?? 'deepseek-chat',
+  };
+}
+
+async function saveConfig(cfg: ExtensionConfig): Promise<void> {
+  await chrome.storage.local.set({ [CONFIG_KEY]: cfg });
+}
+
+function setStatus(msg: string, ok = true): void {
+  const el = $('status') as HTMLDivElement;
+  el.textContent = msg;
+  el.className = ok ? 'status ok' : 'status err';
+}
+
+async function getActiveTab(): Promise<any> {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  return tab;
+}
+
+async function extractFromTab(): Promise<PageExtract | null> {
+  // 优先读取右键菜单暂存的采集结果
+  const pending = await chrome.storage.local.get(PENDING_KEY);
+  if (pending[PENDING_KEY]) {
+    await chrome.storage.local.remove(PENDING_KEY);
+    return pending[PENDING_KEY] as PageExtract;
+  }
+  const tab = await getActiveTab();
+  if (!tab?.id) return null;
+  try {
+    const res = await chrome.tabs.sendMessage(tab.id, { type: 'WEAVECLIP_EXTRACT' });
+    if (res?.ok) return res.page as PageExtract;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+async function main(): Promise<void> {
+  const cfg = await loadConfig();
+  const storage = new ChromeStorage();
+  const client = new SupabaseClient(
+    { url: cfg.supabaseUrl, anonKey: cfg.anonKey },
+    storage,
+  );
+  await client.restoreSession();
+
+  // 填充配置表单
+  ($('cfg-url') as HTMLInputElement).value = cfg.supabaseUrl;
+  ($('cfg-anon') as HTMLInputElement).value = cfg.anonKey;
+  ($('cfg-ai-key') as HTMLInputElement).value = cfg.aiKey;
+  ($('cfg-ai-base') as HTMLInputElement).value = cfg.aiBaseUrl;
+  ($('cfg-ai-model') as HTMLInputElement).value = cfg.aiModel;
+
+  const session = client.getSession();
+  if (session) {
+    ($('login-panel') as HTMLDivElement).style.display = 'none';
+    ($('clip-panel') as HTMLDivElement).style.display = 'block';
+    ($('whoami') as HTMLSpanElement).textContent = session.email;
+  } else {
+    ($('login-panel') as HTMLDivElement).style.display = 'block';
+    ($('clip-panel') as HTMLDivElement).style.display = 'none';
+  }
+
+  $('save-config').addEventListener('click', async () => {
+    const next: ExtensionConfig = {
+      supabaseUrl: ($('cfg-url') as HTMLInputElement).value.trim(),
+      anonKey: ($('cfg-anon') as HTMLInputElement).value.trim(),
+      aiKey: ($('cfg-ai-key') as HTMLInputElement).value.trim(),
+      aiBaseUrl: ($('cfg-ai-base') as HTMLInputElement).value.trim() || 'https://api.deepseek.com',
+      aiModel: ($('cfg-ai-model') as HTMLInputElement).value.trim() || 'deepseek-chat',
+    };
+    await saveConfig(next);
+    setStatus('配置已保存', true);
+  });
+
+  $('login-btn').addEventListener('click', async () => {
+    const email = ($('login-email') as HTMLInputElement).value.trim();
+    const password = ($('login-password') as HTMLInputElement).value;
+    if (!email || !password) {
+      setStatus('请输入邮箱和密码', false);
+      return;
+    }
+    try {
+      await client.signIn(email, password);
+      setStatus('登录成功', true);
+      location.reload();
+    } catch (e) {
+      setStatus(`登录失败：${(e as Error).message}`, false);
+    }
+  });
+
+  $('signup-btn').addEventListener('click', async () => {
+    const email = ($('login-email') as HTMLInputElement).value.trim();
+    const password = ($('login-password') as HTMLInputElement).value;
+    try {
+      const s = await client.signUp(email, password);
+      if (!s) {
+        setStatus('注册成功，需确认邮件后再登录', true);
+      } else {
+        setStatus('注册并登录成功', true);
+        location.reload();
+      }
+    } catch (e) {
+      setStatus(`注册失败：${(e as Error).message}`, false);
+    }
+  });
+
+  $('logout-btn').addEventListener('click', async () => {
+    await client.signOut();
+    location.reload();
+  });
+
+  $('clip-btn').addEventListener('click', async () => {
+    const current = client.getSession();
+    if (!current) {
+      setStatus('请先登录', false);
+      return;
+    }
+    const page = await extractFromTab();
+    if (!page) {
+      setStatus('未能采集当前页面（可能是浏览器内部页面）', false);
+      return;
+    }
+    setStatus('正在整理…', true);
+
+    // 可选 AI 摘要 / 分类 / 标签（每次剪藏重新读取配置，避免保存后未生效）
+    const freshCfg = await loadConfig();
+    let summary = '';
+    let category = '';
+    let tags: string[] = [];
+    if (freshCfg.aiKey) {
+      const aiCfg: AiConfig = { apiKey: freshCfg.aiKey, baseUrl: freshCfg.aiBaseUrl, model: freshCfg.aiModel };
+      const raw = await callChat(aiCfg, buildClipPrompt(page.title, page.content));
+      const parsed = raw ? parseAiResult(raw) : null;
+      if (parsed) {
+        summary = parsed.summary;
+        category = parsed.category;
+        tags = parsed.tags;
+      }
+    }
+
+    const canonical = canonicalizeUrl(page.url);
+    const hash = await contentHash(page.content);
+    const now = new Date().toISOString();
+    const item: ClipPayload = {
+      id: crypto.randomUUID(),
+      canonical_url: canonical,
+      url: page.url,
+      content_hash: hash,
+      title: page.title,
+      site_name: page.siteName || siteNameFromUrl(canonical),
+      site_favicon: page.favicon,
+      author: page.author,
+      published_at: page.publishedAt || undefined,
+      clipped_at: now,
+      content: page.content,
+      excerpt: summary,
+      category_path: category,
+      word_count: page.wordCount,
+      reading_minutes: page.readingMinutes,
+      metadata: { source: 'extension', hostname: siteNameFromUrl(canonical) },
+      revision: 1,
+      device_source: 'extension',
+    };
+
+    const manualTags = ($('manual-tags') as HTMLInputElement).value
+      .split(/[,，、]/)
+      .map((t) => t.trim())
+      .filter(Boolean);
+    const allTags = [...new Set([...tags, ...manualTags])];
+
+    try {
+      await client.upsertItem(item);
+      await client.syncTags(item.id, allTags);
+      setStatus(`已剪藏：${page.title.slice(0, 30)}`, true);
+    } catch (e) {
+      setStatus(`上传失败：${(e as Error).message}`, false);
+    }
+  });
+}
+
+main().catch((e) => setStatus(String(e), false));

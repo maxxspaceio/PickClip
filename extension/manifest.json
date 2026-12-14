@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "Weaveclip 织藏",
+  "version": "0.1.0",
+  "description": "一键剪藏网页到 Weaveclip 知识库：正文、原网址、AI 摘要与标签，同步到 Supabase。",
+  "default_locale": "zh_CN",
+  "icons": {
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "剪藏此页到 Weaveclip",
+    "default_icon": "icons/icon-128.png"
+  },
+  "background": {
+    "service_worker": "dist/background.js"
+  },
+  "permissions": ["storage", "activeTab", "scripting", "contextMenus"],
+  "host_permissions": ["<all_urls>"],
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["dist/content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
