@@ -234,6 +234,44 @@ class ClipStore extends ChangeNotifier {
         .toList();
   }
 
+  /// User collections with occurrence counts, for the collections view.
+  Map<String, int> get collectionCounts {
+    final counts = <String, int>{};
+    for (final item in _items) {
+      for (final name in item.collectionIds) {
+        final n = name.trim();
+        if (n.isEmpty) continue;
+        counts[n] = (counts[n] ?? 0) + 1;
+      }
+    }
+    return counts;
+  }
+
+  /// Sorted distinct collection names, for the picker sheet.
+  List<String> get collectionNames => collectionCounts.keys.toList()..sort();
+
+  /// Normalizes collection names: trim, drop empties, dedupe preserving order.
+  static List<String> normalizeCollectionNames(List<String> names) {
+    final seen = <String>{};
+    final out = <String>[];
+    for (final raw in names) {
+      final n = raw.trim();
+      if (n.isEmpty || !seen.add(n)) continue;
+      out.add(n);
+    }
+    return out;
+  }
+
+  /// Sets the collections attached to an item, persisting through the
+  /// repository (which reconciles `item_collections` remotely when signed in).
+  Future<void> setItemCollections(String itemId, List<String> names) async {
+    final item = await _repository.getById(itemId);
+    if (item == null) return;
+    final normalized = normalizeCollectionNames(names);
+    await _repository.update(item.copyWith(collectionIds: normalized));
+    await load();
+  }
+
   void _subscribeRemote() {
     final client = SupabaseClientHolder.client;
     if (client == null || _changesChannel != null) return;

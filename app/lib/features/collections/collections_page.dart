@@ -11,17 +11,40 @@ class CollectionsPage extends StatelessWidget {
     return AnimatedBuilder(
       animation: store,
       builder: (context, _) {
+        final collections = store.collectionCounts.entries.toList()
+          ..sort((a, b) => b.value.compareTo(a.value));
         final paths = store.categoryPaths;
-        if (paths.isEmpty) {
-          return const Center(child: Text('暂无集合分类'));
+        if (collections.isEmpty && paths.isEmpty) {
+          return const Center(child: Text('暂无集合'));
         }
-        return ListView.separated(
-          itemCount: paths.length,
-          itemBuilder: (context, i) => ListTile(
-            leading: const Icon(Icons.folder_outlined),
-            title: Text(paths[i]),
-          ),
-          separatorBuilder: (_, __) => const Divider(height: 1),
+        return ListView(
+          children: [
+            if (collections.isNotEmpty) ...[
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
+                child: Text('我的集合',
+                    style: TextStyle(fontWeight: FontWeight.w600)),
+              ),
+              for (final entry in collections)
+                ListTile(
+                  leading: const Icon(Icons.folder_outlined),
+                  title: Text(entry.key),
+                  trailing: Text('${entry.value}'),
+                ),
+            ],
+            if (paths.isNotEmpty) ...[
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
+                child: Text('AI 分类',
+                    style: TextStyle(fontWeight: FontWeight.w600)),
+              ),
+              for (final path in paths)
+                ListTile(
+                  leading: const Icon(Icons.category_outlined),
+                  title: Text(path),
+                ),
+            ],
+          ],
         );
       },
     );

@@ -27,6 +27,105 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
     if (mounted) setState(() => _item = item);
   }
 
+  /// Bottom sheet to toggle existing collections or create a new one.
+  Future<void> _editCollections() async {
+    final item = _item;
+    if (item == null) return;
+    final selected = <String>{...item.collectionIds};
+    final existing = widget.store.collectionNames;
+    final controller = TextEditingController();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (sheetContext, setSheet) {
+            return Padding(
+              padding: EdgeInsets.only(
+                left: 16,
+                right: 16,
+                top: 16,
+                bottom: MediaQuery.of(sheetContext).viewInsets.bottom + 16,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('编辑集合',
+                        style: TextStyle(
+                            fontSize: 18, fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 12),
+                    if (existing.isNotEmpty)
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          for (final name in existing)
+                            FilterChip(
+                              label: Text(name),
+                              selected: selected.contains(name),
+                              onSelected: (v) => setSheet(() {
+                                v ? selected.add(name) : selected.remove(name);
+                              }),
+                            ),
+                        ],
+                      )
+                    else
+                      const Text('还没有集合，在下方新建一个',
+                          style: TextStyle(color: Colors.grey)),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: controller,
+                            decoration: const InputDecoration(
+                              hintText: '新建集合名称',
+                              border: OutlineInputBorder(),
+                            ),
+                            onSubmitted: (v) {
+                              final n = v.trim();
+                              if (n.isNotEmpty) {
+                                setSheet(() => selected.add(n));
+                                controller.clear();
+                              }
+                            },
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.add),
+                          tooltip: '添加',
+                          onPressed: () {
+                            final n = controller.text.trim();
+                            if (n.isNotEmpty) {
+                              setSheet(() => selected.add(n));
+                              controller.clear();
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      onPressed: () async {
+                        await widget.store
+                            .setItemCollections(item.id, selected.toList());
+                        if (sheetContext.mounted) Navigator.pop(sheetContext);
+                        await _load();
+                      },
+                      child: const Text('保存'),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final item = _item;
@@ -70,6 +169,32 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                     spacing: 8,
                     children: item.tagIds.map((t) => Chip(label: Text(t))).toList(),
                   ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    const Text('集合',
+                        style: TextStyle(fontWeight: FontWeight.w600)),
+                    const Spacer(),
+                    TextButton.icon(
+                      onPressed: _editCollections,
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      label: const Text('编辑'),
+                    ),
+                  ],
+                ),
+                if (item.collectionIds.isNotEmpty)
+                  Wrap(
+                    spacing: 8,
+                    children: item.collectionIds
+                        .map((c) => Chip(
+                              avatar: const Icon(Icons.folder_outlined, size: 16),
+                              label: Text(c),
+                            ))
+                        .toList(),
+                  )
+                else
+                  const Text('还没有加入集合',
+                      style: TextStyle(color: Colors.grey)),
                 if (item.excerpt != null && item.excerpt!.isNotEmpty) ...[
                   const SizedBox(height: 16),
                   Text('摘要', style: Theme.of(context).textTheme.titleMedium),
