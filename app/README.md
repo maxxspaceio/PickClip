@@ -90,7 +90,7 @@ flutter run --dart-define=SUPABASE_URL=https://xxx.supabase.co \
 - 列表 / 详情 / 手动剪藏 / 标签 / 集合 / 设置页面与路由
 - AI Provider 抽象（云端、本地两套实现契约），设置可切换后端
 - 云端 Provider 真实调用 OpenAI 兼容 `/chat/completions`，结构化 JSON 解析（摘要 / 分类 / 标签），失败静默降级，含单元测试
-- 导出 JSON / Markdown / CSV；导入书签 HTML 与链接列表解析
+- 导出 JSON / Markdown / CSV；导入书签 HTML、CSV（url/title/site 列）与链接列表，设置页文件选择器一键导入，重复网址自动跳过
 - Supabase Auth：邮箱密码登录 / 注册 / 退出，会话状态变化自动刷新缓存
 - Supabase 条目读写：远程拉取（含标签 / 集合关联扁平化）、插入 / 更新 / 软删除墓碑；标签行与 `item_tags`、集合行与 `item_collections` 链接同步；离线时本地缓存优先，远程失败记入 `lastSyncError`
 - Realtime 订阅 `items` 表变更，多端增量刷新
@@ -101,7 +101,7 @@ flutter run --dart-define=SUPABASE_URL=https://xxx.supabase.co \
 **下一步待补**
 - 本地向量索引（sqlite-vec / LanceDB）；SQLite FTS5 全文检索替代内存过滤
 - ~~浏览器扩展（TypeScript MV3）复用同一数据模型与 API~~ → 已在 `../extension/` 落地（采集、AI 摘要、Supabase 登录与条目同步，20 个单测通过），待真实联调
-- 文件选择器接入（file_picker）开放书签 / CSV 导入到界面
+- ~~文件选择器接入（file_picker）开放书签 / CSV 导入到界面~~ → 已落地：设置页「选择书签 / CSV 文件」，支持书签 HTML、CSV（url/title/site 列）、一行一链接文本，重复网址自动跳过，含单元测试
 - 分享扩展（iOS Share Extension、Android Intent）
 - 冲突字段级合并与版本历史界面；本地既有数据登录后回推远程
 

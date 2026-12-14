@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../../data/remote/supabase_client.dart';
 import '../../state/clip_store.dart';
@@ -178,14 +179,57 @@ class _SettingsPageState extends State<SettingsPage> {
                 style: Theme.of(context).textTheme.bodySmall),
           ],
           const SizedBox(height: 24),
+          Text('导入数据', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 12,
+            children: [
+              FilledButton.tonal(
+                onPressed: _busy ? null : _pickAndImport,
+                child: const Text('选择书签 / CSV 文件'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
           const Text(
-            '导入：浏览器书签 HTML、链接列表 / CSV 可通过 Importer 解析；'
-            '文件选择器将在接入 file_picker 后开放。',
-            style: TextStyle(color: Colors.grey),
+            '支持浏览器书签 HTML、CSV（含 url/title 列）和一行一个链接的文本；'
+            '重复网址自动跳过。',
+            style: TextStyle(color: Colors.grey, fontSize: 12),
           ),
         ],
       ),
     );
+  }
+
+  Future<void> _pickAndImport() async {
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    try {
+      final files = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['html', 'htm', 'csv', 'txt', 'md'],
+      );
+      if (files.isEmpty) return;
+      final path = files.first.path;
+      if (path == null) return;
+      final r = await widget.store.importFromFile(path);
+      if (!mounted) return;
+      setState(() {
+        _message = '导入完成：新增 ${r.added} 条，跳过重复 ${r.skippedDuplicates} 条'
+            '（共解析 ${r.parsed} 条）。';
+        _messageIsError = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _message = '导入失败：$e';
+        _messageIsError = true;
+      });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _export(String format) async {

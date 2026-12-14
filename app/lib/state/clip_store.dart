@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -15,6 +16,20 @@ import '../services/ai/ai_service.dart';
 import '../services/ai/embedding_provider.dart';
 import '../services/import_export/exporter.dart';
 import '../services/import_export/importer.dart';
+
+/// Result of a bulk import: how many were added and how many were skipped
+/// as duplicates (already in the library or repeated within the batch).
+class ImportResult {
+  const ImportResult({
+    required this.parsed,
+    required this.added,
+    required this.skippedDuplicates,
+  });
+
+  final int parsed;
+  final int added;
+  final int skippedDuplicates;
+}
 
 /// Application-level state: item library, search query, auth, AI and IO
 /// services.
@@ -192,6 +207,38 @@ class ClipStore extends ChangeNotifier {
   Future<void> delete(String id) async {
     await _repository.softDelete(id);
     await load();
+  }
+
+  /// Bulk-import parsed text (bookmark HTML, CSV or URL list). Duplicate
+  /// canonical URLs — already in the library or repeated within the batch —
+  /// are skipped. Imported items are written through the repository (local
+  /// cache + best-effort remote upsert) but do not trigger AI embedding.
+  Future<ImportResult> importFromText(String text, {String? fileName}) async {
+    final parsed = importer.importText(
+      text,
+      fileName: fileName,
+      userId: _auth.userId ?? 'local-user',
+    );
+    final existing = _items.map((e) => e.canonicalUrl).toSet();
+    final seen = <String>{};
+    var added = 0;
+    var skipped = 0;
+    for (final item in parsed) {
+      if (!seen.add(item.canonicalUrl) || existing.contains(item.canonicalUrl)) {
+        skipped++;
+        continue;
+      }
+      await _repository.add(item);
+      added++;
+    }
+    if (added > 0) await load();
+    return ImportResult(parsed: parsed.length, added: added, skippedDuplicates: skipped);
+  }
+
+  /// Read a picked file and import it.
+  Future<ImportResult> importFromFile(String path) async {
+    final text = await File(path).readAsString();
+    return importFromText(text, fileName: path);
   }
 
   // ---------------------------------------------------------------------------

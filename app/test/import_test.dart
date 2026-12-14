@@ -1,0 +1,124 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:weaveclip/data/local/local_store.dart';
+import 'package:weaveclip/data/models/clip_item.dart';
+import 'package:weaveclip/data/repositories/item_repository.dart';
+import 'package:weaveclip/services/import_export/importer.dart';
+import 'package:weaveclip/state/clip_store.dart';
+
+/// In-memory local store for unit tests.
+class _FakeLocalStore implements LocalStore {
+  final Map<String, ClipItem> _rows = {};
+
+  @override
+  Future<List<ClipItem>> loadItems() async => _rows.values.toList();
+
+  @override
+  Future<void> saveItems(List<ClipItem> items) async {
+    _rows
+      ..clear()
+      ..addEntries(items.map((e) => MapEntry(e.id, e)));
+  }
+
+  @override
+  Future<void> upsert(ClipItem item) async => _rows[item.id] = item;
+
+  @override
+  Future<void> delete(String id) async => _rows.remove(id);
+}
+
+void main() {
+  final importer = Importer();
+
+  group('Importer CSV', () {
+    test('parses header row with url/title/site columns and quoted commas', () {
+      const csv = '''url,title,site
+https://example.com/a,文章 A,Example
+"https://example.com/b","标题, 带逗号",站点 B
+https://example.com/c,文章 C,''';
+      final items = importer.importCsv(csv);
+      expect(items.length, 3);
+      expect(items[0].url, 'https://example.com/a');
+      expect(items[0].title, '文章 A');
+      expect(items[0].siteName, 'Example');
+      expect(items[1].title, '标题, 带逗号');
+      expect(items[1].siteName, '站点 B');
+      expect(items[2].siteName, isNull);
+    });
+
+    test('falls back to first column url, second title without header', () {
+      const csv = '''https://example.com/x,链接 X
+https://example.com/y,链接 Y''';
+      final items = importer.importCsv(csv);
+      expect(items.length, 2);
+      expect(items[0].title, '链接 X');
+      expect(items[1].canonicalUrl, 'https://example.com/y');
+    });
+
+    test('recognizes Chinese header columns', () {
+      const csv = '''网址,标题,来源
+https://example.com/z,中文标题,某站''';
+      final items = importer.importCsv(csv);
+      expect(items.length, 1);
+      expect(items[0].title, '中文标题');
+      expect(items[0].siteName, '某站');
+    });
+
+    test('importText dispatches by extension', () {
+      final html = importer.importText(
+        '<a href="https://example.com/h">H</a>',
+        fileName: 'bookmarks.html',
+      );
+      expect(html.single.url, 'https://example.com/h');
+
+      final csv = importer.importText(
+        'url,title\nhttps://example.com/c,C',
+        fileName: 'data.csv',
+      );
+      expect(csv.single.title, 'C');
+
+      final txt = importer.importText(
+        'https://example.com/t\n',
+        fileName: 'links.txt',
+      );
+      expect(txt.single.url, 'https://example.com/t');
+    });
+  });
+
+  group('ClipStore.importFromText', () {
+    test('adds new items and skips existing and in-batch duplicates', () async {
+      final local = _FakeLocalStore();
+      final repo = ItemRepository(local: local);
+      final store = ClipStore(repository: repo);
+
+      // Seed an existing item with the same canonical URL.
+      final now = DateTime.now().toUtc();
+      await repo.add(ClipItem(
+        id: 'seed-1',
+        userId: 'local-user',
+        canonicalUrl: 'https://example.com/old',
+        url: 'https://example.com/old',
+        title: '已有',
+        clippedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      ));
+      await store.load();
+
+      const text = '''https://example.com/old,重复的旧链接
+https://example.com/new1,新链接一
+https://example.com/new1,批次内重复
+https://example.com/new2,新链接二''';
+      final result = await store.importFromText(text, fileName: 'links.txt');
+
+      expect(result.parsed, 4);
+      expect(result.added, 2);
+      expect(result.skippedDuplicates, 2);
+      expect(store.items.length, 3);
+      expect(store.items.map((e) => e.canonicalUrl), containsAll([
+        'https://example.com/old',
+        'https://example.com/new1',
+        'https://example.com/new2',
+      ]));
+    });
+  });
+}
