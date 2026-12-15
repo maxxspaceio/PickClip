@@ -17,7 +17,7 @@
 - **多端采集**：Windows 桌面、iOS、Android（Flutter 一套代码）；浏览器扩展（MV3）已落地；移动端系统分享（Android Intent / iOS Share Extension）已接入通道，见 `docs/share-extension.md`
 - **结构化留存**：正文 + 原网址 + 标题 + 站点 + 时间 + 标签 + 高亮 + 截图 + 摘要
 - **AI 自动整理**：摘要、自动分类、自动打标签；云端 API 默认，本地小模型可插拔
-- **强搜索**：全文检索（FTS5）+ pgvector 语义向量检索 + 标签/站点/时间过滤
+- **强搜索**：关键词检索 + pgvector 语义向量检索 + 标签/站点/时间过滤（本地 FTS5 索引待补）
 - **云端同步**：Supabase（Auth + PostgreSQL + RLS + Realtime + Storage + Edge Functions）
 - **开放数据**：导入书签 HTML / CSV / 链接列表；导出 JSON / Markdown / CSV / HTML 存档（PDF 待补）
 
@@ -26,7 +26,7 @@
 | 层 | 选型 |
 |----|------|
 | 客户端框架 | Flutter（Dart）：Windows / iOS / Android |
-| 本地存储 | SQLite（drift / sqflite）+ FTS5；本地向量索引 sqlite-vec / LanceDB |
+| 本地存储 | SQLite（sqflite）；FTS5 全文索引与本地向量索引 sqlite-vec / LanceDB 待补 |
 | 后端 BaaS | Supabase：Auth、PostgreSQL、pgvector、Realtime、Storage、Edge Functions |
 | AI | 云端大模型 API（摘要/分类/标签/embedding）；Provider 接口抽象，预留本地量化小模型 |
 | 浏览器扩展 | TypeScript MV3，复用同一数据模型与后端 API（已落地，见 extension/） |
@@ -55,6 +55,7 @@ weaveclip/
 
 - [产品与技术方案](../多端剪藏软件-产品与技术方案.md)（项目根目录上级）
 - [命名与品牌方案](./docs/naming-and-brand.md)
+- [移动端分享扩展](./docs/share-extension.md)
 
 ## 许可证
 
