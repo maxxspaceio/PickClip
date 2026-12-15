@@ -52,6 +52,96 @@ class Exporter {
     return rows.join('\n');
   }
 
+  /// Standalone HTML archive: each item rendered as a readable article with
+  /// title link, metadata, excerpt and body. All user content is escaped so
+  /// the exported file cannot inject markup.
+  String toHtml(List<ClipItem> items) {
+    final buffer = StringBuffer()
+      ..writeln('<!DOCTYPE html>')
+      ..writeln('<html lang="zh-CN">')
+      ..writeln('<head>')
+      ..writeln('<meta charset="utf-8">')
+      ..writeln('<meta name="viewport" content="width=device-width, initial-scale=1">')
+      ..writeln('<title>Weaveclip 剪藏存档</title>')
+      ..writeln('<style>')
+      ..writeln('body{font-family:-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;max-width:760px;margin:0 auto;padding:24px;line-height:1.7;color:#1f2937;background:#f9fafb;}')
+      ..writeln('h1{font-size:22px;}')
+      ..writeln('article{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:20px 24px;margin:16px 0;}')
+      ..writeln('h2{font-size:18px;margin:0 0 8px;}')
+      ..writeln('h2 a{color:#0e7490;text-decoration:none;}')
+      ..writeln('.meta{font-size:13px;color:#6b7280;margin-bottom:12px;}')
+      ..writeln('.excerpt{background:#f0f9ff;border-left:3px solid #0ea5e9;padding:8px 12px;margin:12px 0;color:#334155;}')
+      ..writeln('.body p{margin:8px 0;}')
+      ..writeln('.tags{margin-top:10px;font-size:13px;color:#0e7490;}')
+      ..writeln('</style>')
+      ..writeln('</head>')
+      ..writeln('<body>')
+      ..writeln('<h1>Weaveclip 剪藏存档</h1>')
+      ..writeln('<p class="meta">共 ${items.length} 条 · 导出时间 ${DateTime.now().toIso8601String()}</p>');
+
+    for (final item in items) {
+      final title = _esc(item.title.isEmpty ? '未命名' : item.title);
+      final href = _safeUrl(item.url);
+      final titleLink = href == null
+          ? title
+          : '<a href="$href" target="_blank" rel="noopener noreferrer">$title</a>';
+      final meta = [
+        if (item.siteName != null && item.siteName!.isNotEmpty) _esc(item.siteName!),
+        if (item.author != null && item.author!.isNotEmpty) '作者：${_esc(item.author!)}',
+        '剪藏于 ${item.clippedAt.toLocal().toIso8601String()}',
+        if (item.categoryPath != null && item.categoryPath!.isNotEmpty)
+          '分类：${_esc(item.categoryPath!)}',
+      ].join(' · ');
+      final tags = item.tagIds.where((t) => t.isNotEmpty).map(_esc).join('、');
+
+      buffer
+        ..writeln('<article>')
+        ..writeln('<h2>$titleLink</h2>')
+        ..writeln('<div class="meta">$meta</div>');
+      if (item.excerpt != null && item.excerpt!.trim().isNotEmpty) {
+        buffer.writeln('<blockquote class="excerpt">${_esc(item.excerpt!)}</blockquote>');
+      }
+      buffer.writeln('<div class="body">${_renderBody(item.content ?? '')}</div>');
+      if (tags.isNotEmpty) {
+        buffer.writeln('<div class="tags">标签：$tags</div>');
+      }
+      buffer.writeln('</article>');
+    }
+
+    buffer
+      ..writeln('</body>')
+      ..writeln('</html>');
+    return buffer.toString();
+  }
+
+  /// Escapes HTML special characters in user-supplied text.
+  String _esc(String s) => htmlEscape.convert(s);
+
+  /// Only allow http/https URLs in href; otherwise return null so the title
+  /// renders as plain text instead of a javascript: or data: link. Escapes
+  /// only attribute-sensitive characters (& and ") so slashes stay intact.
+  String? _safeUrl(String url) {
+    final u = url.trim();
+    final parsed = Uri.tryParse(u);
+    if (parsed == null) return null;
+    if (parsed.scheme != 'http' && parsed.scheme != 'https') return null;
+    return u.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
+  }
+
+  /// Renders plain text / Markdown-ish body into escaped paragraphs,
+  /// preserving blank-line paragraph breaks and single newlines.
+  String _renderBody(String raw) {
+    final blocks = raw.split(RegExp(r'\n\s*\n'));
+    final out = <String>[];
+    for (final block in blocks) {
+      final text = block.trim();
+      if (text.isEmpty) continue;
+      final html = _esc(text).replaceAll('\n', '<br>');
+      out.add('<p>$html</p>');
+    }
+    return out.join();
+  }
+
   Future<File> exportToFile(List<ClipItem> items, String format) async {
     final dir = await getApplicationDocumentsDirectory();
     final outDir = Directory(p.join(dir.path, 'exports'));
@@ -67,6 +157,9 @@ class Exporter {
       case 'csv':
         content = toCsv(items);
         ext = 'csv';
+      case 'html':
+        content = toHtml(items);
+        ext = 'html';
       case 'json':
       default:
         content = toJson(items);

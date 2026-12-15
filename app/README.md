@@ -27,7 +27,7 @@ lib/
 │   └── repositories/item_repository.dart  # 条目读写 + 本地关键词搜索
 ├── services/
 │   ├── ai/                        # AI Provider 接口 + 云端 / 本地实现 + AiService
-│   └── import_export/             # Exporter（JSON/Markdown/CSV）+ Importer（书签 HTML/链接列表）
+│   └── import_export/             # Exporter（JSON/Markdown/CSV/HTML）+ Importer（书签 HTML/链接列表）
 ├── state/clip_store.dart          # ChangeNotifier 应用状态，串联仓库与服务
 └── features/
     ├── home/                      # 条目列表 + 搜索
@@ -90,7 +90,7 @@ flutter run --dart-define=SUPABASE_URL=https://xxx.supabase.co \
 - 列表 / 详情 / 手动剪藏 / 标签 / 集合 / 设置页面与路由
 - AI Provider 抽象（云端、本地两套实现契约），设置可切换后端
 - 云端 Provider 真实调用 OpenAI 兼容 `/chat/completions`，结构化 JSON 解析（摘要 / 分类 / 标签），失败静默降级，含单元测试
-- 导出 JSON / Markdown / CSV；导入书签 HTML、CSV（url/title/site 列）与链接列表，设置页文件选择器一键导入，重复网址自动跳过
+- 导出 JSON / Markdown / CSV / HTML 存档；导入书签 HTML、CSV（url/title/site 列）与链接列表，设置页文件选择器一键导入，重复网址自动跳过
 - Supabase Auth：邮箱密码登录 / 注册 / 退出，会话状态变化自动刷新缓存
 - Supabase 条目读写：远程拉取（含标签 / 集合关联扁平化）、插入 / 更新 / 软删除墓碑；标签行与 `item_tags`、集合行与 `item_collections` 链接同步；离线时本地缓存优先，远程失败记入 `lastSyncError`
 - Realtime 订阅 `items` 表变更，多端增量刷新

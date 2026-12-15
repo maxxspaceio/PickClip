@@ -19,7 +19,7 @@
 - **AI 自动整理**：摘要、自动分类、自动打标签；云端 API 默认，本地小模型可插拔
 - **强搜索**：全文检索（FTS5）+ pgvector 语义向量检索 + 标签/站点/时间过滤
 - **云端同步**：Supabase（Auth + PostgreSQL + RLS + Realtime + Storage + Edge Functions）
-- **开放数据**：导入书签 HTML / CSV / 链接列表；导出 JSON / Markdown / CSV / PDF / HTML 存档
+- **开放数据**：导入书签 HTML / CSV / 链接列表；导出 JSON / Markdown / CSV / HTML 存档（PDF 待补）
 
 ## 技术栈（已确认）
 

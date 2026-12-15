@@ -171,6 +171,10 @@ class _SettingsPageState extends State<SettingsPage> {
                 onPressed: () => _export('csv'),
                 child: const Text('CSV'),
               ),
+              FilledButton(
+                onPressed: () => _export('html'),
+                child: const Text('HTML 存档'),
+              ),
             ],
           ),
           if (_exportPath != null) ...[
