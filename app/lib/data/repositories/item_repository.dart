@@ -5,6 +5,7 @@ import '../models/clip_item.dart';
 import '../models/item_revision.dart';
 import '../remote/remote_item_store.dart';
 import '../remote/supabase_items_api.dart' show SemanticMatch;
+import '../sync/item_conflict_merger.dart';
 
 /// Reads/writes clipped items. Local cache is the source of truth offline;
 /// the remote Supabase table mirrors it once signed in. Every remote call is
@@ -26,8 +27,21 @@ class ItemRepository {
     if (_remote != null) {
       try {
         final remoteItems = await _remote.fetchItems();
-        for (final item in remoteItems) {
-          await _local.upsert(item);
+        final localRows = await _local.loadItems();
+        final localById = {for (final e in localRows) e.id: e};
+        for (final remoteItem in remoteItems) {
+          final local = localById[remoteItem.id];
+          if (local == null) {
+            await _local.upsert(remoteItem);
+            continue;
+          }
+          // Field-level LWW merge: a newer local edit survives a stale remote
+          // pull; local-only fields are pushed back best-effort.
+          final result = ItemConflictMerger.merge(local: local, remote: remoteItem);
+          await _local.upsert(result.merged);
+          if (result.localWon) {
+            await _runRemote(() => _remote.upsertItem(result.merged));
+          }
         }
         lastError = null;
       } catch (e) {
