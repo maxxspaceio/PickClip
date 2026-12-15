@@ -75,6 +75,12 @@ class _FakeRemote implements RemoteItemStore {
     double minSimilarity = 0.35,
   }) async =>
       [];
+
+  @override
+  Future<void> upsertRevision(ItemRevision revision) async {}
+
+  @override
+  Future<List<ItemRevision>> fetchRevisions() async => [];
 }
 
 ClipItem _item(String id, String userId) {

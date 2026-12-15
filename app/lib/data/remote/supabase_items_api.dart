@@ -1,6 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/clip_item.dart';
+import '../models/item_revision.dart';
 import 'association_parser.dart';
 import 'remote_item_store.dart';
 
@@ -115,6 +116,27 @@ class SupabaseItemsApi implements RemoteItemStore {
       );
     }
     return matches;
+  }
+
+  /// Upserts a version snapshot into `item_revisions`. The `user_id` column
+  /// is NOT NULL and RLS checks `auth.uid() = user_id`, so it is supplied
+  /// explicitly alongside the row payload.
+  @override
+  Future<void> upsertRevision(ItemRevision revision) async {
+    final row = revision.toRow()..['user_id'] = _userId;
+    await _client.from('item_revisions').upsert(row);
+  }
+
+  /// Pulls all revisions for the signed-in user; RLS scopes the rows.
+  @override
+  Future<List<ItemRevision>> fetchRevisions() async {
+    final rows = await _client
+        .from('item_revisions')
+        .select()
+        .order('revision', ascending: false);
+    return rows
+        .map((r) => ItemRevision.fromRow(Map<String, dynamic>.from(r as Map)))
+        .toList();
   }
 
   /// pgvector accepts a bracketed comma-separated literal, e.g. [0.1,0.2].

@@ -33,6 +33,8 @@ class ItemRepository {
       } catch (e) {
         lastError = e;
       }
+      // Best-effort revision reconciliation; a failure never blocks item load.
+      await syncRevisions();
     }
     final cached = await _local.loadItems();
     cached.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
@@ -57,19 +59,26 @@ class ItemRepository {
   Future<void> update(ClipItem item) async {
     final existing = await getById(item.id);
     ClipItem toSave = item;
+    ItemRevision? snapshot;
     if (existing != null && _contentChanged(existing, item)) {
-      await _local.saveRevision(ItemRevision(
+      snapshot = ItemRevision(
         id: const Uuid().v4(),
         itemId: existing.id,
         revision: existing.revision,
         snapshot: _snapshotRow(existing),
         changedBy: 'local',
         createdAt: DateTime.now().toUtc(),
-      ));
+      );
+      await _local.saveRevision(snapshot);
       toSave = item.copyWith(revision: existing.revision + 1);
     }
     await _local.upsert(toSave);
     await _runRemote(() => _remote!.upsertItem(toSave));
+    // Push the pre-edit snapshot best-effort; a failure is backfilled by
+    // [syncRevisions] on the next sync.
+    if (snapshot != null) {
+      await _runRemote(() => _remote!.upsertRevision(snapshot!));
+    }
   }
 
   /// Revisions of an item, newest first.
@@ -91,15 +100,17 @@ class ItemRepository {
     if (target == null) return null;
 
     final current = await getById(itemId);
+    ItemRevision? restoreSnapshot;
     if (current != null) {
-      await _local.saveRevision(ItemRevision(
+      restoreSnapshot = ItemRevision(
         id: const Uuid().v4(),
         itemId: itemId,
         revision: current.revision,
         snapshot: _snapshotRow(current),
         changedBy: 'restore',
         createdAt: DateTime.now().toUtc(),
-      ));
+      );
+      await _local.saveRevision(restoreSnapshot);
     }
 
     final restored = ClipItem.fromRow(target.snapshot);
@@ -108,6 +119,9 @@ class ItemRepository {
     );
     await _local.upsert(next);
     await _runRemote(() => _remote!.upsertItem(next));
+    if (restoreSnapshot != null) {
+      await _runRemote(() => _remote!.upsertRevision(restoreSnapshot!));
+    }
     return next;
   }
 
@@ -183,6 +197,44 @@ class ItemRepository {
     }
     if (!hadFailure) lastError = null;
     return pushed;
+  }
+
+  /// Reconciles version history with the remote `item_revisions` table:
+  /// remote-only snapshots are merged into local history, and local-only
+  /// snapshots (created before sign-in or after a failed push) are pushed up.
+  /// Idempotent by revision id; best-effort — a failure records [lastError]
+  /// and returns the number of revisions pushed.
+  Future<int> syncRevisions() async {
+    final remote = _remote;
+    if (remote == null) return 0;
+    try {
+      final remoteRevs = await remote.fetchRevisions();
+      final remoteIds = remoteRevs.map((e) => e.id).toSet();
+      // Merge remote-only snapshots into local history.
+      for (final r in remoteRevs) {
+        final local = await _local.loadRevisions(r.itemId);
+        if (!local.any((e) => e.id == r.id)) {
+          await _local.saveRevision(r);
+        }
+      }
+      // Backfill local snapshots missing on the remote.
+      var pushed = 0;
+      final localItems = await _local.loadItems();
+      for (final item in localItems) {
+        final revs = await _local.loadRevisions(item.id);
+        for (final r in revs) {
+          if (!remoteIds.contains(r.id)) {
+            await remote.upsertRevision(r);
+            pushed++;
+          }
+        }
+      }
+      lastError = null;
+      return pushed;
+    } catch (e) {
+      lastError = e;
+      return 0;
+    }
   }
 
   /// Semantic search via the `match_items` RPC. Returns an empty list when

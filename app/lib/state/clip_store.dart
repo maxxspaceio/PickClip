@@ -105,6 +105,9 @@ class ClipStore extends ChangeNotifier {
     if (isSignedIn && uid != null) {
       final pushed = await _repository.pushLocalToRemote(uid);
       if (pushed > 0) _items = await _repository.fetchAll();
+      // Reconcile version history with the remote (backfill local snapshots,
+      // merge remote-only ones). Best-effort; failures are recorded.
+      await _repository.syncRevisions();
     }
     _semanticMatches.clear();
     _loading = false;
