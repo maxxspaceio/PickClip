@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_common_ffi.dart';
 
 import '../models/clip_item.dart';
+import '../models/item_revision.dart';
 import 'sqlite_local_store.dart';
 
 /// Local cache abstraction. The repository only depends on this interface;
@@ -16,6 +17,15 @@ abstract class LocalStore {
   Future<void> saveItems(List<ClipItem> items);
   Future<void> upsert(ClipItem item);
   Future<void> delete(String id);
+
+  /// Stores a pre-edit snapshot of an item for version history.
+  Future<void> saveRevision(ItemRevision revision);
+
+  /// Returns revisions for an item, newest first.
+  Future<List<ItemRevision>> loadRevisions(String itemId);
+
+  /// Removes all revisions of an item (called on hard delete).
+  Future<void> deleteRevisions(String itemId);
 }
 
 /// JSON-file-backed cache. Used as the fallback when SQLite cannot open,
@@ -34,6 +44,33 @@ class JsonLocalStore implements LocalStore {
       await _itemsFile!.parent.create(recursive: true);
     }
     return _itemsFile!;
+  }
+
+  Future<File> _resolveRevisionsFile() async {
+    final dir = _directory ?? await getApplicationDocumentsDirectory();
+    final file = File(p.join(dir.path, 'cache', 'revisions.json'));
+    if (!await file.parent.exists()) {
+      await file.parent.create(recursive: true);
+    }
+    return file;
+  }
+
+  Future<List<ItemRevision>> _loadAllRevisions() async {
+    final file = await _resolveRevisionsFile();
+    if (!await file.exists()) return [];
+    final raw = await file.readAsString();
+    if (raw.trim().isEmpty) return [];
+    final list = jsonDecode(raw) as List;
+    return list
+        .map((e) => ItemRevision.fromRow(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> _saveAllRevisions(List<ItemRevision> revisions) async {
+    final file = await _resolveRevisionsFile();
+    await file.writeAsString(
+      jsonEncode(revisions.map((e) => e.toRow()).toList()),
+    );
   }
 
   @override
@@ -78,6 +115,34 @@ class JsonLocalStore implements LocalStore {
   Future<void> delete(String id) async {
     final items = await loadItems()..removeWhere((e) => e.id == id);
     await saveItems(items);
+    await deleteRevisions(id);
+  }
+
+  @override
+  Future<void> saveRevision(ItemRevision revision) async {
+    final revisions = await _loadAllRevisions();
+    final index = revisions.indexWhere((e) => e.id == revision.id);
+    if (index >= 0) {
+      revisions[index] = revision;
+    } else {
+      revisions.add(revision);
+    }
+    await _saveAllRevisions(revisions);
+  }
+
+  @override
+  Future<List<ItemRevision>> loadRevisions(String itemId) async {
+    final revisions = await _loadAllRevisions();
+    final matched = revisions.where((e) => e.itemId == itemId).toList()
+      ..sort((a, b) => b.revision.compareTo(a.revision));
+    return matched;
+  }
+
+  @override
+  Future<void> deleteRevisions(String itemId) async {
+    final revisions = await _loadAllRevisions();
+    final kept = revisions.where((e) => e.itemId != itemId).toList();
+    if (kept.length != revisions.length) await _saveAllRevisions(kept);
   }
 }
 
@@ -120,4 +185,16 @@ class LazyLocalStore implements LocalStore {
 
   @override
   Future<void> delete(String id) async => (await _resolve()).delete(id);
+
+  @override
+  Future<void> saveRevision(ItemRevision revision) async =>
+      (await _resolve()).saveRevision(revision);
+
+  @override
+  Future<List<ItemRevision>> loadRevisions(String itemId) async =>
+      (await _resolve()).loadRevisions(itemId);
+
+  @override
+  Future<void> deleteRevisions(String itemId) async =>
+      (await _resolve()).deleteRevisions(itemId);
 }

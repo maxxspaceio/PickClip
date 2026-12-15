@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../models/clip_item.dart';
+import '../models/item_revision.dart';
 import 'local_store.dart';
 
 /// SQLite-backed local cache. Each item is stored as a full JSON row in the
@@ -38,7 +39,7 @@ class SqliteLocalStore implements LocalStore {
     final db = await f.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 1,
+        version: 2,
         onCreate: (db, version) async {
           await db.execute('''
             CREATE TABLE $_table (
@@ -50,6 +51,12 @@ class SqliteLocalStore implements LocalStore {
           ''');
           await db.execute(
               'CREATE INDEX idx_items_updated ON $_table(updated_at DESC)');
+          await _createRevisionsTable(db);
+        },
+        onUpgrade: (db, oldVersion, newVersion) async {
+          if (oldVersion < 2) {
+            await _createRevisionsTable(db);
+          }
         },
       ),
     );
@@ -109,6 +116,67 @@ class SqliteLocalStore implements LocalStore {
   @override
   Future<void> delete(String id) async {
     await _db.delete(_table, where: 'id = ?', whereArgs: [id]);
+    await deleteRevisions(id);
+  }
+
+  static Future<void> _createRevisionsTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS item_revisions (
+        id TEXT PRIMARY KEY,
+        item_id TEXT NOT NULL,
+        revision INTEGER NOT NULL,
+        snapshot TEXT NOT NULL,
+        changed_by TEXT,
+        created_at INTEGER NOT NULL
+      )
+    ''');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_revisions_item ON item_revisions(item_id, revision DESC)');
+  }
+
+  @override
+  Future<void> saveRevision(ItemRevision revision) async {
+    await _db.insert(
+      'item_revisions',
+      {
+        'id': revision.id,
+        'item_id': revision.itemId,
+        'revision': revision.revision,
+        'snapshot': jsonEncode(revision.snapshot),
+        'changed_by': revision.changedBy,
+        'created_at': revision.createdAt.millisecondsSinceEpoch,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  @override
+  Future<List<ItemRevision>> loadRevisions(String itemId) async {
+    final rows = await _db.query(
+      'item_revisions',
+      where: 'item_id = ?',
+      whereArgs: [itemId],
+      orderBy: 'revision DESC',
+    );
+    return rows
+        .map((r) => ItemRevision.fromRow({
+              'id': r['id'],
+              'item_id': r['item_id'],
+              'revision': r['revision'],
+              'snapshot': jsonDecode(r['snapshot'] as String),
+              'changed_by': r['changed_by'],
+              'created_at': DateTime.fromMillisecondsSinceEpoch(
+                r['created_at'] as int,
+                isUtc: true,
+              ).toIso8601String(),
+            }))
+        .toList();
+  }
+
+  @override
+  Future<void> deleteRevisions(String itemId) async {
+    await _db.delete('item_revisions',
+        where: 'item_id = ?', whereArgs: [itemId]);
   }
 
   Map<String, Object?> _row(ClipItem item) {

@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import '../core/env.dart';
 import '../core/utils/url_normalizer.dart';
 import '../data/models/clip_item.dart';
+import '../data/models/item_revision.dart';
 import '../data/remote/auth_service.dart';
 import '../data/remote/supabase_client.dart';
 import '../data/remote/supabase_items_api.dart';
@@ -209,6 +210,17 @@ class ClipStore extends ChangeNotifier {
   }
 
   Future<ClipItem?> getById(String id) => _repository.getById(id);
+
+  /// Version history of an item, newest first.
+  Future<List<ItemRevision>> listRevisions(String itemId) =>
+      _repository.listRevisions(itemId);
+
+  /// Restores a past revision and reloads the library.
+  Future<ClipItem?> restoreRevision(String itemId, String revisionId) async {
+    final restored = await _repository.restoreRevision(itemId, revisionId);
+    if (restored != null) await load();
+    return restored;
+  }
 
   Future<void> delete(String id) async {
     await _repository.softDelete(id);

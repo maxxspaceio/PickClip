@@ -126,6 +126,86 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
     );
   }
 
+  /// Bottom sheet listing past revisions with a restore action.
+  Future<void> _showHistory() async {
+    final item = _item;
+    if (item == null) return;
+    final revisions = await widget.store.listRevisions(item.id);
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        return DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.6,
+          maxChildSize: 0.9,
+          builder: (sheetContext, scrollController) {
+            return ListView(
+              controller: scrollController,
+              padding: const EdgeInsets.all(16),
+              children: [
+                const Text('历史版本',
+                    style:
+                        TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                if (revisions.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 24),
+                    child: Text('还没有历史版本，编辑后会自动留存。',
+                        style: TextStyle(color: Colors.grey)),
+                  )
+                else
+                  for (final rev in revisions)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.history),
+                      title: Text('版本 ${rev.revision}'),
+                      subtitle: Text(
+                        '${rev.createdAt.toLocal()} · ${rev.changedBy ?? '本地'}'
+                        '${rev.snapshot['title'] != null ? ' · ${rev.snapshot['title']}' : ''}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: TextButton(
+                        onPressed: () async {
+                          final confirmed = await showDialog<bool>(
+                            context: sheetContext,
+                            builder: (dialogContext) => AlertDialog(
+                              title: const Text('恢复此版本？'),
+                              content: Text(
+                                  '将把当前内容替换为版本 ${rev.revision}，当前版本会先自动留存。'),
+                              actions: [
+                                TextButton(
+                                  onPressed: () =>
+                                      Navigator.pop(dialogContext, false),
+                                  child: const Text('取消'),
+                                ),
+                                FilledButton(
+                                  onPressed: () =>
+                                      Navigator.pop(dialogContext, true),
+                                  child: const Text('恢复'),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (confirmed != true) return;
+                          await widget.store
+                              .restoreRevision(item.id, rev.id);
+                          if (sheetContext.mounted) Navigator.pop(sheetContext);
+                          await _load();
+                        },
+                        child: const Text('恢复'),
+                      ),
+                    ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final item = _item;
@@ -133,6 +213,12 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
       appBar: AppBar(
         title: const Text('详情'),
         actions: [
+          if (item != null)
+            IconButton(
+              tooltip: '历史版本',
+              onPressed: _showHistory,
+              icon: const Icon(Icons.history),
+            ),
           if (item != null)
             IconButton(
               tooltip: '删除',

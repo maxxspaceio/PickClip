@@ -1,5 +1,8 @@
+import 'package:uuid/uuid.dart';
+
 import '../local/local_store.dart';
 import '../models/clip_item.dart';
+import '../models/item_revision.dart';
 import '../remote/remote_item_store.dart';
 import '../remote/supabase_items_api.dart' show SemanticMatch;
 
@@ -47,9 +50,86 @@ class ItemRepository {
     await _runRemote(() => _remote!.upsertItem(item));
   }
 
+  /// Local edit path. When the incoming item changes content relative to the
+  /// cached version, the pre-edit state is snapshotted into `item_revisions`
+  /// and the revision number is bumped. Remote sync pulls go through
+  /// [fetchAll] / [pushLocalToRemote] and do not create snapshots.
   Future<void> update(ClipItem item) async {
-    await _local.upsert(item);
-    await _runRemote(() => _remote!.upsertItem(item));
+    final existing = await getById(item.id);
+    ClipItem toSave = item;
+    if (existing != null && _contentChanged(existing, item)) {
+      await _local.saveRevision(ItemRevision(
+        id: const Uuid().v4(),
+        itemId: existing.id,
+        revision: existing.revision,
+        snapshot: _snapshotRow(existing),
+        changedBy: 'local',
+        createdAt: DateTime.now().toUtc(),
+      ));
+      toSave = item.copyWith(revision: existing.revision + 1);
+    }
+    await _local.upsert(toSave);
+    await _runRemote(() => _remote!.upsertItem(toSave));
+  }
+
+  /// Revisions of an item, newest first.
+  Future<List<ItemRevision>> listRevisions(String itemId) =>
+      _local.loadRevisions(itemId);
+
+  /// Restores a past revision: the current state is snapshotted first, then
+  /// the chosen snapshot becomes the new current version with a bumped
+  /// revision. Returns the restored item, or null if the revision is missing.
+  Future<ClipItem?> restoreRevision(String itemId, String revisionId) async {
+    final revisions = await _local.loadRevisions(itemId);
+    ItemRevision? target;
+    for (final r in revisions) {
+      if (r.id == revisionId) {
+        target = r;
+        break;
+      }
+    }
+    if (target == null) return null;
+
+    final current = await getById(itemId);
+    if (current != null) {
+      await _local.saveRevision(ItemRevision(
+        id: const Uuid().v4(),
+        itemId: itemId,
+        revision: current.revision,
+        snapshot: _snapshotRow(current),
+        changedBy: 'restore',
+        createdAt: DateTime.now().toUtc(),
+      ));
+    }
+
+    final restored = ClipItem.fromRow(target.snapshot);
+    final next = restored.copyWith(
+      revision: (current?.revision ?? restored.revision) + 1,
+    );
+    await _local.upsert(next);
+    await _runRemote(() => _remote!.upsertItem(next));
+    return next;
+  }
+
+  /// Fields that count as a content change worth a revision snapshot.
+  static bool _contentChanged(ClipItem old, ClipItem next) {
+    return old.title != next.title ||
+        old.content != next.content ||
+        old.excerpt != next.excerpt ||
+        old.categoryPath != next.categoryPath ||
+        !_sameList(old.tagIds, next.tagIds) ||
+        !_sameList(old.collectionIds, next.collectionIds);
+  }
+
+  static bool _sameList(List<String> a, List<String> b) =>
+      a.length == b.length && a.every((e) => b.contains(e));
+
+  /// Full row snapshot including tag/collection lists (toRow omits them).
+  static Map<String, dynamic> _snapshotRow(ClipItem item) {
+    final row = item.toRow();
+    row['tags'] = item.tagIds;
+    row['collections'] = item.collectionIds;
+    return row;
   }
 
   Future<void> softDelete(String id) async {

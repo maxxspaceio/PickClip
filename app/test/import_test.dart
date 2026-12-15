@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:weaveclip/data/local/local_store.dart';
 import 'package:weaveclip/data/models/clip_item.dart';
+import 'package:weaveclip/data/models/item_revision.dart';
 import 'package:weaveclip/data/repositories/item_repository.dart';
 import 'package:weaveclip/services/import_export/importer.dart';
 import 'package:weaveclip/state/clip_store.dart';
@@ -8,6 +9,7 @@ import 'package:weaveclip/state/clip_store.dart';
 /// In-memory local store for unit tests.
 class _FakeLocalStore implements LocalStore {
   final Map<String, ClipItem> _rows = {};
+  final Map<String, List<ItemRevision>> _revisions = {};
 
   @override
   Future<List<ClipItem>> loadItems() async => _rows.values.toList();
@@ -23,7 +25,24 @@ class _FakeLocalStore implements LocalStore {
   Future<void> upsert(ClipItem item) async => _rows[item.id] = item;
 
   @override
-  Future<void> delete(String id) async => _rows.remove(id);
+  Future<void> delete(String id) async {
+    _rows.remove(id);
+    _revisions.remove(id);
+  }
+
+  @override
+  Future<void> saveRevision(ItemRevision revision) async {
+    _revisions.putIfAbsent(revision.itemId, () => []).add(revision);
+  }
+
+  @override
+  Future<List<ItemRevision>> loadRevisions(String itemId) async {
+    final list = _revisions[itemId] ?? [];
+    return [...list]..sort((a, b) => b.revision.compareTo(a.revision));
+  }
+
+  @override
+  Future<void> deleteRevisions(String itemId) async => _revisions.remove(itemId);
 }
 
 void main() {
