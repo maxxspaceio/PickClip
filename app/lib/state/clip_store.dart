@@ -17,6 +17,8 @@ import '../services/ai/ai_service.dart';
 import '../services/ai/embedding_provider.dart';
 import '../services/import_export/exporter.dart';
 import '../services/import_export/importer.dart';
+import '../services/share/share_bridge.dart';
+import '../services/share/share_payload.dart';
 
 /// Result of a bulk import: how many were added and how many were skipped
 /// as duplicates (already in the library or repeated within the batch).
@@ -73,6 +75,9 @@ class ClipStore extends ChangeNotifier {
 
   RealtimeChannel? _changesChannel;
   StreamSubscription<AuthState>? _authSub;
+  ShareBridge? _shareBridge;
+  StreamSubscription<SharePayload>? _shareSub;
+  SharePayload? _pendingShare;
 
   List<ClipItem> get items => List.unmodifiable(_items);
   List<ClipItem> get filtered {
@@ -90,6 +95,32 @@ class ClipStore extends ChangeNotifier {
   bool get isSignedIn => _auth.isSignedIn;
   String? get signedInEmail => _auth.email;
   Object? get lastSyncError => _repository.lastError;
+
+  /// Shared content waiting to be confirmed on the capture screen.
+  SharePayload? get pendingShare => _pendingShare;
+
+  /// Attaches the OS share bridge, reads any cold-start payload, and keeps
+  /// listening for shares delivered while the app is running.
+  Future<void> attachShareBridge(ShareBridge bridge) async {
+    _shareBridge = bridge;
+    bridge.attach();
+    _shareSub = bridge.onShare.listen(_handleSharedPayload);
+    final initial = await bridge.initialPayload();
+    if (initial != null) _handleSharedPayload(initial);
+  }
+
+  /// Returns the pending shared payload and clears it (used by the capture
+  /// screen to prefill the form once).
+  SharePayload? consumePendingShare() {
+    final pending = _pendingShare;
+    _pendingShare = null;
+    return pending;
+  }
+
+  void _handleSharedPayload(SharePayload payload) {
+    _pendingShare = payload;
+    notifyListeners();
+  }
 
   static SupabaseItemsApi? _defaultRemote() {
     final client = SupabaseClientHolder.client;
@@ -361,6 +392,8 @@ class ClipStore extends ChangeNotifier {
   void dispose() {
     _searchDebounce?.cancel();
     _authSub?.cancel();
+    _shareSub?.cancel();
+    _shareBridge?.dispose();
     _changesChannel?.unsubscribe();
     super.dispose();
   }

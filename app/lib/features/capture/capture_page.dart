@@ -19,6 +19,17 @@ class _CapturePageState extends State<CapturePage> {
   bool _saving = false;
 
   @override
+  void initState() {
+    super.initState();
+    final pending = widget.store.consumePendingShare();
+    if (pending != null) {
+      _url.text = pending.url;
+      if (pending.title != null) _title.text = pending.title!;
+      if (pending.text != null) _content.text = pending.text!;
+    }
+  }
+
+  @override
   void dispose() {
     _url.dispose();
     _title.dispose();

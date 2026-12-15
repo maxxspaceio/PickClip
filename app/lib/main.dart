@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'app/app.dart';
 import 'data/remote/supabase_client.dart';
+import 'services/share/share_bridge.dart';
 import 'state/clip_store.dart';
 
 Future<void> main() async {
@@ -9,6 +10,9 @@ Future<void> main() async {
 
   final store = ClipStore();
   await store.load();
+  // Wire OS share sheet / Intent forwarding (Android + iOS). No-op on
+  // platforms without a native plugin implementation.
+  await store.attachShareBridge(ShareBridge());
 
   runApp(WeaveclipApp(store: store));
 }
