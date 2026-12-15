@@ -99,11 +99,12 @@ flutter run --dart-define=SUPABASE_URL=https://xxx.supabase.co \
 - 语义检索：云端 `/embeddings` 生成向量并写入 `embeddings` 表；搜索时调用 `match_items` RPC，关键词结果与语义命中合并去重，未配置或失败时静默回退关键词，含单元测试
 - 拉取冲突合并：`fetchAll` 对本地与远端同一条目做字段级 LWW 合并（较新的字段胜出，标签/集合取并集，远端墓碑在本地更新后保留本地），本地胜出的字段回推远端，含单元测试；当前为 LWW 字段合并，完整三方合并需存基准快照
 - 本地缓存：SQLite（sqflite，桌面走 ffi）持久化条目，首启自动迁移旧 JSON 缓存；SQLite 打不开时回退 JSON 文件，含单元测试
+- 本地全文检索：SQLite FTS5 虚拟表（CJK bigram 分词，标题/摘要/正文/标签/分类），防抖搜索按 rank 排序，FTS 不可用时回退内存扫描，含单元测试
 - 移动端分享：Android `ACTION_SEND` Intent 与 iOS Share Extension 经 `com.weaveclip/share` 通道转发链接 / 标题 / 正文，Dart 层解析并预填剪藏页；载荷解析有 7 个单元测试，iOS 目标挂接步骤见 `../docs/share-extension.md`
 - Supabase 表 / RLS / pgvector / Realtime 对应 SQL（见 `../supabase/migrations/0001_init.sql`）
 
 **下一步待补**
-- 本地向量索引（sqlite-vec / LanceDB）；SQLite FTS5 全文检索替代内存过滤
+- 本地向量索引（sqlite-vec / LanceDB）；~~SQLite FTS5 全文检索替代内存过滤~~ → 已落地（CJK bigram 分词 + rank 排序，FTS 失败回退内存扫描）
 - ~~浏览器扩展（TypeScript MV3）复用同一数据模型与 API~~ → 已在 `../extension/` 落地（采集、AI 摘要、Supabase 登录与条目同步，20 个单测通过），待真实联调
 - ~~文件选择器接入（file_picker）开放书签 / CSV 导入到界面~~ → 已落地：设置页「选择书签 / CSV 文件」，支持书签 HTML、CSV（url/title/site 列）、一行一链接文本，重复网址自动跳过，含单元测试
 - ~~分享扩展（iOS Share Extension、Android Intent）~~ → Dart 桥接与 Android Intent 已落地；iOS 扩展源码、entitlements 与 Xcode 挂接步骤见 `../docs/share-extension.md`，待真机编译联调

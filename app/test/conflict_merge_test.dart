@@ -43,6 +43,9 @@ class _FakeLocalStore implements LocalStore {
 
   @override
   Future<void> deleteRevisions(String itemId) async => _revisions.remove(itemId);
+
+  @override
+  Future<List<String>> searchFts(String query, {int limit = 50}) async => const [];
 }
 
 class _FakeRemote implements RemoteItemStore {

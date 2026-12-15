@@ -75,6 +75,97 @@ void main() {
     expect(items.map((e) => e.id), ['c']);
   });
 
+  test('searchFts matches CJK substring and Latin words', () async {
+    final store = await openInMemory();
+    final now = DateTime.now().toUtc();
+    await store.upsert(ClipItem(
+      id: 'a',
+      userId: 'user-1',
+      canonicalUrl: 'https://example.com/a',
+      url: 'https://example.com/a',
+      title: '剪藏测试文章',
+      excerpt: '关于知识管理的摘要',
+      content: '这是一段关于足球与AI的正文',
+      tagIds: ['科技', '足球'],
+      clippedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    ));
+    await store.upsert(ClipItem(
+      id: 'b',
+      userId: 'user-1',
+      canonicalUrl: 'https://example.com/b',
+      url: 'https://example.com/b',
+      title: 'Arsenal match report',
+      content: 'premier league football',
+      clippedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    ));
+
+    expect(await store.searchFts('剪藏'), ['a']);
+    expect(await store.searchFts('藏测'), ['a']); // bigram substring
+    expect(await store.searchFts('足球'), ['a']);
+    expect(await store.searchFts('arsenal'), ['b']);
+    expect(await store.searchFts('football'), ['b']);
+    expect(await store.searchFts('不存在的词'), isEmpty);
+  });
+
+  test('searchFts excludes soft-deleted items', () async {
+    final store = await openInMemory();
+    final now = DateTime.now().toUtc();
+    await store.upsert(ClipItem(
+      id: 'a',
+      userId: 'user-1',
+      canonicalUrl: 'https://example.com/a',
+      url: 'https://example.com/a',
+      title: '待删除文章',
+      content: '剪藏内容',
+      clippedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    ));
+    await store.upsert(ClipItem(
+      id: 'a',
+      userId: 'user-1',
+      canonicalUrl: 'https://example.com/a',
+      url: 'https://example.com/a',
+      title: '待删除文章',
+      content: '剪藏内容',
+      deletedAt: now,
+      clippedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    ));
+
+    expect(await store.searchFts('剪藏'), isEmpty);
+  });
+
+  test('delete removes FTS row and saveItems rebuilds index', () async {
+    final store = await openInMemory();
+    final now = DateTime.now().toUtc();
+    ClipItem mk(String id, String title) => ClipItem(
+          id: id,
+          userId: 'user-1',
+          canonicalUrl: 'https://example.com/$id',
+          url: 'https://example.com/$id',
+          title: title,
+          content: '正文$id',
+          clippedAt: now,
+          createdAt: now,
+          updatedAt: now,
+        );
+    await store.upsert(mk('a', '剪藏甲'));
+    await store.upsert(mk('b', '剪藏乙'));
+    expect(await store.searchFts('剪藏'), containsAll(['a', 'b']));
+
+    await store.delete('a');
+    expect(await store.searchFts('剪藏'), ['b']);
+
+    await store.saveItems([mk('c', '剪藏丙')]);
+    expect(await store.searchFts('剪藏'), ['c']);
+  });
+
   test('migrates legacy JSON cache on first open', () async {
     final dir = await Directory.systemTemp.createTemp('weaveclip-migrate');
     final legacy = [_item('m1', '旧缓存文章', tags: ['迁移'])];

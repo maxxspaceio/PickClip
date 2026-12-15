@@ -26,6 +26,10 @@ abstract class LocalStore {
 
   /// Removes all revisions of an item (called on hard delete).
   Future<void> deleteRevisions(String itemId);
+
+  /// Full-text search over the local cache. Returns matched item ids in
+  /// rank order; empty when FTS is unavailable (caller falls back to scan).
+  Future<List<String>> searchFts(String query, {int limit = 50}) async => const [];
 }
 
 /// JSON-file-backed cache. Used as the fallback when SQLite cannot open,
@@ -144,6 +148,9 @@ class JsonLocalStore implements LocalStore {
     final kept = revisions.where((e) => e.itemId != itemId).toList();
     if (kept.length != revisions.length) await _saveAllRevisions(kept);
   }
+
+  @override
+  Future<List<String>> searchFts(String query, {int limit = 50}) async => const [];
 }
 
 /// Lazily resolves the real store on first use: SQLite on supported
@@ -197,4 +204,8 @@ class LazyLocalStore implements LocalStore {
   @override
   Future<void> deleteRevisions(String itemId) async =>
       (await _resolve()).deleteRevisions(itemId);
+
+  @override
+  Future<List<String>> searchFts(String query, {int limit = 50}) async =>
+      (await _resolve()).searchFts(query, limit: limit);
 }

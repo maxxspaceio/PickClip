@@ -70,8 +70,12 @@ class ClipStore extends ChangeNotifier {
 
   /// Semantic hits from the last RPC search, itemId -> similarity.
   final Map<String, double> _semanticMatches = {};
+  /// Local FTS5 hits from the last debounced search, in rank order.
+  List<ClipItem> _ftsResults = [];
   Timer? _searchDebounce;
+  Timer? _ftsDebounce;
   int _searchToken = 0;
+  int _ftsToken = 0;
 
   RealtimeChannel? _changesChannel;
   StreamSubscription<AuthState>? _authSub;
@@ -82,11 +86,14 @@ class ClipStore extends ChangeNotifier {
   List<ClipItem> get items => List.unmodifiable(_items);
   List<ClipItem> get filtered {
     final keyword = _repository.search(_items, _query);
-    if (_semanticMatches.isEmpty) return keyword;
+    final base = _ftsResults.isEmpty
+        ? keyword
+        : ItemRepository.mergeFtsResults(_ftsResults, keyword);
+    if (_semanticMatches.isEmpty) return base;
     final semantic = _semanticMatches.entries
         .map((e) => SemanticMatch(itemId: e.key, similarity: e.value))
         .toList();
-    return ItemRepository.mergeSearchResults(keyword, semantic, _items);
+    return ItemRepository.mergeSearchResults(base, semantic, _items);
   }
 
   String get query => _query;
@@ -141,16 +148,44 @@ class ClipStore extends ChangeNotifier {
       await _repository.syncRevisions();
     }
     _semanticMatches.clear();
+    _ftsResults = [];
     _loading = false;
     _subscribeRemote();
     notifyListeners();
-    if (_query.trim().isNotEmpty) _scheduleSemanticSearch();
+    if (_query.trim().isNotEmpty) {
+      _scheduleSemanticSearch();
+      _scheduleFtsSearch();
+    }
   }
 
   void setQuery(String value) {
     _query = value;
     notifyListeners();
     _scheduleSemanticSearch();
+    _scheduleFtsSearch();
+  }
+
+  /// Debounced local FTS5 search: the index runs offline and ranks hits;
+  /// in-memory keyword results stay visible meanwhile.
+  void _scheduleFtsSearch() {
+    _ftsDebounce?.cancel();
+    _ftsDebounce = Timer(const Duration(milliseconds: 250), _runFtsSearch);
+  }
+
+  Future<void> _runFtsSearch() async {
+    final q = _query.trim();
+    if (q.isEmpty) {
+      if (_ftsResults.isNotEmpty) {
+        _ftsResults = [];
+        notifyListeners();
+      }
+      return;
+    }
+    final token = ++_ftsToken;
+    final results = await _repository.searchLocal(q);
+    if (token != _ftsToken) return; // a newer query superseded this one
+    _ftsResults = results;
+    notifyListeners();
   }
 
   /// Debounced semantic search: embed the query and call `match_items` once
@@ -391,6 +426,7 @@ class ClipStore extends ChangeNotifier {
   @override
   void dispose() {
     _searchDebounce?.cancel();
+    _ftsDebounce?.cancel();
     _authSub?.cancel();
     _shareSub?.cancel();
     _shareBridge?.dispose();

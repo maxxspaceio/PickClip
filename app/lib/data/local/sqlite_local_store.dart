@@ -6,6 +6,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../models/clip_item.dart';
 import '../models/item_revision.dart';
+import 'fts_tokenizer.dart';
 import 'local_store.dart';
 
 /// SQLite-backed local cache. Each item is stored as a full JSON row in the
@@ -19,6 +20,7 @@ class SqliteLocalStore implements LocalStore {
   final JsonLocalStore? _jsonFallback;
 
   static const _table = 'items';
+  static const _ftsTable = 'items_fts';
 
   /// Opens (or creates) the database. [factory] defaults to sqflite's native
   /// factory; pass `databaseFactoryFfi` on desktop. [databasePath] overrides
@@ -39,7 +41,7 @@ class SqliteLocalStore implements LocalStore {
     final db = await f.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 2,
+        version: 3,
         onCreate: (db, version) async {
           await db.execute('''
             CREATE TABLE $_table (
@@ -52,10 +54,15 @@ class SqliteLocalStore implements LocalStore {
           await db.execute(
               'CREATE INDEX idx_items_updated ON $_table(updated_at DESC)');
           await _createRevisionsTable(db);
+          await _createFtsTable(db);
         },
         onUpgrade: (db, oldVersion, newVersion) async {
           if (oldVersion < 2) {
             await _createRevisionsTable(db);
+          }
+          if (oldVersion < 3) {
+            await _createFtsTable(db);
+            await _backfillFts(db);
           }
         },
       ),
@@ -98,8 +105,10 @@ class SqliteLocalStore implements LocalStore {
   Future<void> saveItems(List<ClipItem> items) async {
     await _db.transaction((txn) async {
       await txn.delete(_table);
+      await txn.delete(_ftsTable);
       for (final item in items) {
         await txn.insert(_table, _row(item));
+        await txn.insert(_ftsTable, _ftsRow(item));
       }
     });
   }
@@ -111,11 +120,14 @@ class SqliteLocalStore implements LocalStore {
       _row(item),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+    await _db.delete(_ftsTable, where: 'item_id = ?', whereArgs: [item.id]);
+    await _db.insert(_ftsTable, _ftsRow(item));
   }
 
   @override
   Future<void> delete(String id) async {
     await _db.delete(_table, where: 'id = ?', whereArgs: [id]);
+    await _db.delete(_ftsTable, where: 'item_id = ?', whereArgs: [id]);
     await deleteRevisions(id);
   }
 
@@ -132,6 +144,73 @@ class SqliteLocalStore implements LocalStore {
     ''');
     await db.execute(
         'CREATE INDEX IF NOT EXISTS idx_revisions_item ON item_revisions(item_id, revision DESC)');
+  }
+
+  static Future<void> _createFtsTable(Database db) async {
+    await db.execute('''
+      CREATE VIRTUAL TABLE IF NOT EXISTS $_ftsTable USING fts5(
+        item_id UNINDEXED,
+        title,
+        excerpt,
+        content,
+        tags,
+        category
+      )
+    ''');
+  }
+
+  /// Rebuilds the FTS index from existing rows after an upgrade. Best-effort:
+  /// a failure here never blocks startup; the index simply stays empty until
+  /// the next upsert.
+  static Future<void> _backfillFts(Database db) async {
+    try {
+      final rows = await db.query(_table);
+      for (final r in rows) {
+        final item = ClipItem.fromRow(
+          Map<String, dynamic>.from(jsonDecode(r['data'] as String) as Map),
+        );
+        await db.insert(_ftsTable, _ftsRow(item));
+      }
+    } catch (_) {
+      // Best-effort backfill; FTS degrades to in-memory scan.
+    }
+  }
+
+  /// FTS row for an item. Text is pre-tokenized for CJK substring recall.
+  static Map<String, Object?> _ftsRow(ClipItem item) {
+    String tokenize(String? text) =>
+        FtsTokenizer.indexTokens(text ?? '').join(' ');
+    return {
+      'item_id': item.id,
+      'title': tokenize(item.title),
+      'excerpt': tokenize(item.excerpt),
+      'content': tokenize(item.content),
+      'tags': tokenize(item.tagIds.join(' ')),
+      'category': tokenize(item.categoryPath),
+    };
+  }
+
+  @override
+  Future<List<String>> searchFts(String query, {int limit = 50}) async {
+    final expr = FtsTokenizer.matchExpression(query);
+    if (expr == null) return const [];
+    try {
+      final rows = await _db.rawQuery(
+        '''
+        SELECT f.item_id
+        FROM $_ftsTable f
+        JOIN $_table i ON i.id = f.item_id
+        WHERE $_ftsTable MATCH ? AND i.deleted_at IS NULL
+        ORDER BY f.rank
+        LIMIT ?
+        ''',
+        [expr, limit],
+      );
+      return rows.map((r) => r['item_id'] as String).toList();
+    } catch (_) {
+      // FTS unavailable or query syntax rejected; caller falls back to scan.
+      return const [];
+    }
   }
 
   @override

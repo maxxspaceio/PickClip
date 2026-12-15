@@ -317,6 +317,43 @@ class ItemRepository {
     return result;
   }
 
+  /// Local full-text search via the SQLite FTS5 index. Returns items in FTS
+  /// rank order; falls back to the in-memory keyword scan when FTS is
+  /// unavailable or returns nothing.
+  Future<List<ClipItem>> searchLocal(String query) async {
+    final q = query.trim();
+    if (q.isEmpty) return _local.loadItems();
+    final ids = await _local.searchFts(q);
+    if (ids.isNotEmpty) {
+      final all = await _local.loadItems();
+      final byId = {for (final e in all) e.id: e};
+      final ordered = ids
+          .map((id) => byId[id])
+          .whereType<ClipItem>()
+          .where((e) => !e.isDeleted)
+          .toList();
+      if (ordered.isNotEmpty) return ordered;
+    }
+    final all = await _local.loadItems();
+    return search(all, q);
+  }
+
+  /// Merges FTS-ranked hits ahead of plain keyword hits, deduping by id.
+  static List<ClipItem> mergeFtsResults(
+    List<ClipItem> fts,
+    List<ClipItem> keyword,
+  ) {
+    final seen = <String>{};
+    final result = <ClipItem>[];
+    for (final item in fts) {
+      if (seen.add(item.id)) result.add(item);
+    }
+    for (final item in keyword) {
+      if (seen.add(item.id)) result.add(item);
+    }
+    return result;
+  }
+
   /// Client-side keyword search over cached items (title, excerpt, content,
   /// tags, category path).
   List<ClipItem> search(List<ClipItem> items, String query) {
