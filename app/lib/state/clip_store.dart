@@ -99,6 +99,12 @@ class ClipStore extends ChangeNotifier {
     _loading = true;
     notifyListeners();
     _items = await _repository.fetchAll();
+    // After sign-in, push local-only items created before login to the remote.
+    final uid = _auth.userId;
+    if (isSignedIn && uid != null) {
+      final pushed = await _repository.pushLocalToRemote(uid);
+      if (pushed > 0) _items = await _repository.fetchAll();
+    }
     _semanticMatches.clear();
     _loading = false;
     _subscribeRemote();

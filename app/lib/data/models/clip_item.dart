@@ -116,6 +116,7 @@ class ClipItem {
   }
 
   ClipItem copyWith({
+    String? userId,
     String? title,
     String? content,
     String? excerpt,
@@ -127,7 +128,7 @@ class ClipItem {
   }) {
     return ClipItem(
       id: id,
-      userId: userId,
+      userId: userId ?? this.userId,
       canonicalUrl: canonicalUrl,
       url: url,
       contentHash: contentHash,

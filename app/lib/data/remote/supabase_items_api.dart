@@ -2,6 +2,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/clip_item.dart';
 import 'association_parser.dart';
+import 'remote_item_store.dart';
 
 /// One semantic-search hit returned by the `match_items` RPC.
 class SemanticMatch {
@@ -17,7 +18,7 @@ class SemanticMatch {
 /// RLS already scopes every row to `auth.uid()`, so the API never filters by
 /// user id explicitly. The category path also lives on the item row
 /// (`category_path`); collection links are synced separately here.
-class SupabaseItemsApi {
+class SupabaseItemsApi implements RemoteItemStore {
   SupabaseItemsApi(this._client);
 
   final SupabaseClient _client;
@@ -25,6 +26,7 @@ class SupabaseItemsApi {
   String get _userId => _client.auth.currentUser!.id;
 
   /// Pulls non-deleted items, flattening embedded tag / collection links.
+  @override
   Future<List<ClipItem>> fetchItems() async {
     final rows = await _client
         .from('items')
@@ -52,6 +54,7 @@ class SupabaseItemsApi {
 
   /// Inserts or updates the item row, then reconciles its tag and collection
   /// links.
+  @override
   Future<void> upsertItem(ClipItem item) async {
     await _client.from('items').upsert(item.toRow());
     await _syncTags(item);
@@ -59,6 +62,7 @@ class SupabaseItemsApi {
   }
 
   /// Marks the item as deleted on the remote (soft-delete tombstone).
+  @override
   Future<void> tombstone(String id) async {
     await _client
         .from('items')
@@ -68,6 +72,7 @@ class SupabaseItemsApi {
 
   /// Replaces the embedding row for an item (re-embedding after an edit).
   /// The vector must match the column dimension (1024 for bge-m3).
+  @override
   Future<void> upsertEmbedding({
     required String itemId,
     required List<double> vector,
@@ -85,6 +90,7 @@ class SupabaseItemsApi {
   }
 
   /// Calls the `match_items` RPC and returns hits ordered by similarity.
+  @override
   Future<List<SemanticMatch>> semanticSearch({
     required List<double> queryEmbedding,
     int matchCount = 20,

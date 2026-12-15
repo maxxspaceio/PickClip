@@ -1,18 +1,19 @@
 import '../local/local_store.dart';
 import '../models/clip_item.dart';
-import '../remote/supabase_items_api.dart' show SemanticMatch, SupabaseItemsApi;
+import '../remote/remote_item_store.dart';
+import '../remote/supabase_items_api.dart' show SemanticMatch;
 
 /// Reads/writes clipped items. Local cache is the source of truth offline;
 /// the remote Supabase table mirrors it once signed in. Every remote call is
 /// best-effort: failures are recorded in [lastError] and the cache keeps
 /// working without a network connection.
 class ItemRepository {
-  ItemRepository({LocalStore? local, SupabaseItemsApi? remote})
+  ItemRepository({LocalStore? local, RemoteItemStore? remote})
       : _local = local ?? LazyLocalStore(),
         _remote = remote;
 
   final LocalStore _local;
-  final SupabaseItemsApi? _remote;
+  final RemoteItemStore? _remote;
 
   /// Last remote failure, for diagnostics in the settings screen. Null when
   /// the last operation succeeded or no remote call was attempted.
@@ -75,6 +76,33 @@ class ItemRepository {
           model: model,
           dims: dims,
         ));
+  }
+
+  /// Pushes local-only items (created before sign-in, whose [ClipItem.userId]
+  /// differs from [userId]) to the remote after login. Each item is reassigned
+  /// to [userId], upserted remotely, and the local cache is updated. Best-effort:
+  /// a failure on one item is recorded in [lastError] and skipped; returns the
+  /// number successfully pushed. Idempotent — already-synced items are skipped.
+  Future<int> pushLocalToRemote(String userId) async {
+    final remote = _remote;
+    if (remote == null) return 0;
+    final local = await _local.loadItems();
+    final pending = local.where((e) => e.userId != userId).toList();
+    var pushed = 0;
+    var hadFailure = false;
+    for (final item in pending) {
+      try {
+        final reassigned = item.copyWith(userId: userId);
+        await remote.upsertItem(reassigned);
+        await _local.upsert(reassigned);
+        pushed++;
+      } catch (e) {
+        hadFailure = true;
+        lastError = e;
+      }
+    }
+    if (!hadFailure) lastError = null;
+    return pushed;
   }
 
   /// Semantic search via the `match_items` RPC. Returns an empty list when
