@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:go_router/go_router.dart';
 import '../../data/models/attachment.dart';
 import '../../data/models/clip_item.dart';
 import '../../data/models/highlight.dart';
 import '../../data/sync/attachment_paths.dart';
 import '../../state/clip_store.dart';
+import 'highlight_selection.dart';
 
 class ItemDetailPage extends StatefulWidget {
   const ItemDetailPage({super.key, required this.store, required this.itemId});
@@ -21,6 +23,10 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
   List<Highlight> _highlights = [];
   List<Attachment> _attachments = [];
   bool _attaching = false;
+
+  /// Latest selected plain text in the body, used by the context-menu
+  /// "高亮选中" action.
+  SelectedContent? _selectedContent;
 
   /// Highlight color swatches offered in the add dialog.
   static const _colors = {
@@ -50,9 +56,15 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
   }
 
   /// Dialog to add a highlight: quote (required), optional context, color.
-  Future<void> _addHighlight() async {
-    final quoteController = TextEditingController();
-    final contextController = TextEditingController();
+  /// [initialQuote] / [initialContext] prefill the fields when the dialog is
+  /// opened from a body selection.
+  Future<void> _addHighlight({
+    String? initialQuote,
+    String? initialContext,
+  }) async {
+    final quoteController = TextEditingController(text: initialQuote ?? '');
+    final contextController =
+        TextEditingController(text: initialContext ?? '');
     String color = 'yellow';
     await showDialog<void>(
       context: context,
@@ -126,6 +138,22 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
           },
         );
       },
+    );
+  }
+
+  /// Called from the body selection context menu: extract the selected text
+  /// and open the highlight dialog prefilled with quote + context.
+  Future<void> _highlightSelected() async {
+    final content = _item?.content ?? '';
+    final selected = _selectedContent?.plainText ?? '';
+    final extracted = HighlightSelection.fromSelection(
+      content: content,
+      selectedText: selected,
+    );
+    if (extracted == null) return;
+    await _addHighlight(
+      initialQuote: extracted.quote,
+      initialContext: extracted.context,
     );
   }
 
@@ -417,7 +445,27 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                 if (item.content != null && item.content!.isNotEmpty) ...[
                   const SizedBox(height: 16),
                   Text('正文', style: Theme.of(context).textTheme.titleMedium),
-                  SelectableText(item.content!),
+                  SelectionArea(
+                    onSelectionChanged: (content) {
+                      _selectedContent = content;
+                    },
+                    contextMenuBuilder: (context, selectableRegionState) {
+                      final items = List<ContextMenuButtonItem>.from(
+                          selectableRegionState.contextMenuButtonItems);
+                      items.add(ContextMenuButtonItem(
+                        label: '高亮选中',
+                        onPressed: () {
+                          selectableRegionState.hideToolbar();
+                          _highlightSelected();
+                        },
+                      ));
+                      return AdaptiveTextSelectionToolbar.buttonItems(
+                        anchors: selectableRegionState.contextMenuAnchors,
+                        buttonItems: items,
+                      );
+                    },
+                    child: Text(item.content!),
+                  ),
                 ],
                 const SizedBox(height: 16),
                 Row(
@@ -433,7 +481,7 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                   ],
                 ),
                 if (_highlights.isEmpty)
-                  const Text('还没有高亮，选中正文后可粘贴原文添加。',
+                  const Text('还没有高亮：在正文中长按选中文字，点「高亮选中」即可，也可手动粘贴原文添加。',
                       style: TextStyle(color: Colors.grey))
                 else
                   for (final h in _highlights)

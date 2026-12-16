@@ -101,7 +101,7 @@ flutter run --dart-define=SUPABASE_URL=https://xxx.supabase.co \
 - 本地缓存：SQLite（sqflite，桌面走 ffi）持久化条目，首启自动迁移旧 JSON 缓存；SQLite 打不开时回退 JSON 文件，含单元测试
 - 本地全文检索：SQLite FTS5 虚拟表（CJK bigram 分词，标题/摘要/正文/标签/分类），防抖搜索按 rank 排序，FTS 不可用时回退内存扫描，含单元测试
 - 移动端分享：Android `ACTION_SEND` Intent 与 iOS Share Extension 经 `com.weaveclip/share` 通道转发链接 / 标题 / 正文，Dart 层解析并预填剪藏页；载荷解析有 7 个单元测试，iOS 目标挂接步骤见 `../docs/share-extension.md`
-- 高亮：详情页可手动添加高亮（引文 + 可选上下文 + 颜色），本地 SQLite 持久化，远程 `highlights` 表 upsert / 软删除，`syncHighlights` 拉取合并、墓碑传播、本地回推，含 12 个单元测试；正文直接选区划线待后续
+- 高亮：详情页可手动添加高亮（引文 + 可选上下文 + 颜色），也可在正文长按选中文字后点「高亮选中」直接生成（自动截取引文与上下文），本地 SQLite 持久化，远程 `highlights` 表 upsert / 软删除，`syncHighlights` 拉取合并、墓碑传播、本地回推，含 19 个单元测试
 - 附件：详情页可选择文件（截图 / 图片 / 任意文件），登录后上传到 Supabase Storage `attachments` 私有桶并写 `attachments` 元数据行；未登录或上传失败时保留 `local://` 本地占位行，`syncAttachments` 拉取合并、墓碑传播、已上传行回推，含 24 个单元测试（路径 / 分类 / 大小格式化、本地 CRUD、同步合并 / 墓碑 / 回推 / 失败）；真实 Storage 上传与端到端待联调
 - PDF 导出：`pdf` 包纯 Dart 生成 A4 文档，内置 WQY ZenHei 子集字体（GB2312 + ASCII）渲染中文，标题 / 元信息 / 摘要 / 正文分段 / 标签排版，设置页一键导出，含 4 个单元测试（PDF 头 / 尾 / 页对象、空列表、无字体拉丁回退、多条目）
 - Supabase 表 / RLS / pgvector / Realtime 对应 SQL（见 `../supabase/migrations/0001_init.sql`）
@@ -115,7 +115,7 @@ flutter run --dart-define=SUPABASE_URL=https://xxx.supabase.co \
 - ~~本地既有数据登录后回推远程~~ → 已落地：登录后自动把 local-user 条目改挂到当前账号并 upsert，失败逐条跳过，幂等，含单元测试
 - ~~附件 / 图片的 Storage 上传~~ → 已落地：详情页选文件上传 Storage 私有桶 + 元数据同步，含单元测试，真实上传待联调
 - ~~OAuth 登录~~ → 已落地：设置页提供 Google / GitHub 第三方登录，`AuthService.signInWithOAuth` 走 Supabase 浏览器授权，回调 deep link 由 SDK 自动交换会话；重定向地址默认 `weaveclip://auth-callback`，可用 `WEAVECLIP_OAUTH_REDIRECT` 覆盖，含 6 个单元测试（重定向构造、未配置报错、ClipStore 接线）。真实授权需在 Supabase 控制台注册回调并配置原生 deep link，待联调
-- 正文直接选区划线（当前为手动粘贴引文）；端侧本地小模型推理运行时
+- ~~正文直接选区划线~~ → 已落地：正文 `SelectionArea` 长按选中后「高亮选中」，自动截取引文与上下文，复用现有高亮链路；端侧本地小模型推理运行时
 
 ## Supabase 联调注意
 
