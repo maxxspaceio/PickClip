@@ -7,7 +7,7 @@ import 'package:weaveclip/services/import_export/importer.dart';
 import 'package:weaveclip/state/clip_store.dart';
 
 /// In-memory local store for unit tests.
-class _FakeLocalStore implements LocalStore {
+class _FakeLocalStore extends LocalStore {
   final Map<String, ClipItem> _rows = {};
   final Map<String, List<ItemRevision>> _revisions = {};
 

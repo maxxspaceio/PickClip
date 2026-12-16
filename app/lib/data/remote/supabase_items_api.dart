@@ -1,6 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/clip_item.dart';
+import '../models/highlight.dart';
 import '../models/item_revision.dart';
 import 'association_parser.dart';
 import 'remote_item_store.dart';
@@ -136,6 +137,36 @@ class SupabaseItemsApi implements RemoteItemStore {
         .order('revision', ascending: false);
     return rows
         .map((r) => ItemRevision.fromRow(Map<String, dynamic>.from(r as Map)))
+        .toList();
+  }
+
+  /// Upserts a highlight row. `user_id` is supplied explicitly because RLS
+  /// checks `auth.uid() = user_id`; the row payload mirrors [Highlight.toRow].
+  @override
+  Future<void> upsertHighlight(Highlight highlight) async {
+    final row = highlight.toRow()..['user_id'] = _userId;
+    await _client.from('highlights').upsert(row);
+  }
+
+  /// Soft-deletes a highlight on the remote (tombstone, like items).
+  @override
+  Future<void> deleteHighlight(String id) async {
+    await _client
+        .from('highlights')
+        .update({'deleted_at': DateTime.now().toUtc().toIso8601String()})
+        .eq('id', id);
+  }
+
+  /// Pulls all highlights for the signed-in user, including soft-deleted
+  /// rows so the repository can propagate tombstones.
+  @override
+  Future<List<Highlight>> fetchHighlights() async {
+    final rows = await _client
+        .from('highlights')
+        .select()
+        .order('created_at', ascending: false);
+    return rows
+        .map((r) => Highlight.fromRow(Map<String, dynamic>.from(r as Map)))
         .toList();
   }
 

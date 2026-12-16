@@ -1,4 +1,5 @@
 import '../models/clip_item.dart';
+import '../models/highlight.dart';
 import '../models/item_revision.dart';
 import 'supabase_items_api.dart' show SemanticMatch;
 
@@ -29,4 +30,14 @@ abstract class RemoteItemStore {
 
   /// Pulls all revisions owned by the signed-in user (RLS scopes the rows).
   Future<List<ItemRevision>> fetchRevisions();
+
+  /// Upserts one highlight into the remote `highlights` table.
+  Future<void> upsertHighlight(Highlight highlight) async {}
+
+  /// Soft-deletes a highlight on the remote (sets deleted_at).
+  Future<void> deleteHighlight(String id) async {}
+
+  /// Pulls all highlights owned by the signed-in user, including soft-deleted
+  /// rows so the caller can propagate tombstones.
+  Future<List<Highlight>> fetchHighlights() async => const [];
 }

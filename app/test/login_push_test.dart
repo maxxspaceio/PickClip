@@ -6,7 +6,7 @@ import 'package:weaveclip/data/remote/remote_item_store.dart';
 import 'package:weaveclip/data/remote/supabase_items_api.dart' show SemanticMatch;
 import 'package:weaveclip/data/repositories/item_repository.dart';
 
-class _FakeLocalStore implements LocalStore {
+class _FakeLocalStore extends LocalStore {
   final Map<String, ClipItem> _rows = {};
   final Map<String, List<ItemRevision>> _revisions = {};
 
@@ -47,7 +47,7 @@ class _FakeLocalStore implements LocalStore {
   Future<List<String>> searchFts(String query, {int limit = 50}) async => const [];
 }
 
-class _FakeRemote implements RemoteItemStore {
+class _FakeRemote extends RemoteItemStore {
   final List<ClipItem> upserted = [];
   final Set<String> failIds = {};
 

@@ -101,6 +101,7 @@ flutter run --dart-define=SUPABASE_URL=https://xxx.supabase.co \
 - 本地缓存：SQLite（sqflite，桌面走 ffi）持久化条目，首启自动迁移旧 JSON 缓存；SQLite 打不开时回退 JSON 文件，含单元测试
 - 本地全文检索：SQLite FTS5 虚拟表（CJK bigram 分词，标题/摘要/正文/标签/分类），防抖搜索按 rank 排序，FTS 不可用时回退内存扫描，含单元测试
 - 移动端分享：Android `ACTION_SEND` Intent 与 iOS Share Extension 经 `com.weaveclip/share` 通道转发链接 / 标题 / 正文，Dart 层解析并预填剪藏页；载荷解析有 7 个单元测试，iOS 目标挂接步骤见 `../docs/share-extension.md`
+- 高亮：详情页可手动添加高亮（引文 + 可选上下文 + 颜色），本地 SQLite 持久化，远程 `highlights` 表 upsert / 软删除，`syncHighlights` 拉取合并、墓碑传播、本地回推，含 12 个单元测试；正文直接选区划线待后续
 - Supabase 表 / RLS / pgvector / Realtime 对应 SQL（见 `../supabase/migrations/0001_init.sql`）
 
 **下一步待补**
@@ -110,7 +111,7 @@ flutter run --dart-define=SUPABASE_URL=https://xxx.supabase.co \
 - ~~分享扩展（iOS Share Extension、Android Intent）~~ → Dart 桥接与 Android Intent 已落地；iOS 扩展源码、entitlements 与 Xcode 挂接步骤见 `../docs/share-extension.md`，待真机编译联调
 - ~~冲突字段级合并~~ → 已落地字段级 LWW 合并（拉取时较新字段胜出、标签/集合并集、墓碑处理），完整三方合并（存基准快照）与版本历史界面仍待补
 - ~~本地既有数据登录后回推远程~~ → 已落地：登录后自动把 local-user 条目改挂到当前账号并 upsert，失败逐条跳过，幂等，含单元测试
-- 附件 / 图片的 Storage 上传与高亮选区界面；PDF 导出；OAuth 登录；端侧本地小模型推理运行时
+- 附件 / 图片的 Storage 上传；正文直接选区划线（当前为手动粘贴引文）；PDF 导出；OAuth 登录；端侧本地小模型推理运行时
 
 ## Supabase 联调注意
 

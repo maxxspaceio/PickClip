@@ -7,7 +7,7 @@ import 'package:weaveclip/data/remote/supabase_items_api.dart' show SemanticMatc
 import 'package:weaveclip/data/repositories/item_repository.dart';
 import 'package:weaveclip/data/sync/item_conflict_merger.dart';
 
-class _FakeLocalStore implements LocalStore {
+class _FakeLocalStore extends LocalStore {
   final Map<String, ClipItem> _rows = {};
   final Map<String, List<ItemRevision>> _revisions = {};
 
@@ -48,7 +48,7 @@ class _FakeLocalStore implements LocalStore {
   Future<List<String>> searchFts(String query, {int limit = 50}) async => const [];
 }
 
-class _FakeRemote implements RemoteItemStore {
+class _FakeRemote extends RemoteItemStore {
   final List<ClipItem> remoteItems = [];
   final List<ClipItem> upserted = [];
 

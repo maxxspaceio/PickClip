@@ -2,6 +2,7 @@ import 'package:uuid/uuid.dart';
 
 import '../local/local_store.dart';
 import '../models/clip_item.dart';
+import '../models/highlight.dart';
 import '../models/item_revision.dart';
 import '../remote/remote_item_store.dart';
 import '../remote/supabase_items_api.dart' show SemanticMatch;
@@ -49,6 +50,8 @@ class ItemRepository {
       }
       // Best-effort revision reconciliation; a failure never blocks item load.
       await syncRevisions();
+      // Best-effort highlight reconciliation; a failure never blocks item load.
+      await syncHighlights();
     }
     final cached = await _local.loadItems();
     cached.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
@@ -241,6 +244,84 @@ class ItemRepository {
             await remote.upsertRevision(r);
             pushed++;
           }
+        }
+      }
+      lastError = null;
+      return pushed;
+    } catch (e) {
+      lastError = e;
+      return 0;
+    }
+  }
+
+  /// Adds a highlight locally and pushes it to the remote best-effort.
+  /// Returns the created highlight.
+  Future<Highlight> addHighlight({
+    required String itemId,
+    required String quote,
+    String? context,
+    String? color,
+    String? userId,
+  }) async {
+    final now = DateTime.now().toUtc();
+    final highlight = Highlight(
+      id: const Uuid().v4(),
+      userId: userId ?? 'local-user',
+      itemId: itemId,
+      quote: quote.trim(),
+      context: context?.trim().isEmpty == true ? null : context?.trim(),
+      color: color,
+      createdAt: now,
+      updatedAt: now,
+    );
+    await _local.saveHighlight(highlight);
+    await _runRemote(() => _remote!.upsertHighlight(highlight));
+    return highlight;
+  }
+
+  /// Hard-deletes the highlight locally and soft-deletes it on the remote.
+  Future<void> deleteHighlight(String id) async {
+    await _local.deleteHighlight(id);
+    await _runRemote(() => _remote!.deleteHighlight(id));
+  }
+
+  /// Lists active highlights for an item, newest first.
+  Future<List<Highlight>> listHighlights(String itemId) =>
+      _local.loadHighlights(itemId);
+
+  /// Reconciles highlights with the remote `highlights` table: remote-only
+  /// active rows are merged into local, remote soft-deleted rows are removed
+  /// locally, and local-only rows are pushed up. Idempotent by highlight id;
+  /// best-effort — a failure records [lastError] and returns 0.
+  Future<int> syncHighlights() async {
+    final remote = _remote;
+    if (remote == null) return 0;
+    try {
+      final remoteRows = await remote.fetchHighlights();
+      final localRows = await _local.loadAllHighlights();
+      final localById = {for (final h in localRows) h.id: h};
+      final remoteIds = remoteRows.map((e) => e.id).toSet();
+
+      // Remote soft-deleted rows remove the local copy; remote active rows
+      // missing locally are merged in.
+      for (final r in remoteRows) {
+        if (r.deletedAt != null) {
+          if (localById.containsKey(r.id)) {
+            await _local.deleteHighlight(r.id);
+          }
+          continue;
+        }
+        if (!localById.containsKey(r.id)) {
+          await _local.saveHighlight(r);
+        }
+      }
+
+      // Backfill local-only highlights missing on the remote.
+      var pushed = 0;
+      for (final h in localRows) {
+        if (!remoteIds.contains(h.id)) {
+          await remote.upsertHighlight(h);
+          pushed++;
         }
       }
       lastError = null;

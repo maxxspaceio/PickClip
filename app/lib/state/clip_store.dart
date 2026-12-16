@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import '../core/env.dart';
 import '../core/utils/url_normalizer.dart';
 import '../data/models/clip_item.dart';
+import '../data/models/highlight.dart';
 import '../data/models/item_revision.dart';
 import '../data/remote/auth_service.dart';
 import '../data/remote/supabase_client.dart';
@@ -405,6 +406,30 @@ class ClipStore extends ChangeNotifier {
     await _repository.update(item.copyWith(collectionIds: normalized));
     await load();
   }
+
+  /// Active highlights for an item, newest first.
+  Future<List<Highlight>> listHighlights(String itemId) =>
+      _repository.listHighlights(itemId);
+
+  /// Adds a highlight to an item and pushes it to the remote best-effort.
+  Future<Highlight> addHighlight({
+    required String itemId,
+    required String quote,
+    String? context,
+    String? color,
+  }) async {
+    final h = await _repository.addHighlight(
+      itemId: itemId,
+      quote: quote,
+      context: context,
+      color: color,
+      userId: _auth.userId ?? 'local-user',
+    );
+    return h;
+  }
+
+  /// Deletes a highlight locally and soft-deletes it on the remote.
+  Future<void> deleteHighlight(String id) => _repository.deleteHighlight(id);
 
   void _subscribeRemote() {
     final client = SupabaseClientHolder.client;

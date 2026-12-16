@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../data/models/clip_item.dart';
+import '../../data/models/highlight.dart';
 import '../../state/clip_store.dart';
 
 class ItemDetailPage extends StatefulWidget {
@@ -15,6 +16,15 @@ class ItemDetailPage extends StatefulWidget {
 
 class _ItemDetailPageState extends State<ItemDetailPage> {
   ClipItem? _item;
+  List<Highlight> _highlights = [];
+
+  /// Highlight color swatches offered in the add dialog.
+  static const _colors = {
+    'yellow': Color(0xFFFFF3CD),
+    'blue': Color(0xFFD6EAF8),
+    'green': Color(0xFFD5F5E3),
+    'pink': Color(0xFFFADBD8),
+  };
 
   @override
   void initState() {
@@ -24,7 +34,98 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
 
   Future<void> _load() async {
     final item = await widget.store.getById(widget.itemId);
-    if (mounted) setState(() => _item = item);
+    final highlights = await widget.store.listHighlights(widget.itemId);
+    if (mounted) {
+      setState(() {
+        _item = item;
+        _highlights = highlights;
+      });
+    }
+  }
+
+  /// Dialog to add a highlight: quote (required), optional context, color.
+  Future<void> _addHighlight() async {
+    final quoteController = TextEditingController();
+    final contextController = TextEditingController();
+    String color = 'yellow';
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (dialogContext, setDialog) {
+            return AlertDialog(
+              title: const Text('添加高亮'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
+                      controller: quoteController,
+                      maxLines: 4,
+                      decoration: const InputDecoration(
+                        hintText: '粘贴或输入要高亮的原文',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: contextController,
+                      maxLines: 2,
+                      decoration: const InputDecoration(
+                        hintText: '上下文（可选）',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text('颜色'),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final entry in _colors.entries)
+                          ChoiceChip(
+                            label: Text(entry.key),
+                            selected: color == entry.key,
+                            onSelected: (_) =>
+                                setDialog(() => color = entry.key),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('取消'),
+                ),
+                FilledButton(
+                  onPressed: () async {
+                    final quote = quoteController.text.trim();
+                    if (quote.isEmpty) return;
+                    await widget.store.addHighlight(
+                      itemId: widget.itemId,
+                      quote: quote,
+                      context: contextController.text.trim(),
+                      color: color,
+                    );
+                    if (dialogContext.mounted) Navigator.pop(dialogContext);
+                    await _load();
+                  },
+                  child: const Text('保存'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<void> _deleteHighlight(Highlight h) async {
+    await widget.store.deleteHighlight(h.id);
+    await _load();
   }
 
   /// Bottom sheet to toggle existing collections or create a new one.
@@ -291,6 +392,62 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                   Text('正文', style: Theme.of(context).textTheme.titleMedium),
                   SelectableText(item.content!),
                 ],
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    const Text('高亮',
+                        style: TextStyle(fontWeight: FontWeight.w600)),
+                    const Spacer(),
+                    TextButton.icon(
+                      onPressed: _addHighlight,
+                      icon: const Icon(Icons.format_quote, size: 18),
+                      label: const Text('添加'),
+                    ),
+                  ],
+                ),
+                if (_highlights.isEmpty)
+                  const Text('还没有高亮，选中正文后可粘贴原文添加。',
+                      style: TextStyle(color: Colors.grey))
+                else
+                  for (final h in _highlights)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: _colors[h.color] ?? _colors['yellow'],
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(h.quote,
+                                    style: const TextStyle(
+                                        fontStyle: FontStyle.italic)),
+                                if (h.context != null &&
+                                    h.context!.isNotEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: Text(
+                                      h.context!,
+                                      style: const TextStyle(
+                                          fontSize: 12, color: Colors.grey),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.close, size: 18),
+                            tooltip: '删除高亮',
+                            onPressed: () => _deleteHighlight(h),
+                          ),
+                        ],
+                      ),
+                    ),
               ],
             ),
     );

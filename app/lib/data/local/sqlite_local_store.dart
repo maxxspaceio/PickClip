@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../models/clip_item.dart';
+import '../models/highlight.dart';
 import '../models/item_revision.dart';
 import 'fts_tokenizer.dart';
 import 'local_store.dart';
@@ -41,7 +42,7 @@ class SqliteLocalStore implements LocalStore {
     final db = await f.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 3,
+        version: 4,
         onCreate: (db, version) async {
           await db.execute('''
             CREATE TABLE $_table (
@@ -55,6 +56,7 @@ class SqliteLocalStore implements LocalStore {
               'CREATE INDEX idx_items_updated ON $_table(updated_at DESC)');
           await _createRevisionsTable(db);
           await _createFtsTable(db);
+          await _createHighlightsTable(db);
         },
         onUpgrade: (db, oldVersion, newVersion) async {
           if (oldVersion < 2) {
@@ -63,6 +65,9 @@ class SqliteLocalStore implements LocalStore {
           if (oldVersion < 3) {
             await _createFtsTable(db);
             await _backfillFts(db);
+          }
+          if (oldVersion < 4) {
+            await _createHighlightsTable(db);
           }
         },
       ),
@@ -129,6 +134,103 @@ class SqliteLocalStore implements LocalStore {
     await _db.delete(_table, where: 'id = ?', whereArgs: [id]);
     await _db.delete(_ftsTable, where: 'item_id = ?', whereArgs: [id]);
     await deleteRevisions(id);
+    await _db.delete('highlights', where: 'item_id = ?', whereArgs: [id]);
+  }
+
+  static Future<void> _createHighlightsTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS highlights (
+        id TEXT PRIMARY KEY,
+        item_id TEXT NOT NULL,
+        quote TEXT NOT NULL,
+        context TEXT,
+        position TEXT,
+        color TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        deleted_at INTEGER
+      )
+    ''');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_highlights_item ON highlights(item_id, created_at DESC)');
+  }
+
+  @override
+  Future<void> saveHighlight(Highlight highlight) async {
+    await _db.insert(
+      'highlights',
+      {
+        'id': highlight.id,
+        'item_id': highlight.itemId,
+        'quote': highlight.quote,
+        'context': highlight.context,
+        'position': highlight.position == null
+            ? null
+            : jsonEncode(highlight.position),
+        'color': highlight.color,
+        'created_at': (highlight.createdAt ?? DateTime.now().toUtc())
+            .millisecondsSinceEpoch,
+        'updated_at': (highlight.updatedAt ?? DateTime.now().toUtc())
+            .millisecondsSinceEpoch,
+        'deleted_at': highlight.deletedAt?.millisecondsSinceEpoch,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  @override
+  Future<List<Highlight>> loadHighlights(String itemId) async {
+    final rows = await _db.query(
+      'highlights',
+      where: 'item_id = ? AND deleted_at IS NULL',
+      whereArgs: [itemId],
+      orderBy: 'created_at DESC, rowid DESC',
+    );
+    return rows.map(_highlightFromRow).toList();
+  }
+
+  @override
+  Future<List<Highlight>> loadAllHighlights() async {
+    final rows = await _db.query(
+      'highlights',
+      where: 'deleted_at IS NULL',
+      orderBy: 'created_at DESC, rowid DESC',
+    );
+    return rows.map(_highlightFromRow).toList();
+  }
+
+  @override
+  Future<void> deleteHighlight(String id) async {
+    await _db.delete('highlights', where: 'id = ?', whereArgs: [id]);
+  }
+
+  Highlight _highlightFromRow(Map<String, Object?> r) {
+    return Highlight(
+      id: r['id'] as String,
+      userId: 'local-user',
+      itemId: r['item_id'] as String,
+      quote: r['quote'] as String,
+      context: r['context'] as String?,
+      position: r['position'] == null
+          ? null
+          : (jsonDecode(r['position'] as String) as Map?)
+              ?.cast<String, dynamic>(),
+      color: r['color'] as String?,
+      createdAt: DateTime.fromMillisecondsSinceEpoch(
+        r['created_at'] as int,
+        isUtc: true,
+      ),
+      updatedAt: DateTime.fromMillisecondsSinceEpoch(
+        r['updated_at'] as int,
+        isUtc: true,
+      ),
+      deletedAt: r['deleted_at'] == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(
+              r['deleted_at'] as int,
+              isUtc: true,
+            ),
+    );
   }
 
   static Future<void> _createRevisionsTable(Database db) async {

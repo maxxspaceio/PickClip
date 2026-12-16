@@ -7,7 +7,7 @@ import 'package:weaveclip/data/models/item_revision.dart';
 import 'package:weaveclip/data/repositories/item_repository.dart';
 
 /// In-memory local store for repository-level tests.
-class _FakeLocalStore implements LocalStore {
+class _FakeLocalStore extends LocalStore {
   final Map<String, ClipItem> _rows = {};
   final Map<String, List<ItemRevision>> _revisions = {};
 
