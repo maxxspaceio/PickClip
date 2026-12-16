@@ -91,7 +91,7 @@ flutter run --dart-define=SUPABASE_URL=https://xxx.supabase.co \
 - 列表 / 详情 / 手动剪藏 / 标签 / 集合 / 设置页面与路由
 - AI Provider 抽象（云端、本地两套实现契约），设置可切换后端
 - 云端 Provider 真实调用 OpenAI 兼容 `/chat/completions`，结构化 JSON 解析（摘要 / 分类 / 标签），失败静默降级，含单元测试
-- 导出 JSON / Markdown / CSV / HTML 存档 / PDF（内置 WQY 子集字体，中文可渲染，设置页一键导出）；导入书签 HTML、CSV（url/title/site 列）与链接列表，设置页文件选择器一键导入，重复网址自动跳过
+- 导出 JSON / Markdown / CSV / HTML 存档 / PDF（内置 Noto Sans SC 子集字体，中文可渲染，设置页一键导出）；导入书签 HTML、CSV（url/title/site 列）与链接列表，设置页文件选择器一键导入，重复网址自动跳过
 - Supabase Auth：邮箱密码登录 / 注册 / 退出，会话状态变化自动刷新缓存；Google / GitHub 第三方 OAuth 登录（浏览器授权，回调 deep link 由 SDK 自动交换会话，重定向默认 `weaveclip://auth-callback`，可经 `WEAVECLIP_OAUTH_REDIRECT` 覆盖）
 - Supabase 条目读写：远程拉取（含标签 / 集合关联扁平化）、插入 / 更新 / 软删除墓碑；标签行与 `item_tags`、集合行与 `item_collections` 链接同步；离线时本地缓存优先，远程失败记入 `lastSyncError`
 - Realtime 订阅 `items` 表变更，多端增量刷新
@@ -103,7 +103,7 @@ flutter run --dart-define=SUPABASE_URL=https://xxx.supabase.co \
 - 移动端分享：Android `ACTION_SEND` Intent 与 iOS Share Extension 经 `com.weaveclip/share` 通道转发链接 / 标题 / 正文，Dart 层解析并预填剪藏页；载荷解析有 7 个单元测试，iOS 目标挂接步骤见 `../docs/share-extension.md`
 - 高亮：详情页可手动添加高亮（引文 + 可选上下文 + 颜色），也可在正文长按选中文字后点「高亮选中」直接生成（自动截取引文与上下文），本地 SQLite 持久化，远程 `highlights` 表 upsert / 软删除，`syncHighlights` 拉取合并、墓碑传播、本地回推，含 19 个单元测试
 - 附件：详情页可选择文件（截图 / 图片 / 任意文件），登录后上传到 Supabase Storage `attachments` 私有桶并写 `attachments` 元数据行；未登录或上传失败时保留 `local://` 本地占位行，`syncAttachments` 拉取合并、墓碑传播、已上传行回推，含 24 个单元测试（路径 / 分类 / 大小格式化、本地 CRUD、同步合并 / 墓碑 / 回推 / 失败）；真实 Storage 上传与端到端待联调
-- PDF 导出：`pdf` 包纯 Dart 生成 A4 文档，内置 WQY ZenHei 子集字体（GB2312 + ASCII）渲染中文，标题 / 元信息 / 摘要 / 正文分段 / 标签排版，设置页一键导出，含 4 个单元测试（PDF 头 / 尾 / 页对象、空列表、无字体拉丁回退、多条目）
+- PDF 导出：`pdf` 包纯 Dart 生成 A4 文档，内置 Noto Sans SC 子集字体（GB2312 + ASCII）渲染中文，标题 / 元信息 / 摘要 / 正文分段 / 标签排版，设置页一键导出，含 4 个单元测试（PDF 头 / 尾 / 页对象、空列表、无字体拉丁回退、多条目）
 - Supabase 表 / RLS / pgvector / Realtime 对应 SQL（见 `../supabase/migrations/0001_init.sql`）
 
 **下一步待补**
@@ -115,7 +115,8 @@ flutter run --dart-define=SUPABASE_URL=https://xxx.supabase.co \
 - ~~本地既有数据登录后回推远程~~ → 已落地：登录后自动把 local-user 条目改挂到当前账号并 upsert，失败逐条跳过，幂等，含单元测试
 - ~~附件 / 图片的 Storage 上传~~ → 已落地：详情页选文件上传 Storage 私有桶 + 元数据同步，含单元测试，真实上传待联调
 - ~~OAuth 登录~~ → 已落地：设置页提供 Google / GitHub 第三方登录，`AuthService.signInWithOAuth` 走 Supabase 浏览器授权，回调 deep link 由 SDK 自动交换会话；重定向地址默认 `weaveclip://auth-callback`，可用 `WEAVECLIP_OAUTH_REDIRECT` 覆盖，含 6 个单元测试（重定向构造、未配置报错、ClipStore 接线）。真实授权需在 Supabase 控制台注册回调并配置原生 deep link，待联调
-- ~~正文直接选区划线~~ → 已落地：正文 `SelectionArea` 长按选中后「高亮选中」，自动截取引文与上下文，复用现有高亮链路；端侧本地小模型推理运行时
+- ~~正文直接选区划线~~ → 已落地：正文 `SelectionArea` 长按选中后「高亮选中」，自动截取引文与上下文，复用现有高亮链路
+- 端侧本地小模型推理运行时（llama.cpp / ONNX / TFLite 选型待定）；本地向量索引 sqlite-vec / LanceDB 仍待补
 
 ## Supabase 联调注意
 
