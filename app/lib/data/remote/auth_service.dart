@@ -1,4 +1,5 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'oauth.dart';
 import 'supabase_client.dart';
 
 /// Thin wrapper around Supabase Auth. When Supabase is not configured the app
@@ -41,6 +42,24 @@ class AuthService {
       throw StateError('Supabase 未配置，无法注册');
     }
     return client.auth.signUp(email: email, password: password);
+  }
+
+  /// Starts a third-party OAuth sign-in (Google / GitHub / ...). The browser
+  /// opens; the SDK exchanges the callback deep link automatically and the
+  /// session arrives via [authStateChanges]. Returns whether the browser was
+  /// launched.
+  Future<bool> signInWithOAuth(
+    OAuthProvider provider, {
+    String? redirectTo,
+  }) async {
+    final client = _client;
+    if (client == null) {
+      throw StateError('Supabase 未配置，无法使用第三方登录');
+    }
+    return client.auth.signInWithOAuth(
+      provider,
+      redirectTo: redirectTo ?? buildOAuthRedirectUri(),
+    );
   }
 
   Future<void> signOut() => _client?.auth.signOut() ?? Future<void>.value();

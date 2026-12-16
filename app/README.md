@@ -92,7 +92,7 @@ flutter run --dart-define=SUPABASE_URL=https://xxx.supabase.co \
 - AI Provider 抽象（云端、本地两套实现契约），设置可切换后端
 - 云端 Provider 真实调用 OpenAI 兼容 `/chat/completions`，结构化 JSON 解析（摘要 / 分类 / 标签），失败静默降级，含单元测试
 - 导出 JSON / Markdown / CSV / HTML 存档 / PDF（内置 WQY 子集字体，中文可渲染，设置页一键导出）；导入书签 HTML、CSV（url/title/site 列）与链接列表，设置页文件选择器一键导入，重复网址自动跳过
-- Supabase Auth：邮箱密码登录 / 注册 / 退出，会话状态变化自动刷新缓存
+- Supabase Auth：邮箱密码登录 / 注册 / 退出，会话状态变化自动刷新缓存；Google / GitHub 第三方 OAuth 登录（浏览器授权，回调 deep link 由 SDK 自动交换会话，重定向默认 `weaveclip://auth-callback`，可经 `WEAVECLIP_OAUTH_REDIRECT` 覆盖）
 - Supabase 条目读写：远程拉取（含标签 / 集合关联扁平化）、插入 / 更新 / 软删除墓碑；标签行与 `item_tags`、集合行与 `item_collections` 链接同步；离线时本地缓存优先，远程失败记入 `lastSyncError`
 - Realtime 订阅 `items` 表变更，多端增量刷新
 - 登录后自动回推本地未归属条目：local-user 条目改挂当前账号并 upsert，失败逐条跳过、幂等，含单元测试
@@ -114,7 +114,8 @@ flutter run --dart-define=SUPABASE_URL=https://xxx.supabase.co \
 - ~~冲突字段级合并~~ → 已落地字段级 LWW 合并（拉取时较新字段胜出、标签/集合并集、墓碑处理）；完整三方合并（存基准快照）已落地：`sync_base` 表记录上次同步基准，拉取时按「仅一侧改动取该侧、两侧同改同值取该值、两侧同改不同值记冲突并按时间戳兜底」合并，推送成功后才推进基准，失败保留旧基准重试，含单元测试；版本历史界面已落地
 - ~~本地既有数据登录后回推远程~~ → 已落地：登录后自动把 local-user 条目改挂到当前账号并 upsert，失败逐条跳过，幂等，含单元测试
 - ~~附件 / 图片的 Storage 上传~~ → 已落地：详情页选文件上传 Storage 私有桶 + 元数据同步，含单元测试，真实上传待联调
-- 正文直接选区划线（当前为手动粘贴引文）；OAuth 登录；端侧本地小模型推理运行时
+- ~~OAuth 登录~~ → 已落地：设置页提供 Google / GitHub 第三方登录，`AuthService.signInWithOAuth` 走 Supabase 浏览器授权，回调 deep link 由 SDK 自动交换会话；重定向地址默认 `weaveclip://auth-callback`，可用 `WEAVECLIP_OAUTH_REDIRECT` 覆盖，含 6 个单元测试（重定向构造、未配置报错、ClipStore 接线）。真实授权需在 Supabase 控制台注册回调并配置原生 deep link，待联调
+- 正文直接选区划线（当前为手动粘贴引文）；端侧本地小模型推理运行时
 
 ## Supabase 联调注意
 
@@ -122,3 +123,4 @@ flutter run --dart-define=SUPABASE_URL=https://xxx.supabase.co \
 - RLS 策略按 `auth.uid() = user_id` 隔离；未登录时应用以 `local-user` 身份写本地缓存，不触达远程。
 - 标签名直接存入 `tags.name`；`item_tags.source` 当前标记为 `auto`，手动标签来源待后续区分。
 - 本工程未在沙箱内连接真实 Supabase 实例；远程路径需在配好项目后跑一次登录、剪藏、删除的端到端验证。
+- OAuth（Google / GitHub）联调：在 Supabase 控制台 Authentication → URL Configuration 的 Redirect URLs 注册 `weaveclip://auth-callback`（或用 `WEAVECLIP_OAUTH_REDIRECT` 覆盖的地址），并在原生工程配置 deep link——Android 在 `AndroidManifest.xml` 加 `intent-filter`（scheme `weaveclip`），iOS 在 `Info.plist` 注册 URL Scheme；同时在 Supabase 控制台开启对应第三方 Provider 并填好 OAuth 凭据。

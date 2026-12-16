@@ -13,6 +13,7 @@ import '../data/models/clip_item.dart';
 import '../data/models/highlight.dart';
 import '../data/models/item_revision.dart';
 import '../data/remote/auth_service.dart';
+import '../data/remote/oauth.dart';
 import '../data/remote/supabase_client.dart';
 import '../data/remote/supabase_items_api.dart';
 import '../data/repositories/item_repository.dart';
@@ -343,6 +344,16 @@ class ClipStore extends ChangeNotifier {
 
   Future<void> signUp(String email, String password) async {
     await _auth.signUp(email: email, password: password);
+    await load();
+  }
+
+  /// Starts a third-party OAuth sign-in (Google / GitHub). The session arrives
+  /// via the auth state stream; [load] refreshes the library after launch.
+  Future<void> signInWithOAuth(OAuthProvider provider) async {
+    await _auth.signInWithOAuth(
+      provider,
+      redirectTo: buildOAuthRedirectUri(),
+    );
     await load();
   }
 

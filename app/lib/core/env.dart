@@ -42,6 +42,16 @@ class Env {
   static const int cloudEmbeddingDims =
       int.fromEnvironment('CLOUD_EMBEDDING_DIMS', defaultValue: 1024);
 
+  /// OAuth deep-link redirect URI passed to `signInWithOAuth`. Must match the
+  /// redirect URL registered in Supabase Dashboard → Authentication → URL
+  /// Configuration, and the native deep-link scheme (Android intent-filter /
+  /// iOS URL scheme). Override with `WEAVECLIP_OAUTH_REDIRECT` for a
+  /// per-platform callback (e.g. `weaveclip://auth-callback`).
+  static const String oauthRedirectUrl = String.fromEnvironment(
+    'WEAVECLIP_OAUTH_REDIRECT',
+    defaultValue: 'weaveclip://auth-callback',
+  );
+
   static bool get hasSupabase =>
       supabaseUrl.isNotEmpty && supabaseAnonKey.isNotEmpty;
 }

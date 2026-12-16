@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../../data/remote/oauth.dart';
 import '../../data/remote/supabase_client.dart';
 import '../../state/clip_store.dart';
 
@@ -123,6 +124,29 @@ class _SettingsPageState extends State<SettingsPage> {
                   child: const Text('注册'),
                 ),
               ],
+            ),
+            const SizedBox(height: 16),
+            const Text('或使用第三方登录',
+                style: TextStyle(color: Colors.grey, fontSize: 12)),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 12,
+              children: [
+                for (final opt in kOAuthOptions)
+                  OutlinedButton(
+                    onPressed: _busy
+                        ? null
+                        : () => _runAuth(
+                            () => store.signInWithOAuth(opt.provider)),
+                    child: Text('${opt.label} 登录'),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              '需在 Supabase 控制台 Authentication → URL Configuration '
+              '注册回调地址（默认 weaveclip://auth-callback），并在原生工程配置 deep link。',
+              style: TextStyle(color: Colors.grey, fontSize: 12),
             ),
           ],
           if (_message != null) ...[
