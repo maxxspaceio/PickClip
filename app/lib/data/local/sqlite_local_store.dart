@@ -43,7 +43,7 @@ class SqliteLocalStore implements LocalStore {
     final db = await f.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 5,
+        version: 6,
         onCreate: (db, version) async {
           await db.execute('''
             CREATE TABLE $_table (
@@ -59,6 +59,7 @@ class SqliteLocalStore implements LocalStore {
           await _createFtsTable(db);
           await _createHighlightsTable(db);
           await _createAttachmentsTable(db);
+          await _createSyncBaseTable(db);
         },
         onUpgrade: (db, oldVersion, newVersion) async {
           if (oldVersion < 2) {
@@ -73,6 +74,9 @@ class SqliteLocalStore implements LocalStore {
           }
           if (oldVersion < 5) {
             await _createAttachmentsTable(db);
+          }
+          if (oldVersion < 6) {
+            await _createSyncBaseTable(db);
           }
         },
       ),
@@ -141,6 +145,47 @@ class SqliteLocalStore implements LocalStore {
     await deleteRevisions(id);
     await _db.delete('highlights', where: 'item_id = ?', whereArgs: [id]);
     await _db.delete('attachments', where: 'item_id = ?', whereArgs: [id]);
+    await deleteSyncBase(id);
+  }
+
+  static Future<void> _createSyncBaseTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS sync_base (
+        item_id TEXT PRIMARY KEY,
+        data TEXT NOT NULL
+      )
+    ''');
+  }
+
+  @override
+  Future<ClipItem?> loadSyncBase(String itemId) async {
+    final rows = await _db.query(
+      'sync_base',
+      where: 'item_id = ?',
+      whereArgs: [itemId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return ClipItem.fromRow(
+      Map<String, dynamic>.from(jsonDecode(rows.first['data'] as String) as Map),
+    );
+  }
+
+  @override
+  Future<void> saveSyncBase(ClipItem item) async {
+    final row = item.toRow();
+    row['tags'] = item.tagIds;
+    row['collections'] = item.collectionIds;
+    await _db.insert(
+      'sync_base',
+      {'item_id': item.id, 'data': jsonEncode(row)},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  @override
+  Future<void> deleteSyncBase(String itemId) async {
+    await _db.delete('sync_base', where: 'item_id = ?', whereArgs: [itemId]);
   }
 
   static Future<void> _createAttachmentsTable(Database db) async {

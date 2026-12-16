@@ -97,7 +97,7 @@ flutter run --dart-define=SUPABASE_URL=https://xxx.supabase.co \
 - Realtime 订阅 `items` 表变更，多端增量刷新
 - 登录后自动回推本地未归属条目：local-user 条目改挂当前账号并 upsert，失败逐条跳过、幂等，含单元测试
 - 语义检索：云端 `/embeddings` 生成向量并写入 `embeddings` 表；搜索时调用 `match_items` RPC，关键词结果与语义命中合并去重，未配置或失败时静默回退关键词，含单元测试
-- 拉取冲突合并：`fetchAll` 对本地与远端同一条目做字段级 LWW 合并（较新的字段胜出，标签/集合取并集，远端墓碑在本地更新后保留本地），本地胜出的字段回推远端，含单元测试；当前为 LWW 字段合并，完整三方合并需存基准快照
+- 拉取冲突合并：`fetchAll` 对本地与远端同一条目做合并。无基准时走字段级 LWW（较新字段胜出、标签/集合取并集、远端墓碑在本地更新后保留本地）；有 `sync_base` 基准时走真三方合并（仅一侧改动取该侧、两侧同改同值取该值、两侧同改不同值记冲突并按时间戳兜底），本地胜出回推远端，推送成功后才推进基准，失败保留旧基准重试，含单元测试
 - 本地缓存：SQLite（sqflite，桌面走 ffi）持久化条目，首启自动迁移旧 JSON 缓存；SQLite 打不开时回退 JSON 文件，含单元测试
 - 本地全文检索：SQLite FTS5 虚拟表（CJK bigram 分词，标题/摘要/正文/标签/分类），防抖搜索按 rank 排序，FTS 不可用时回退内存扫描，含单元测试
 - 移动端分享：Android `ACTION_SEND` Intent 与 iOS Share Extension 经 `com.weaveclip/share` 通道转发链接 / 标题 / 正文，Dart 层解析并预填剪藏页；载荷解析有 7 个单元测试，iOS 目标挂接步骤见 `../docs/share-extension.md`
@@ -110,10 +110,10 @@ flutter run --dart-define=SUPABASE_URL=https://xxx.supabase.co \
 - ~~浏览器扩展（TypeScript MV3）复用同一数据模型与 API~~ → 已在 `../extension/` 落地（采集、AI 摘要、Supabase 登录与条目同步，20 个单测通过），待真实联调
 - ~~文件选择器接入（file_picker）开放书签 / CSV 导入到界面~~ → 已落地：设置页「选择书签 / CSV 文件」，支持书签 HTML、CSV（url/title/site 列）、一行一链接文本，重复网址自动跳过，含单元测试
 - ~~分享扩展（iOS Share Extension、Android Intent）~~ → Dart 桥接与 Android Intent 已落地；iOS 扩展源码、entitlements 与 Xcode 挂接步骤见 `../docs/share-extension.md`，待真机编译联调
-- ~~冲突字段级合并~~ → 已落地字段级 LWW 合并（拉取时较新字段胜出、标签/集合并集、墓碑处理），完整三方合并（存基准快照）与版本历史界面仍待补
+- ~~冲突字段级合并~~ → 已落地字段级 LWW 合并（拉取时较新字段胜出、标签/集合并集、墓碑处理）；完整三方合并（存基准快照）已落地：`sync_base` 表记录上次同步基准，拉取时按「仅一侧改动取该侧、两侧同改同值取该值、两侧同改不同值记冲突并按时间戳兜底」合并，推送成功后才推进基准，失败保留旧基准重试，含单元测试；版本历史界面已落地
 - ~~本地既有数据登录后回推远程~~ → 已落地：登录后自动把 local-user 条目改挂到当前账号并 upsert，失败逐条跳过，幂等，含单元测试
 - ~~附件 / 图片的 Storage 上传~~ → 已落地：详情页选文件上传 Storage 私有桶 + 元数据同步，含单元测试，真实上传待联调
-- 正文直接选区划线（当前为手动粘贴引文）；PDF 导出；OAuth 登录；端侧本地小模型推理运行时；完整三方合并（存基准快照）
+- 正文直接选区划线（当前为手动粘贴引文）；PDF 导出；OAuth 登录；端侧本地小模型推理运行时
 
 ## Supabase 联调注意
 

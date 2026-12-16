@@ -58,6 +58,16 @@ abstract class LocalStore {
 
   /// Hard-deletes an attachment locally.
   Future<void> deleteAttachment(String id) async {}
+
+  /// Last known synced version of an item, used as the 3-way merge base.
+  /// Returns null when no base has been recorded yet.
+  Future<ClipItem?> loadSyncBase(String itemId) async => null;
+
+  /// Records the settled synced version of an item as the merge base.
+  Future<void> saveSyncBase(ClipItem item) async {}
+
+  /// Removes the base snapshot for an item (called on hard delete).
+  Future<void> deleteSyncBase(String itemId) async {}
 }
 
 /// JSON-file-backed cache. Used as the fallback when SQLite cannot open,
@@ -103,6 +113,36 @@ class JsonLocalStore implements LocalStore {
       await file.parent.create(recursive: true);
     }
     return file;
+  }
+
+  Future<File> _resolveSyncBaseFile() async {
+    final dir = _directory ?? await getApplicationDocumentsDirectory();
+    final file = File(p.join(dir.path, 'cache', 'sync_base.json'));
+    if (!await file.parent.exists()) {
+      await file.parent.create(recursive: true);
+    }
+    return file;
+  }
+
+  Future<Map<String, ClipItem>> _loadAllSyncBase() async {
+    final file = await _resolveSyncBaseFile();
+    if (!await file.exists()) return {};
+    final raw = await file.readAsString();
+    if (raw.trim().isEmpty) return {};
+    final map = jsonDecode(raw) as Map<String, dynamic>;
+    return map.map((k, v) => MapEntry(
+        k, ClipItem.fromRow(Map<String, dynamic>.from(v as Map))));
+  }
+
+  Future<void> _saveAllSyncBase(Map<String, ClipItem> bases) async {
+    final file = await _resolveSyncBaseFile();
+    final payload = bases.map((k, e) {
+      final row = e.toRow();
+      row['tags'] = e.tagIds;
+      row['collections'] = e.collectionIds;
+      return MapEntry(k, row);
+    });
+    await file.writeAsString(jsonEncode(payload));
   }
 
   Future<List<Attachment>> _loadAllAttachments() async {
@@ -211,6 +251,7 @@ class JsonLocalStore implements LocalStore {
     if (keptAttachments.length != attachments.length) {
       await _saveAllAttachments(keptAttachments);
     }
+    await deleteSyncBase(id);
   }
 
   @override
@@ -313,6 +354,25 @@ class JsonLocalStore implements LocalStore {
   }
 
   @override
+  Future<ClipItem?> loadSyncBase(String itemId) async {
+    final bases = await _loadAllSyncBase();
+    return bases[itemId];
+  }
+
+  @override
+  Future<void> saveSyncBase(ClipItem item) async {
+    final bases = await _loadAllSyncBase();
+    bases[item.id] = item;
+    await _saveAllSyncBase(bases);
+  }
+
+  @override
+  Future<void> deleteSyncBase(String itemId) async {
+    final bases = await _loadAllSyncBase();
+    if (bases.remove(itemId) != null) await _saveAllSyncBase(bases);
+  }
+
+  @override
   Future<List<String>> searchFts(String query, {int limit = 50}) async => const [];
 }
 
@@ -403,4 +463,16 @@ class LazyLocalStore implements LocalStore {
   @override
   Future<void> deleteAttachment(String id) async =>
       (await _resolve()).deleteAttachment(id);
+
+  @override
+  Future<ClipItem?> loadSyncBase(String itemId) async =>
+      (await _resolve()).loadSyncBase(itemId);
+
+  @override
+  Future<void> saveSyncBase(ClipItem item) async =>
+      (await _resolve()).saveSyncBase(item);
+
+  @override
+  Future<void> deleteSyncBase(String itemId) async =>
+      (await _resolve()).deleteSyncBase(itemId);
 }

@@ -88,6 +88,15 @@ class _FakeLocalStore implements LocalStore {
 
   @override
   Future<void> deleteAttachment(String id) async => _attachments.remove(id);
+
+  @override
+  Future<ClipItem?> loadSyncBase(String itemId) async => null;
+
+  @override
+  Future<void> saveSyncBase(ClipItem item) async {}
+
+  @override
+  Future<void> deleteSyncBase(String itemId) async {}
 }
 
 class _FakeRemote implements RemoteItemStore {

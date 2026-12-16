@@ -36,14 +36,33 @@ class ItemRepository {
           final local = localById[remoteItem.id];
           if (local == null) {
             await _local.upsert(remoteItem);
+            await _local.saveSyncBase(remoteItem);
             continue;
           }
-          // Field-level LWW merge: a newer local edit survives a stale remote
-          // pull; local-only fields are pushed back best-effort.
-          final result = ItemConflictMerger.merge(local: local, remote: remoteItem);
+          // With a stored base snapshot, use true 3-way merge (only the side
+          // that changed since the base wins); fall back to field-level LWW
+          // when no base exists yet.
+          final base = await _local.loadSyncBase(remoteItem.id);
+          final result = base == null
+              ? ItemConflictMerger.merge(local: local, remote: remoteItem)
+              : ItemConflictMerger.mergeThreeWay(
+                  base: base, local: local, remote: remoteItem);
           await _local.upsert(result.merged);
+          var pushed = false;
           if (result.localWon) {
-            await _runRemote(() => _remote.upsertItem(result.merged));
+            try {
+              await _remote.upsertItem(result.merged);
+              pushed = true;
+              lastError = null;
+            } catch (e) {
+              lastError = e;
+            }
+          }
+          // Advance the base only when the merged state is settled: remote
+          // fully won, or local won and was pushed successfully. A failed
+          // push keeps the old base so the next pull retries.
+          if (!result.localWon || pushed) {
+            await _local.saveSyncBase(result.merged);
           }
         }
         lastError = null;

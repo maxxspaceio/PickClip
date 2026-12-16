@@ -10,6 +10,7 @@ import 'package:weaveclip/data/sync/item_conflict_merger.dart';
 class _FakeLocalStore extends LocalStore {
   final Map<String, ClipItem> _rows = {};
   final Map<String, List<ItemRevision>> _revisions = {};
+  final Map<String, ClipItem> _bases = {};
 
   @override
   Future<List<ClipItem>> loadItems() async => _rows.values.toList();
@@ -28,6 +29,7 @@ class _FakeLocalStore extends LocalStore {
   Future<void> delete(String id) async {
     _rows.remove(id);
     _revisions.remove(id);
+    _bases.remove(id);
   }
 
   @override
@@ -43,6 +45,15 @@ class _FakeLocalStore extends LocalStore {
 
   @override
   Future<void> deleteRevisions(String itemId) async => _revisions.remove(itemId);
+
+  @override
+  Future<ClipItem?> loadSyncBase(String itemId) async => _bases[itemId];
+
+  @override
+  Future<void> saveSyncBase(ClipItem item) async => _bases[item.id] = item;
+
+  @override
+  Future<void> deleteSyncBase(String itemId) async => _bases.remove(itemId);
 
   @override
   Future<List<String>> searchFts(String query, {int limit = 50}) async => const [];
@@ -229,6 +240,161 @@ void main() {
 
       expect(items.any((e) => e.id == 'new'), true);
       expect(remote.upserted, isEmpty);
+    });
+  });
+
+  group('ItemConflictMerger.mergeThreeWay', () {
+    test('remote-only change wins, no re-push', () {
+      final t = DateTime.utc(2026, 12, 15, 10);
+      final base = _item('i', updatedAt: t, title: '基准标题');
+      final local = _item('i', updatedAt: t, title: '基准标题');
+      final remote =
+          _item('i', updatedAt: t.add(const Duration(hours: 1)), title: '远端改标题');
+
+      final result =
+          ItemConflictMerger.mergeThreeWay(base: base, local: local, remote: remote);
+
+      expect(result.merged.title, '远端改标题');
+      expect(result.localWon, false);
+      expect(result.conflictFields, isEmpty);
+    });
+
+    test('local-only change wins and is re-pushed', () {
+      final t = DateTime.utc(2026, 12, 15, 10);
+      final base = _item('i', updatedAt: t, title: '基准标题');
+      final local =
+          _item('i', updatedAt: t.add(const Duration(hours: 2)), title: '本地改标题');
+      final remote = _item('i', updatedAt: t, title: '基准标题');
+
+      final result =
+          ItemConflictMerger.mergeThreeWay(base: base, local: local, remote: remote);
+
+      expect(result.merged.title, '本地改标题');
+      expect(result.localWon, true);
+      expect(result.conflictFields, isEmpty);
+    });
+
+    test('both sides changed differently: conflict recorded, newer wins', () {
+      final t = DateTime.utc(2026, 12, 15, 10);
+      final base = _item('i', updatedAt: t, title: '基准标题');
+      final local =
+          _item('i', updatedAt: t.add(const Duration(hours: 2)), title: '本地改标题');
+      final remote =
+          _item('i', updatedAt: t.add(const Duration(hours: 1)), title: '远端改标题');
+
+      final result =
+          ItemConflictMerger.mergeThreeWay(base: base, local: local, remote: remote);
+
+      expect(result.conflictFields, contains('title'));
+      expect(result.merged.title, '本地改标题');
+      expect(result.localWon, true);
+    });
+
+    test('both sides changed to the same value: no conflict, no re-push', () {
+      final t = DateTime.utc(2026, 12, 15, 10);
+      final base = _item('i', updatedAt: t, title: '基准标题');
+      final local =
+          _item('i', updatedAt: t.add(const Duration(hours: 2)), title: '同一新标题');
+      final remote =
+          _item('i', updatedAt: t.add(const Duration(hours: 1)), title: '同一新标题');
+
+      final result =
+          ItemConflictMerger.mergeThreeWay(base: base, local: local, remote: remote);
+
+      expect(result.merged.title, '同一新标题');
+      expect(result.conflictFields, isEmpty);
+      expect(result.localWon, false);
+    });
+
+    test('remote tombstone with unchanged local is applied', () {
+      final t = DateTime.utc(2026, 12, 15, 10);
+      final base = _item('i', updatedAt: t, title: '基准标题');
+      final local = _item('i', updatedAt: t, title: '基准标题');
+      final remote = _item('i',
+          updatedAt: t.add(const Duration(hours: 1)),
+          deletedAt: t.add(const Duration(hours: 1)));
+
+      final result =
+          ItemConflictMerger.mergeThreeWay(base: base, local: local, remote: remote);
+
+      expect(result.merged.deletedAt, isNotNull);
+      expect(result.localWon, false);
+    });
+
+    test('remote tombstone after local edit survives and re-pushes', () {
+      final t = DateTime.utc(2026, 12, 15, 10);
+      final base = _item('i', updatedAt: t, title: '基准标题');
+      final local =
+          _item('i', updatedAt: t.add(const Duration(hours: 3)), title: '本地编辑');
+      final remote = _item('i',
+          updatedAt: t.add(const Duration(hours: 1)),
+          deletedAt: t.add(const Duration(hours: 1)));
+
+      final result =
+          ItemConflictMerger.mergeThreeWay(base: base, local: local, remote: remote);
+
+      expect(result.merged.deletedAt, isNull);
+      expect(result.merged.title, '本地编辑');
+      expect(result.localWon, true);
+    });
+
+    test('tags and collections are unioned', () {
+      final t = DateTime.utc(2026, 12, 15, 10);
+      final base = _item('i', updatedAt: t, tagIds: ['A'], collectionIds: ['C1']);
+      final local = _item('i',
+          updatedAt: t.add(const Duration(hours: 2)),
+          tagIds: ['A', 'L'],
+          collectionIds: ['C1', 'L']);
+      final remote = _item('i',
+          updatedAt: t.add(const Duration(hours: 1)),
+          tagIds: ['A', 'R'],
+          collectionIds: ['C1', 'R']);
+
+      final result =
+          ItemConflictMerger.mergeThreeWay(base: base, local: local, remote: remote);
+
+      expect(result.merged.tagIds, ['A', 'L', 'R']);
+      expect(result.merged.collectionIds, ['C1', 'L', 'R']);
+    });
+  });
+
+  group('ItemRepository fetchAll with sync base', () {
+    test('remote-only change wins, no push, base advanced', () async {
+      final local = _FakeLocalStore();
+      final remote = _FakeRemote();
+      final t = DateTime.utc(2026, 12, 15, 10);
+      await local.saveItems([_item('i', updatedAt: t, title: '基准标题')]);
+      await local.saveSyncBase(_item('i', updatedAt: t, title: '基准标题'));
+      remote.remoteItems.add(
+          _item('i', updatedAt: t.add(const Duration(hours: 1)), title: '远端改标题'));
+      final repo = ItemRepository(local: local, remote: remote);
+
+      final items = await repo.fetchAll();
+
+      expect(items.first.title, '远端改标题');
+      expect(remote.upserted, isEmpty);
+      final base = await local.loadSyncBase('i');
+      expect(base?.title, '远端改标题');
+    });
+
+    test('local-only change is pushed and base advanced', () async {
+      final local = _FakeLocalStore();
+      final remote = _FakeRemote();
+      final t = DateTime.utc(2026, 12, 15, 10);
+      await local.saveItems([
+        _item('i', updatedAt: t.add(const Duration(hours: 2)), title: '本地改标题'),
+      ]);
+      await local.saveSyncBase(_item('i', updatedAt: t, title: '基准标题'));
+      remote.remoteItems.add(_item('i', updatedAt: t, title: '基准标题'));
+      final repo = ItemRepository(local: local, remote: remote);
+
+      final items = await repo.fetchAll();
+
+      expect(items.first.title, '本地改标题');
+      expect(remote.upserted.length, 1);
+      expect(remote.upserted.first.title, '本地改标题');
+      final base = await local.loadSyncBase('i');
+      expect(base?.title, '本地改标题');
     });
   });
 }

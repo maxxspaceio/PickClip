@@ -192,4 +192,35 @@ void main() {
     );
     expect((await reopened.loadItems()).length, 1);
   });
+
+  test('sync base snapshot persists and is removed on delete', () async {
+    final store = await openInMemory();
+    final base = _item('b', '基准标题', tags: ['A']);
+    await store.saveSyncBase(base);
+
+    final loaded = await store.loadSyncBase('b');
+    expect(loaded, isNotNull);
+    expect(loaded!.title, '基准标题');
+    expect(loaded.tagIds, ['A']);
+
+    await store.deleteSyncBase('b');
+    expect(await store.loadSyncBase('b'), isNull);
+  });
+
+  test('sync base survives reopen', () async {
+    final dir = await Directory.systemTemp.createTemp('weaveclip-base');
+    final store = await SqliteLocalStore.open(
+      factory: databaseFactoryFfi,
+      databasePath: dir.path,
+    );
+    await store.saveSyncBase(_item('b', '基准标题'));
+
+    final reopened = await SqliteLocalStore.open(
+      factory: databaseFactoryFfi,
+      databasePath: dir.path,
+    );
+    final loaded = await reopened.loadSyncBase('b');
+    expect(loaded, isNotNull);
+    expect(loaded!.title, '基准标题');
+  });
 }
