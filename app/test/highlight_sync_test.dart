@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:weaveclip/data/local/local_store.dart';
+import 'package:weaveclip/data/models/attachment.dart';
 import 'package:weaveclip/data/models/clip_item.dart';
 import 'package:weaveclip/data/models/highlight.dart';
 import 'package:weaveclip/data/models/item_revision.dart';
@@ -68,6 +69,25 @@ class _FakeLocalStore implements LocalStore {
 
   @override
   Future<void> deleteHighlight(String id) async => _highlights.remove(id);
+
+  final Map<String, Attachment> _attachments = {};
+
+  @override
+  Future<void> saveAttachment(Attachment attachment) async =>
+      _attachments[attachment.id] = attachment;
+
+  @override
+  Future<List<Attachment>> loadAttachments(String itemId) async =>
+      _attachments.values
+          .where((a) => a.itemId == itemId && a.deletedAt == null)
+          .toList();
+
+  @override
+  Future<List<Attachment>> loadAllAttachments() async =>
+      _attachments.values.where((a) => a.deletedAt == null).toList();
+
+  @override
+  Future<void> deleteAttachment(String id) async => _attachments.remove(id);
 }
 
 class _FakeRemote implements RemoteItemStore {
@@ -129,6 +149,23 @@ class _FakeRemote implements RemoteItemStore {
     if (failHighlights) throw Exception('network down');
     return [...remoteHighlights];
   }
+
+  @override
+  Future<void> upsertAttachment(Attachment attachment) async {}
+
+  @override
+  Future<void> deleteAttachment(String id) async {}
+
+  @override
+  Future<List<Attachment>> fetchAttachments() async => [];
+
+  @override
+  Future<String?> uploadAttachmentBytes({
+    required String storagePath,
+    required List<int> bytes,
+    String? mimeType,
+  }) async =>
+      storagePath;
 }
 
 ClipItem _item(String id) {

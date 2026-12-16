@@ -1,3 +1,4 @@
+import '../models/attachment.dart';
 import '../models/clip_item.dart';
 import '../models/highlight.dart';
 import '../models/item_revision.dart';
@@ -40,4 +41,25 @@ abstract class RemoteItemStore {
   /// Pulls all highlights owned by the signed-in user, including soft-deleted
   /// rows so the caller can propagate tombstones.
   Future<List<Highlight>> fetchHighlights() async => const [];
+
+  /// Upserts one attachment metadata row into the remote `attachments` table.
+  Future<void> upsertAttachment(Attachment attachment) async {}
+
+  /// Soft-deletes an attachment on the remote (sets deleted_at).
+  Future<void> deleteAttachment(String id) async {}
+
+  /// Pulls all attachments owned by the signed-in user, including soft-deleted
+  /// rows so the caller can propagate tombstones.
+  Future<List<Attachment>> fetchAttachments() async => const [];
+
+  /// Uploads file bytes to the remote Storage bucket and returns the
+  /// bucket-relative path. Returns null when the backend does not support
+  /// binary upload (tests / local-only mode); the caller then keeps a
+  /// local-only placeholder path.
+  Future<String?> uploadAttachmentBytes({
+    required String storagePath,
+    required List<int> bytes,
+    String? mimeType,
+  }) async =>
+      null;
 }

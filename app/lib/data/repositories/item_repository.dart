@@ -1,11 +1,13 @@
 import 'package:uuid/uuid.dart';
 
 import '../local/local_store.dart';
+import '../models/attachment.dart';
 import '../models/clip_item.dart';
 import '../models/highlight.dart';
 import '../models/item_revision.dart';
 import '../remote/remote_item_store.dart';
 import '../remote/supabase_items_api.dart' show SemanticMatch;
+import '../sync/attachment_paths.dart';
 import '../sync/item_conflict_merger.dart';
 
 /// Reads/writes clipped items. Local cache is the source of truth offline;
@@ -52,6 +54,8 @@ class ItemRepository {
       await syncRevisions();
       // Best-effort highlight reconciliation; a failure never blocks item load.
       await syncHighlights();
+      // Best-effort attachment reconciliation; a failure never blocks item load.
+      await syncAttachments();
     }
     final cached = await _local.loadItems();
     cached.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
@@ -321,6 +325,117 @@ class ItemRepository {
       for (final h in localRows) {
         if (!remoteIds.contains(h.id)) {
           await remote.upsertHighlight(h);
+          pushed++;
+        }
+      }
+      lastError = null;
+      return pushed;
+    } catch (e) {
+      lastError = e;
+      return 0;
+    }
+  }
+
+  /// Adds an attachment to an item. When signed in and the backend supports
+  /// binary upload, the bytes are uploaded to the Storage bucket and the
+  /// metadata row is upserted remotely; otherwise a local-only placeholder
+  /// row is kept. Failures are best-effort and never block the local save.
+  Future<Attachment> addAttachment({
+    required String itemId,
+    required String fileName,
+    required List<int> bytes,
+    String? mimeType,
+    int? sizeBytes,
+    String? userId,
+  }) async {
+    final id = const Uuid().v4();
+    final now = DateTime.now().toUtc();
+    final uid = userId ?? 'local-user';
+    final kind = AttachmentPaths.kindFromMime(mimeType);
+
+    String storagePath = AttachmentPaths.localPath(id);
+    var uploaded = false;
+    final remote = _remote;
+    if (remote != null) {
+      try {
+        final path = AttachmentPaths.buildStoragePath(
+          userId: uid,
+          itemId: itemId,
+          attachmentId: id,
+          fileName: fileName,
+        );
+        final result = await remote.uploadAttachmentBytes(
+          storagePath: path,
+          bytes: bytes,
+          mimeType: mimeType,
+        );
+        if (result != null) {
+          storagePath = result;
+          uploaded = true;
+        }
+      } catch (e) {
+        lastError = e;
+      }
+    }
+
+    final attachment = Attachment(
+      id: id,
+      userId: uid,
+      itemId: itemId,
+      kind: kind,
+      storagePath: storagePath,
+      fileName: fileName,
+      mimeType: mimeType,
+      sizeBytes: sizeBytes ?? bytes.length,
+      createdAt: now,
+    );
+    await _local.saveAttachment(attachment);
+    if (uploaded) {
+      await _runRemote(() => remote!.upsertAttachment(attachment));
+    }
+    return attachment;
+  }
+
+  /// Active attachments for an item, newest first.
+  Future<List<Attachment>> listAttachments(String itemId) =>
+      _local.loadAttachments(itemId);
+
+  /// Hard-deletes the attachment locally and soft-deletes it on the remote.
+  Future<void> deleteAttachment(String id) async {
+    await _local.deleteAttachment(id);
+    await _runRemote(() => _remote!.deleteAttachment(id));
+  }
+
+  /// Reconciles attachments with the remote `attachments` table: remote-only
+  /// active rows are merged into local, remote soft-deleted rows are removed
+  /// locally, and successfully uploaded local-only rows are pushed up.
+  /// Local-only placeholder rows (`local://`) are not backfilled because their
+  /// bytes were never uploaded. Idempotent by attachment id; best-effort.
+  Future<int> syncAttachments() async {
+    final remote = _remote;
+    if (remote == null) return 0;
+    try {
+      final remoteRows = await remote.fetchAttachments();
+      final localRows = await _local.loadAllAttachments();
+      final localById = {for (final a in localRows) a.id: a};
+      final remoteIds = remoteRows.map((e) => e.id).toSet();
+
+      for (final r in remoteRows) {
+        if (r.deletedAt != null) {
+          if (localById.containsKey(r.id)) {
+            await _local.deleteAttachment(r.id);
+          }
+          continue;
+        }
+        if (!localById.containsKey(r.id)) {
+          await _local.saveAttachment(r);
+        }
+      }
+
+      var pushed = 0;
+      for (final a in localRows) {
+        if (!remoteIds.contains(a.id) && a.isUploaded) {
+          await remote.upsertAttachment(a);
           pushed++;
         }
       }

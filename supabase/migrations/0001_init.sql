@@ -171,6 +171,7 @@ create table public.attachments (
   item_id       uuid references public.items(id) on delete cascade,
   kind          text not null default 'image',  -- screenshot / image / file / snapshot
   storage_path  text not null,                   -- Storage 桶内路径
+  file_name     text,                            -- 原始文件名
   mime_type     text,
   size_bytes    bigint,
   created_at    timestamptz not null default now(),

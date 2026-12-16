@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../models/attachment.dart';
 import '../models/clip_item.dart';
 import '../models/highlight.dart';
 import '../models/item_revision.dart';
@@ -42,7 +43,7 @@ class SqliteLocalStore implements LocalStore {
     final db = await f.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 4,
+        version: 5,
         onCreate: (db, version) async {
           await db.execute('''
             CREATE TABLE $_table (
@@ -57,6 +58,7 @@ class SqliteLocalStore implements LocalStore {
           await _createRevisionsTable(db);
           await _createFtsTable(db);
           await _createHighlightsTable(db);
+          await _createAttachmentsTable(db);
         },
         onUpgrade: (db, oldVersion, newVersion) async {
           if (oldVersion < 2) {
@@ -68,6 +70,9 @@ class SqliteLocalStore implements LocalStore {
           }
           if (oldVersion < 4) {
             await _createHighlightsTable(db);
+          }
+          if (oldVersion < 5) {
+            await _createAttachmentsTable(db);
           }
         },
       ),
@@ -135,6 +140,94 @@ class SqliteLocalStore implements LocalStore {
     await _db.delete(_ftsTable, where: 'item_id = ?', whereArgs: [id]);
     await deleteRevisions(id);
     await _db.delete('highlights', where: 'item_id = ?', whereArgs: [id]);
+    await _db.delete('attachments', where: 'item_id = ?', whereArgs: [id]);
+  }
+
+  static Future<void> _createAttachmentsTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS attachments (
+        id TEXT PRIMARY KEY,
+        item_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        storage_path TEXT NOT NULL,
+        file_name TEXT,
+        mime_type TEXT,
+        size_bytes INTEGER,
+        created_at INTEGER NOT NULL,
+        deleted_at INTEGER
+      )
+    ''');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_attachments_item ON attachments(item_id, created_at DESC)');
+  }
+
+  @override
+  Future<void> saveAttachment(Attachment attachment) async {
+    await _db.insert(
+      'attachments',
+      {
+        'id': attachment.id,
+        'item_id': attachment.itemId,
+        'kind': attachment.kind,
+        'storage_path': attachment.storagePath,
+        'file_name': attachment.fileName,
+        'mime_type': attachment.mimeType,
+        'size_bytes': attachment.sizeBytes,
+        'created_at': (attachment.createdAt ?? DateTime.now().toUtc())
+            .millisecondsSinceEpoch,
+        'deleted_at': attachment.deletedAt?.millisecondsSinceEpoch,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  @override
+  Future<List<Attachment>> loadAttachments(String itemId) async {
+    final rows = await _db.query(
+      'attachments',
+      where: 'item_id = ? AND deleted_at IS NULL',
+      whereArgs: [itemId],
+      orderBy: 'created_at DESC, rowid DESC',
+    );
+    return rows.map(_attachmentFromRow).toList();
+  }
+
+  @override
+  Future<List<Attachment>> loadAllAttachments() async {
+    final rows = await _db.query(
+      'attachments',
+      where: 'deleted_at IS NULL',
+      orderBy: 'created_at DESC, rowid DESC',
+    );
+    return rows.map(_attachmentFromRow).toList();
+  }
+
+  @override
+  Future<void> deleteAttachment(String id) async {
+    await _db.delete('attachments', where: 'id = ?', whereArgs: [id]);
+  }
+
+  Attachment _attachmentFromRow(Map<String, Object?> r) {
+    return Attachment(
+      id: r['id'] as String,
+      userId: 'local-user',
+      itemId: r['item_id'] as String,
+      kind: r['kind'] as String,
+      storagePath: r['storage_path'] as String,
+      fileName: r['file_name'] as String?,
+      mimeType: r['mime_type'] as String?,
+      sizeBytes: r['size_bytes'] as int?,
+      createdAt: DateTime.fromMillisecondsSinceEpoch(
+        r['created_at'] as int,
+        isUtc: true,
+      ),
+      deletedAt: r['deleted_at'] == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(
+              r['deleted_at'] as int,
+              isUtc: true,
+            ),
+    );
   }
 
   static Future<void> _createHighlightsTable(Database db) async {

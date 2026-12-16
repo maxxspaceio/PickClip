@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_common_ffi.dart';
 
+import '../models/attachment.dart';
 import '../models/clip_item.dart';
 import '../models/highlight.dart';
 import '../models/item_revision.dart';
@@ -44,6 +45,19 @@ abstract class LocalStore {
 
   /// Hard-deletes a highlight locally.
   Future<void> deleteHighlight(String id) async {}
+
+  /// Upserts an attachment metadata row (local-first). Default no-op for
+  /// stores that do not persist attachments; concrete stores override.
+  Future<void> saveAttachment(Attachment attachment) async {}
+
+  /// Returns active attachments for an item, newest first.
+  Future<List<Attachment>> loadAttachments(String itemId) async => const [];
+
+  /// Returns all active attachments across items (used by sync reconciliation).
+  Future<List<Attachment>> loadAllAttachments() async => const [];
+
+  /// Hard-deletes an attachment locally.
+  Future<void> deleteAttachment(String id) async {}
 }
 
 /// JSON-file-backed cache. Used as the fallback when SQLite cannot open,
@@ -80,6 +94,33 @@ class JsonLocalStore implements LocalStore {
       await file.parent.create(recursive: true);
     }
     return file;
+  }
+
+  Future<File> _resolveAttachmentsFile() async {
+    final dir = _directory ?? await getApplicationDocumentsDirectory();
+    final file = File(p.join(dir.path, 'cache', 'attachments.json'));
+    if (!await file.parent.exists()) {
+      await file.parent.create(recursive: true);
+    }
+    return file;
+  }
+
+  Future<List<Attachment>> _loadAllAttachments() async {
+    final file = await _resolveAttachmentsFile();
+    if (!await file.exists()) return [];
+    final raw = await file.readAsString();
+    if (raw.trim().isEmpty) return [];
+    final list = jsonDecode(raw) as List;
+    return list
+        .map((e) => Attachment.fromRow(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> _saveAllAttachments(List<Attachment> attachments) async {
+    final file = await _resolveAttachmentsFile();
+    await file.writeAsString(
+      jsonEncode(attachments.map((e) => e.toRow()).toList()),
+    );
   }
 
   Future<List<Highlight>> _loadAllHighlights() async {
@@ -164,6 +205,12 @@ class JsonLocalStore implements LocalStore {
     final highlights = await _loadAllHighlights();
     final kept = highlights.where((h) => h.itemId != id).toList();
     if (kept.length != highlights.length) await _saveAllHighlights(kept);
+    final attachments = await _loadAllAttachments();
+    final keptAttachments =
+        attachments.where((a) => a.itemId != id).toList();
+    if (keptAttachments.length != attachments.length) {
+      await _saveAllAttachments(keptAttachments);
+    }
   }
 
   @override
@@ -226,6 +273,43 @@ class JsonLocalStore implements LocalStore {
     final highlights = await _loadAllHighlights();
     final kept = highlights.where((h) => h.id != id).toList();
     if (kept.length != highlights.length) await _saveAllHighlights(kept);
+  }
+
+  @override
+  Future<void> saveAttachment(Attachment attachment) async {
+    final attachments = await _loadAllAttachments();
+    final index = attachments.indexWhere((e) => e.id == attachment.id);
+    if (index >= 0) {
+      attachments[index] = attachment;
+    } else {
+      attachments.add(attachment);
+    }
+    await _saveAllAttachments(attachments);
+  }
+
+  @override
+  Future<List<Attachment>> loadAttachments(String itemId) async {
+    final attachments = await _loadAllAttachments();
+    final matched = attachments
+        .where((a) => a.itemId == itemId && a.deletedAt == null)
+        .toList()
+      ..sort((a, b) => (b.createdAt ?? DateTime.now())
+          .compareTo(a.createdAt ?? DateTime.now()));
+    return matched;
+  }
+
+  @override
+  Future<List<Attachment>> loadAllAttachments() async {
+    return (await _loadAllAttachments())
+        .where((a) => a.deletedAt == null)
+        .toList();
+  }
+
+  @override
+  Future<void> deleteAttachment(String id) async {
+    final attachments = await _loadAllAttachments();
+    final kept = attachments.where((a) => a.id != id).toList();
+    if (kept.length != attachments.length) await _saveAllAttachments(kept);
   }
 
   @override
@@ -303,4 +387,20 @@ class LazyLocalStore implements LocalStore {
   @override
   Future<void> deleteHighlight(String id) async =>
       (await _resolve()).deleteHighlight(id);
+
+  @override
+  Future<void> saveAttachment(Attachment attachment) async =>
+      (await _resolve()).saveAttachment(attachment);
+
+  @override
+  Future<List<Attachment>> loadAttachments(String itemId) async =>
+      (await _resolve()).loadAttachments(itemId);
+
+  @override
+  Future<List<Attachment>> loadAllAttachments() async =>
+      (await _resolve()).loadAllAttachments();
+
+  @override
+  Future<void> deleteAttachment(String id) async =>
+      (await _resolve()).deleteAttachment(id);
 }

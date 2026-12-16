@@ -1,5 +1,8 @@
+import 'dart:typed_data';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../models/attachment.dart';
 import '../models/clip_item.dart';
 import '../models/highlight.dart';
 import '../models/item_revision.dart';
@@ -168,6 +171,57 @@ class SupabaseItemsApi implements RemoteItemStore {
     return rows
         .map((r) => Highlight.fromRow(Map<String, dynamic>.from(r as Map)))
         .toList();
+  }
+
+  /// Upserts an attachment metadata row. `user_id` is supplied explicitly
+  /// because RLS checks `auth.uid() = user_id`; the row payload mirrors
+  /// [Attachment.toRow].
+  @override
+  Future<void> upsertAttachment(Attachment attachment) async {
+    final row = attachment.toRow()..['user_id'] = _userId;
+    await _client.from('attachments').upsert(row);
+  }
+
+  /// Soft-deletes an attachment on the remote (tombstone, like highlights).
+  @override
+  Future<void> deleteAttachment(String id) async {
+    await _client
+        .from('attachments')
+        .update({'deleted_at': DateTime.now().toUtc().toIso8601String()})
+        .eq('id', id);
+  }
+
+  /// Pulls all attachments for the signed-in user, including soft-deleted
+  /// rows so the repository can propagate tombstones.
+  @override
+  Future<List<Attachment>> fetchAttachments() async {
+    final rows = await _client
+        .from('attachments')
+        .select()
+        .order('created_at', ascending: false);
+    return rows
+        .map((r) => Attachment.fromRow(Map<String, dynamic>.from(r as Map)))
+        .toList();
+  }
+
+  /// Uploads the file bytes to the private `attachments` Storage bucket at
+  /// [storagePath] (must start with `<user_id>/` to satisfy the RLS policy).
+  /// Returns the bucket-relative path on success.
+  @override
+  Future<String> uploadAttachmentBytes({
+    required String storagePath,
+    required List<int> bytes,
+    String? mimeType,
+  }) async {
+    await _client.storage.from('attachments').uploadBinary(
+          storagePath,
+          Uint8List.fromList(bytes),
+          fileOptions: FileOptions(
+            contentType: mimeType ?? 'application/octet-stream',
+            upsert: true,
+          ),
+        );
+    return storagePath;
   }
 
   /// pgvector accepts a bracketed comma-separated literal, e.g. [0.1,0.2].

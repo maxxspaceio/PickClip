@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/env.dart';
 import '../core/utils/url_normalizer.dart';
+import '../data/models/attachment.dart';
 import '../data/models/clip_item.dart';
 import '../data/models/highlight.dart';
 import '../data/models/item_revision.dart';
@@ -14,6 +16,7 @@ import '../data/remote/auth_service.dart';
 import '../data/remote/supabase_client.dart';
 import '../data/remote/supabase_items_api.dart';
 import '../data/repositories/item_repository.dart';
+import '../data/sync/attachment_paths.dart';
 import '../services/ai/ai_service.dart';
 import '../services/ai/embedding_provider.dart';
 import '../services/import_export/exporter.dart';
@@ -430,6 +433,33 @@ class ClipStore extends ChangeNotifier {
 
   /// Deletes a highlight locally and soft-deletes it on the remote.
   Future<void> deleteHighlight(String id) => _repository.deleteHighlight(id);
+
+  /// Active attachments for an item, newest first.
+  Future<List<Attachment>> listAttachments(String itemId) =>
+      _repository.listAttachments(itemId);
+
+  /// Picks a file from the device, reads its bytes and attaches it to the
+  /// item. Uploads to Storage when signed in; otherwise keeps a local-only row.
+  /// Returns the created attachment, or null if the user cancelled.
+  Future<Attachment?> pickAndAttach(String itemId) async {
+    final files = await FilePicker.pickFiles(type: FileType.any);
+    if (files.isEmpty) return null;
+    final file = files.first;
+    final path = file.path;
+    if (path == null) return null;
+    final bytes = await File(path).readAsBytes();
+    return _repository.addAttachment(
+      itemId: itemId,
+      fileName: file.name,
+      bytes: bytes,
+      mimeType: AttachmentPaths.mimeFromExtension(file.name),
+      sizeBytes: bytes.length,
+      userId: _auth.userId ?? 'local-user',
+    );
+  }
+
+  /// Deletes an attachment locally and soft-deletes it on the remote.
+  Future<void> deleteAttachment(String id) => _repository.deleteAttachment(id);
 
   void _subscribeRemote() {
     final client = SupabaseClientHolder.client;

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import '../../data/models/attachment.dart';
 import '../../data/models/clip_item.dart';
 import '../../data/models/highlight.dart';
+import '../../data/sync/attachment_paths.dart';
 import '../../state/clip_store.dart';
 
 class ItemDetailPage extends StatefulWidget {
@@ -17,6 +19,8 @@ class ItemDetailPage extends StatefulWidget {
 class _ItemDetailPageState extends State<ItemDetailPage> {
   ClipItem? _item;
   List<Highlight> _highlights = [];
+  List<Attachment> _attachments = [];
+  bool _attaching = false;
 
   /// Highlight color swatches offered in the add dialog.
   static const _colors = {
@@ -35,10 +39,12 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
   Future<void> _load() async {
     final item = await widget.store.getById(widget.itemId);
     final highlights = await widget.store.listHighlights(widget.itemId);
+    final attachments = await widget.store.listAttachments(widget.itemId);
     if (mounted) {
       setState(() {
         _item = item;
         _highlights = highlights;
+        _attachments = attachments;
       });
     }
   }
@@ -125,6 +131,27 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
 
   Future<void> _deleteHighlight(Highlight h) async {
     await widget.store.deleteHighlight(h.id);
+    await _load();
+  }
+
+  Future<void> _pickAttachment() async {
+    setState(() => _attaching = true);
+    try {
+      final a = await widget.store.pickAndAttach(widget.itemId);
+      if (a != null) await _load();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('附件添加失败：$e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _attaching = false);
+    }
+  }
+
+  Future<void> _deleteAttachment(Attachment a) async {
+    await widget.store.deleteAttachment(a.id);
     await _load();
   }
 
@@ -446,6 +473,52 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                             onPressed: () => _deleteHighlight(h),
                           ),
                         ],
+                      ),
+                    ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    const Text('附件',
+                        style: TextStyle(fontWeight: FontWeight.w600)),
+                    const Spacer(),
+                    TextButton.icon(
+                      onPressed: _attaching ? null : _pickAttachment,
+                      icon: _attaching
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.attach_file, size: 18),
+                      label: const Text('添加'),
+                    ),
+                  ],
+                ),
+                if (_attachments.isEmpty)
+                  const Text('还没有附件，可添加截图、图片或文件。',
+                      style: TextStyle(color: Colors.grey))
+                else
+                  for (final a in _attachments)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        a.kind == 'image'
+                            ? Icons.image_outlined
+                            : Icons.insert_drive_file_outlined,
+                      ),
+                      title: Text(a.fileName ?? '未命名文件',
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: Text([
+                        if (a.mimeType != null && a.mimeType!.isNotEmpty)
+                          a.mimeType!,
+                        if (a.sizeBytes != null)
+                          AttachmentPaths.formatSize(a.sizeBytes),
+                        if (!a.isUploaded) '本地未上传',
+                      ].join(' · ')),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.close, size: 18),
+                        tooltip: '删除附件',
+                        onPressed: () => _deleteAttachment(a),
                       ),
                     ),
               ],
