@@ -1,7 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
 import '../../data/models/clip_item.dart';
 
 /// Exports the local item library to portable open formats.
@@ -142,6 +146,95 @@ class Exporter {
     return out.join();
   }
 
+  /// Build a PDF document for the given items. [fontBytes] is an optional
+  /// TTF font used for CJK glyphs; when omitted, Helvetica is used (Latin
+  /// only). The app bundles a subset Noto Sans SC font and passes it here.
+  Future<Uint8List> toPdfBytes(List<ClipItem> items, {Uint8List? fontBytes}) async {
+    final font = fontBytes == null
+        ? null
+        : pw.Font.ttf(ByteData.sublistView(fontBytes));
+    // When no CJK font is supplied, use Latin-only labels so the document
+    // still builds; production always passes the bundled font.
+    final cjk = font != null;
+    pw.TextStyle style(double size, {pw.FontWeight? weight, PdfColor? color}) =>
+        pw.TextStyle(font: font, fontSize: size, fontWeight: weight, color: color);
+
+    final doc = pw.Document();
+    final children = <pw.Widget>[
+      pw.Text(
+        cjk ? 'Weaveclip 剪藏存档' : 'Weaveclip Clipping Archive',
+        style: style(22, weight: pw.FontWeight.bold),
+      ),
+      pw.Text(
+        cjk
+            ? '共 ${items.length} 条 · 导出时间 ${DateTime.now().toIso8601String()}'
+            : '${items.length} items · exported ${DateTime.now().toIso8601String()}',
+        style: style(10, color: PdfColors.grey700),
+      ),
+      pw.SizedBox(height: 12),
+    ];
+
+    for (final item in items) {
+      final title = item.title.isEmpty ? (cjk ? '未命名' : 'Untitled') : item.title;
+      final meta = [
+        if (item.siteName != null && item.siteName!.isNotEmpty) item.siteName!,
+        if (item.author != null && item.author!.isNotEmpty)
+          cjk ? '作者：${item.author!}' : 'Author: ${item.author!}',
+        cjk
+            ? '剪藏于 ${item.clippedAt.toLocal().toIso8601String()}'
+            : 'Clipped: ${item.clippedAt.toLocal().toIso8601String()}',
+        if (item.categoryPath != null && item.categoryPath!.isNotEmpty)
+          cjk ? '分类：${item.categoryPath!}' : 'Category: ${item.categoryPath!}',
+        if (item.url.isNotEmpty) item.url,
+      ].join(' · ');
+      final tags = item.tagIds.where((t) => t.isNotEmpty).join('、');
+
+      children
+        ..add(pw.Paragraph(
+          text: title,
+          style: style(16, weight: pw.FontWeight.bold, color: PdfColors.cyan900),
+        ))
+        ..add(pw.Text(meta, style: style(9, color: PdfColors.grey600)));
+
+      if (item.excerpt != null && item.excerpt!.trim().isNotEmpty) {
+        children.add(pw.Paragraph(
+          text: item.excerpt!,
+          style: style(11, color: PdfColors.blueGrey800),
+        ));
+      }
+
+      for (final block in _pdfParagraphs(item.content ?? '')) {
+        children.add(pw.Paragraph(text: block, style: style(11)));
+      }
+
+      if (tags.isNotEmpty) {
+        children.add(pw.Text(
+          cjk ? '标签：$tags' : 'Tags: $tags',
+          style: style(10, color: PdfColors.cyan800),
+        ));
+      }
+      children.add(pw.Divider(height: 18));
+    }
+
+    doc.addPage(pw.MultiPage(
+      pageFormat: PdfPageFormat.a4,
+      margin: const pw.EdgeInsets.all(32),
+      build: (context) => children,
+    ));
+    return doc.save();
+  }
+
+  /// Splits raw body into non-empty paragraphs on blank lines, matching the
+  /// HTML renderer's paragraph splitting.
+  List<String> _pdfParagraphs(String raw) {
+    final out = <String>[];
+    for (final block in raw.split(RegExp(r'\n\s*\n'))) {
+      final text = block.trim();
+      if (text.isNotEmpty) out.add(text);
+    }
+    return out;
+  }
+
   Future<File> exportToFile(List<ClipItem> items, String format) async {
     final dir = await getApplicationDocumentsDirectory();
     final outDir = Directory(p.join(dir.path, 'exports'));
@@ -160,6 +253,12 @@ class Exporter {
       case 'html':
         content = toHtml(items);
         ext = 'html';
+      case 'pdf':
+        final fontData = await rootBundle.load('assets/fonts/NotoSansSC-Regular.ttf');
+        final bytes = await toPdfBytes(items, fontBytes: fontData.buffer.asUint8List());
+        final file = File(p.join(outDir.path, 'weaveclip-$now.pdf'));
+        await file.writeAsBytes(bytes);
+        return file;
       case 'json':
       default:
         content = toJson(items);

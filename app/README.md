@@ -91,7 +91,7 @@ flutter run --dart-define=SUPABASE_URL=https://xxx.supabase.co \
 - 列表 / 详情 / 手动剪藏 / 标签 / 集合 / 设置页面与路由
 - AI Provider 抽象（云端、本地两套实现契约），设置可切换后端
 - 云端 Provider 真实调用 OpenAI 兼容 `/chat/completions`，结构化 JSON 解析（摘要 / 分类 / 标签），失败静默降级，含单元测试
-- 导出 JSON / Markdown / CSV / HTML 存档；导入书签 HTML、CSV（url/title/site 列）与链接列表，设置页文件选择器一键导入，重复网址自动跳过
+- 导出 JSON / Markdown / CSV / HTML 存档 / PDF（内置 WQY 子集字体，中文可渲染，设置页一键导出）；导入书签 HTML、CSV（url/title/site 列）与链接列表，设置页文件选择器一键导入，重复网址自动跳过
 - Supabase Auth：邮箱密码登录 / 注册 / 退出，会话状态变化自动刷新缓存
 - Supabase 条目读写：远程拉取（含标签 / 集合关联扁平化）、插入 / 更新 / 软删除墓碑；标签行与 `item_tags`、集合行与 `item_collections` 链接同步；离线时本地缓存优先，远程失败记入 `lastSyncError`
 - Realtime 订阅 `items` 表变更，多端增量刷新
@@ -103,6 +103,7 @@ flutter run --dart-define=SUPABASE_URL=https://xxx.supabase.co \
 - 移动端分享：Android `ACTION_SEND` Intent 与 iOS Share Extension 经 `com.weaveclip/share` 通道转发链接 / 标题 / 正文，Dart 层解析并预填剪藏页；载荷解析有 7 个单元测试，iOS 目标挂接步骤见 `../docs/share-extension.md`
 - 高亮：详情页可手动添加高亮（引文 + 可选上下文 + 颜色），本地 SQLite 持久化，远程 `highlights` 表 upsert / 软删除，`syncHighlights` 拉取合并、墓碑传播、本地回推，含 12 个单元测试；正文直接选区划线待后续
 - 附件：详情页可选择文件（截图 / 图片 / 任意文件），登录后上传到 Supabase Storage `attachments` 私有桶并写 `attachments` 元数据行；未登录或上传失败时保留 `local://` 本地占位行，`syncAttachments` 拉取合并、墓碑传播、已上传行回推，含 24 个单元测试（路径 / 分类 / 大小格式化、本地 CRUD、同步合并 / 墓碑 / 回推 / 失败）；真实 Storage 上传与端到端待联调
+- PDF 导出：`pdf` 包纯 Dart 生成 A4 文档，内置 WQY ZenHei 子集字体（GB2312 + ASCII）渲染中文，标题 / 元信息 / 摘要 / 正文分段 / 标签排版，设置页一键导出，含 4 个单元测试（PDF 头 / 尾 / 页对象、空列表、无字体拉丁回退、多条目）
 - Supabase 表 / RLS / pgvector / Realtime 对应 SQL（见 `../supabase/migrations/0001_init.sql`）
 
 **下一步待补**
@@ -113,7 +114,7 @@ flutter run --dart-define=SUPABASE_URL=https://xxx.supabase.co \
 - ~~冲突字段级合并~~ → 已落地字段级 LWW 合并（拉取时较新字段胜出、标签/集合并集、墓碑处理）；完整三方合并（存基准快照）已落地：`sync_base` 表记录上次同步基准，拉取时按「仅一侧改动取该侧、两侧同改同值取该值、两侧同改不同值记冲突并按时间戳兜底」合并，推送成功后才推进基准，失败保留旧基准重试，含单元测试；版本历史界面已落地
 - ~~本地既有数据登录后回推远程~~ → 已落地：登录后自动把 local-user 条目改挂到当前账号并 upsert，失败逐条跳过，幂等，含单元测试
 - ~~附件 / 图片的 Storage 上传~~ → 已落地：详情页选文件上传 Storage 私有桶 + 元数据同步，含单元测试，真实上传待联调
-- 正文直接选区划线（当前为手动粘贴引文）；PDF 导出；OAuth 登录；端侧本地小模型推理运行时
+- 正文直接选区划线（当前为手动粘贴引文）；OAuth 登录；端侧本地小模型推理运行时
 
 ## Supabase 联调注意
 

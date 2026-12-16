@@ -175,6 +175,10 @@ class _SettingsPageState extends State<SettingsPage> {
                 onPressed: () => _export('html'),
                 child: const Text('HTML 存档'),
               ),
+              FilledButton(
+                onPressed: () => _export('pdf'),
+                child: const Text('PDF'),
+              ),
             ],
           ),
           if (_exportPath != null) ...[
