@@ -1,12 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:weaveclip/data/local/local_store.dart';
-import 'package:weaveclip/data/models/clip_item.dart';
-import 'package:weaveclip/data/models/item_revision.dart';
-import 'package:weaveclip/data/remote/auth_service.dart';
-import 'package:weaveclip/data/remote/oauth.dart';
-import 'package:weaveclip/data/repositories/item_repository.dart';
-import 'package:weaveclip/state/clip_store.dart';
+import 'package:pickclip/data/local/local_store.dart';
+import 'package:pickclip/data/models/clip_item.dart';
+import 'package:pickclip/data/models/item_revision.dart';
+import 'package:pickclip/data/remote/auth_service.dart';
+import 'package:pickclip/data/remote/oauth.dart';
+import 'package:pickclip/data/repositories/item_repository.dart';
+import 'package:pickclip/state/clip_store.dart';
 
 class _FakeLocalStore extends LocalStore {
   @override

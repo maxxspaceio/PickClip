@@ -1,6 +1,6 @@
 # Supabase 后端初始化（草稿）
 
-本目录存放 Weaveclip 的 Supabase 数据库迁移脚本。`migrations/0001_init.sql` 是 MVP 阶段的表结构草稿，与《多端剪藏软件-产品与技术方案》3.3 数据模型对齐。
+本目录存放 PickClip 拾集的 Supabase 数据库迁移脚本。`migrations/0001_init.sql` 是 MVP 阶段的表结构草稿，与《多端剪藏软件-产品与技术方案》3.3 数据模型对齐。
 
 ## 如何应用
 

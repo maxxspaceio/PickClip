@@ -1,6 +1,6 @@
-# Weaveclip 浏览器扩展（MV3）
+# PickClip 拾集浏览器扩展（MV3）
 
-一键剪藏网页到 Weaveclip：采集正文与原网址，可选云端 AI 摘要/分类/标签，
+一键剪藏网页到 PickClip 拾集：采集正文与原网址，可选云端 AI 摘要/分类/标签，
 通过 Supabase REST 直接写入 `items` 表并对账标签，与 Flutter 客户端共用同一套数据结构。
 
 ## 功能
@@ -15,7 +15,7 @@
 
 ```bash
 cd extension
-npm install        # 可选，仅用于本地 tsc；本扩展无运行时依赖
+npm install        # 安装 TypeScript 开发依赖；扩展本身无运行时依赖
 npm run build      # tsc 编译 src/ -> dist/
 npm test           # 编译测试并运行 node:test（20 个用例）
 ```

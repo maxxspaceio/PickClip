@@ -1,34 +1,38 @@
-# Weaveclip · 织藏 — 命名与品牌方案
+# PickClip · 拾集 — 命名与品牌方案
 
-> 日期：2026-12-13
+> 日期：2026-12-13；2026-12-21 由 Weaveclip · 织藏 更名为 PickClip · 拾集。
 
 ## 一、最终命名
 
 | 项 | 内容 |
 |----|------|
-| 英文名 | **Weaveclip** |
-| 中文名 | **织藏** |
-| GitHub 仓库名 | `weaveclip` |
-| Slogan | Clip it, weave it, find it.（剪下来，织成网，找得到。） |
+| 英文名 | **PickClip** |
+| 中文名 | **拾集** |
+| GitHub 仓库 | `maxxspaceio/PickClip` |
+| Slogan | Pick it, clip it, find it.（先捡拾，再剪藏，随时找得到。）
 
 ### 词义拆解
-- **Weave**：编织。对应产品把零散收藏、链接、笔记关联成知识网络的核心价值。
-- **Clip**：剪藏。直接对应 Web Clipper 的采集动作，用户一眼能理解用途。
-- **织藏**：「织」呼应 weave，「藏」对应收藏/知识库；读音简洁，适合中文界面与应用商店展示。
+- **Pick**：捡拾、选取；**Clip**：剪藏网页与内容。先把有用的内容收进来，再归档成库。
+- **拾集**：「拾」是捡拾收集，「集」是归集整理；读音简洁，适合中文界面与应用商店展示。
+
+### 技术标识说明
+
+品牌展示名使用 **PickClip · 拾集**。以下内部标识暂不随更名调整，避免破坏已配置的原生工程、Supabase 回调和本地缓存：Android `applicationId` / namespace、iOS Bundle ID、MethodChannel 名称、App Group、本地数据库文件名、OAuth URL scheme、环境变量名，以及浏览器扩展的 storage key。后续如需统一，应作为独立的原生兼容迁移处理。
 
 ## 二、备选名称（已落选，留档）
 
 | 英文名 | 中文名 | 释义 | 落选原因 |
 |--------|--------|------|----------|
-| Clipnest | 巢藏 | clip + nest，内容归集如巢穴 | 最终选择更能体现「知识网络」的 weave 意象 |
+| Clipnest | 巢藏 | clip + nest，内容归集如巢穴 | 最终选择更突出「捡拾 + 剪藏」的工具路径 |
 | Catchmark | 捕藏 | catch 捕捉 + mark 标记 | 偏工具感，知识沉淀的联想较弱 |
 | Shelfmark | 架藏 | shelf 书架 + mark 书签 | 偏静态归档，缺少关联网络含义 |
+| Weaveclip | 织藏 | weave 编织 + clip 剪藏 | 旧品牌名，2026-12-21 更名后留档 |
 
 ## 三、Logo 概念
 
 ### 主方案（`assets/logo/logo-main.png`）
-- 深靛蓝 → 青色渐变圆角方形底；白色线条构成交织编织纹理的书签/纸角造型。
-- 意象：两股线条相互交织（weave），外轮廓是一枚书签（clip）；网格纹理象征收藏内容被组织成可检索的知识网络。
+- 深靛蓝 → 青色渐变圆角方形底；白色线条构成交织纹理的书签/纸角造型。
+- 意象：两股线条相互交织，外轮廓是一枚书签；网格纹理象征收藏内容被组织成可检索的知识网络。
 - 风格：扁平矢量、几何对称、无文字，适配应用商店图标、扩展图标、桌面客户端与移动端启动图。
 
 ### 备选方案（`assets/logo/logo-alt.png`）
@@ -47,14 +51,14 @@
 
 ## 四、命名核查清单（上架前完成）
 
-- [ ] GitHub 仓库名 `weaveclip` 可用性确认（本地已初始化，远程创建时核对）
+- [x] GitHub 仓库：`maxxspaceio/PickClip`
 - [ ] 各应用商店（App Store / Google Play / Chrome Web Store）名称未被占用
 - [ ] 商标检索：中英文名称在目标品类（软件 / 知识库工具）无在先注册
-- [ ] 域名备选：`weaveclip.app` / `weaveclip.dev` / `weaveclip.io`
-- [ ] 包名（Android `com.weaveclip.app`）、Bundle ID（iOS）预留
+- [ ] 域名备选：`pickclip.app` / `pickclip.dev` / `pickclip.io`
+- [ ] 包名（Android `com.weaveclip.weaveclip`）、Bundle ID（iOS）沿用现有标识；如需改为 `com.pickclip.app`，按原生迁移单独评估
 
 ## 五、品牌使用规范（草案）
 
 - 图标最小留白：四周保留不小于图标边长 10% 的安全边距。
-- 文字搭配：中文名「织藏」可与英文名并列展示；界面内默认优先显示英文名，中文副标题用「织藏」。
-- 导出 Markdown / 备份文件中的署名：`Weaveclip · 织藏`。
+- 文字搭配：英文名 **PickClip** 为主，中文副标题用「拾集」。
+- 导出 Markdown / 备份文件中的署名：`PickClip · 拾集`。

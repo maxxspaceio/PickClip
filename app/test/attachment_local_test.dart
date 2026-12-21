@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_common_ffi.dart';
-import 'package:weaveclip/data/local/sqlite_local_store.dart';
-import 'package:weaveclip/data/models/attachment.dart';
-import 'package:weaveclip/data/models/clip_item.dart';
+import 'package:pickclip/data/local/sqlite_local_store.dart';
+import 'package:pickclip/data/models/attachment.dart';
+import 'package:pickclip/data/models/clip_item.dart';
 
 ClipItem _item(String id) {
   final now = DateTime.now().toUtc();

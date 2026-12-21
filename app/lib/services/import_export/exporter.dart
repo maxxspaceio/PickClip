@@ -14,7 +14,7 @@ class Exporter {
       jsonEncode(items.map((e) => e.toRow()).toList());
 
   String toMarkdown(List<ClipItem> items) {
-    final buffer = StringBuffer('# Weaveclip Export\n\n');
+    final buffer = StringBuffer('# PickClip Export\n\n');
     for (final item in items) {
       buffer
         ..writeln('## ${item.title}')
@@ -66,7 +66,7 @@ class Exporter {
       ..writeln('<head>')
       ..writeln('<meta charset="utf-8">')
       ..writeln('<meta name="viewport" content="width=device-width, initial-scale=1">')
-      ..writeln('<title>Weaveclip 剪藏存档</title>')
+      ..writeln('<title>PickClip 剪藏存档</title>')
       ..writeln('<style>')
       ..writeln('body{font-family:-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;max-width:760px;margin:0 auto;padding:24px;line-height:1.7;color:#1f2937;background:#f9fafb;}')
       ..writeln('h1{font-size:22px;}')
@@ -80,7 +80,7 @@ class Exporter {
       ..writeln('</style>')
       ..writeln('</head>')
       ..writeln('<body>')
-      ..writeln('<h1>Weaveclip 剪藏存档</h1>')
+      ..writeln('<h1>PickClip 剪藏存档</h1>')
       ..writeln('<p class="meta">共 ${items.length} 条 · 导出时间 ${DateTime.now().toIso8601String()}</p>');
 
     for (final item in items) {
@@ -162,7 +162,7 @@ class Exporter {
     final doc = pw.Document();
     final children = <pw.Widget>[
       pw.Text(
-        cjk ? 'Weaveclip 剪藏存档' : 'Weaveclip Clipping Archive',
+        cjk ? 'PickClip 剪藏存档' : 'PickClip Clipping Archive',
         style: style(22, weight: pw.FontWeight.bold),
       ),
       pw.Text(
@@ -256,7 +256,7 @@ class Exporter {
       case 'pdf':
         final fontData = await rootBundle.load('assets/fonts/NotoSansSC-Regular.ttf');
         final bytes = await toPdfBytes(items, fontBytes: fontData.buffer.asUint8List());
-        final file = File(p.join(outDir.path, 'weaveclip-$now.pdf'));
+        final file = File(p.join(outDir.path, 'pickclip-$now.pdf'));
         await file.writeAsBytes(bytes);
         return file;
       case 'json':
@@ -264,7 +264,7 @@ class Exporter {
         content = toJson(items);
         ext = 'json';
     }
-    final file = File(p.join(outDir.path, 'weaveclip-$now.$ext'));
+    final file = File(p.join(outDir.path, 'pickclip-$now.$ext'));
     await file.writeAsString(content);
     return file;
   }

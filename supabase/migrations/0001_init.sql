@@ -1,5 +1,5 @@
 -- =============================================================================
--- Weaveclip · 织藏 — Supabase 初始化表结构（草稿 v1）
+-- PickClip · 拾集 — Supabase 初始化表结构（草稿 v1）
 -- 2026-12-13
 --
 -- 适用：Supabase 托管 PostgreSQL（Auth + RLS + pgvector + Realtime + Storage）

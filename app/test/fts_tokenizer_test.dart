@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:weaveclip/data/local/fts_tokenizer.dart';
+import 'package:pickclip/data/local/fts_tokenizer.dart';
 
 void main() {
   group('FtsTokenizer.indexTokens', () {

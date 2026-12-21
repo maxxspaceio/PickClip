@@ -2,8 +2,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:weaveclip/data/models/clip_item.dart';
-import 'package:weaveclip/services/import_export/exporter.dart';
+import 'package:pickclip/data/models/clip_item.dart';
+import 'package:pickclip/services/import_export/exporter.dart';
 
 ClipItem _item({
   String title = '测试文章',

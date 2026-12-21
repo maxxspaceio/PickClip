@@ -1,5 +1,5 @@
-name: weaveclip
-description: "Weaveclip · 织藏 — multi-platform AI web clipper and personal knowledge base"
+name: pickclip
+description: "PickClip · 拾集 — multi-platform AI web clipper and personal knowledge base"
 publish_to: 'none'
 version: 1.0.0+1
 

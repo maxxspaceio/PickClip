@@ -1,4 +1,4 @@
-# Weaveclip · 织藏
+# PickClip · 拾集
 
 > 多端 AI 剪藏与个人知识库：把网页、文章、视频、帖子收进一处，自动摘要、分类、打标签，全文 + 语义检索，跨端云端同步，数据可导入导出。
 
@@ -6,11 +6,11 @@
 
 | 语言 | 名称 | 含义 |
 |------|------|------|
-| English | **Weaveclip** | `weave`（编织）+ `clip`（剪藏）：把零散收藏编织成一张知识网络 |
-| 中文 | **织藏** | 织合内容，收藏成库；与英文名呼应 |
+| English | **PickClip** | `pick`（捡拾、选取）+ `clip`（剪藏）：先把有用内容收进来，再剪藏归档 |
+| 中文 | **拾集** | 「拾」是捡拾收集，「集」是归集整理成库 |
 
-- 仓库名（GitHub）：`weaveclip`
-- 一句话定位：Clip it, weave it, find it.（剪下来，织成网，找得到。）
+- 仓库名（GitHub）：`maxxspaceio/PickClip`
+- 一句话定位：Pick it, clip it, find it.（先捡拾，再剪藏，随时找得到。）
 
 ## 核心功能
 
@@ -34,7 +34,7 @@
 ## 目录结构
 
 ```
-weaveclip/
+PickClip/
 ├── app/                  # Flutter 客户端（Windows / iOS / Android），见 app/README.md
 ├── extension/            # 浏览器扩展（MV3，TypeScript），见 extension/README.md
 ├── docs/                 # 产品与技术方案、命名品牌、仓库设置文档

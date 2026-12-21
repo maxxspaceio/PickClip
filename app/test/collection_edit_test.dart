@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:weaveclip/data/local/local_store.dart';
-import 'package:weaveclip/data/models/clip_item.dart';
-import 'package:weaveclip/data/models/item_revision.dart';
-import 'package:weaveclip/data/repositories/item_repository.dart';
-import 'package:weaveclip/state/clip_store.dart';
+import 'package:pickclip/data/local/local_store.dart';
+import 'package:pickclip/data/models/clip_item.dart';
+import 'package:pickclip/data/models/item_revision.dart';
+import 'package:pickclip/data/repositories/item_repository.dart';
+import 'package:pickclip/state/clip_store.dart';
 
 /// In-memory local store for unit tests.
 class _FakeLocalStore extends LocalStore {

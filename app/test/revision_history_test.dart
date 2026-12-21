@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_common_ffi.dart';
-import 'package:weaveclip/data/local/local_store.dart';
-import 'package:weaveclip/data/local/sqlite_local_store.dart';
-import 'package:weaveclip/data/models/clip_item.dart';
-import 'package:weaveclip/data/models/item_revision.dart';
-import 'package:weaveclip/data/repositories/item_repository.dart';
+import 'package:pickclip/data/local/local_store.dart';
+import 'package:pickclip/data/local/sqlite_local_store.dart';
+import 'package:pickclip/data/models/clip_item.dart';
+import 'package:pickclip/data/models/item_revision.dart';
+import 'package:pickclip/data/repositories/item_repository.dart';
 
 /// In-memory local store for repository-level tests.
 class _FakeLocalStore extends LocalStore {

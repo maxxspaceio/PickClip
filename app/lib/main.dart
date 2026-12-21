@@ -14,5 +14,5 @@ Future<void> main() async {
   // platforms without a native plugin implementation.
   await store.attachShareBridge(ShareBridge());
 
-  runApp(WeaveclipApp(store: store));
+  runApp(PickClipApp(store: store));
 }

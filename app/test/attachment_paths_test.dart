@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:weaveclip/data/sync/attachment_paths.dart';
+import 'package:pickclip/data/sync/attachment_paths.dart';
 
 void main() {
   group('AttachmentPaths.buildStoragePath', () {

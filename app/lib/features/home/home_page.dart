@@ -24,7 +24,7 @@ class _HomePageState extends State<HomePage> {
     final store = widget.store;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Weaveclip · 织藏'),
+        title: const Text('PickClip · 拾集'),
         actions: [
           IconButton(
             tooltip: '标签',

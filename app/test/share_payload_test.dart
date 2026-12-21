@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:weaveclip/services/share/share_payload.dart';
+import 'package:pickclip/services/share/share_payload.dart';
 
 void main() {
   test('plain URL becomes a valid payload with no title or body', () {

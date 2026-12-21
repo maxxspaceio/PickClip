@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:weaveclip/core/utils/url_normalizer.dart';
-import 'package:weaveclip/data/models/clip_item.dart';
+import 'package:pickclip/core/utils/url_normalizer.dart';
+import 'package:pickclip/data/models/clip_item.dart';
 
 void main() {
   test('URL tracking params are stripped on canonicalization', () {

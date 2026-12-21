@@ -2,9 +2,9 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_common_ffi.dart';
-import 'package:weaveclip/data/local/local_store.dart';
-import 'package:weaveclip/data/local/sqlite_local_store.dart';
-import 'package:weaveclip/data/models/clip_item.dart';
+import 'package:pickclip/data/local/local_store.dart';
+import 'package:pickclip/data/local/sqlite_local_store.dart';
+import 'package:pickclip/data/models/clip_item.dart';
 
 ClipItem _item(String id, String title, {List<String> tags = const []}) {
   final now = DateTime.now().toUtc();

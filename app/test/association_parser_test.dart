@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:weaveclip/data/remote/association_parser.dart';
+import 'package:pickclip/data/remote/association_parser.dart';
 
 void main() {
   test('namesFromLinks flattens embedded relation names', () {

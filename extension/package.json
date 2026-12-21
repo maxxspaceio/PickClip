@@ -1,11 +1,14 @@
 {
-  "name": "weaveclip-extension",
+  "name": "pickclip-extension",
   "version": "0.1.0",
   "private": true,
-  "description": "Weaveclip 织藏浏览器扩展（MV3）：网页剪藏 + Supabase 同步 + 云端 AI 摘要",
+  "description": "PickClip 拾集浏览器扩展（MV3）：网页剪藏 + Supabase 同步 + 云端 AI 摘要",
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.test.json",
     "build": "tsc -p tsconfig.json",
     "test": "tsc -p tsconfig.test.json && node --test dist-test/tests/*.test.js"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3"
   }
 }

@@ -1,8 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:weaveclip/services/ai/ai_http_transport.dart';
-import 'package:weaveclip/services/ai/cloud_ai_provider.dart';
+import 'package:pickclip/services/ai/ai_http_transport.dart';
+import 'package:pickclip/services/ai/cloud_ai_provider.dart';
 
 class FakeTransport implements AiHttpTransport {
   FakeTransport(this.responder);

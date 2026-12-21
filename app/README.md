@@ -1,4 +1,4 @@
-# Weaveclip App（Flutter 客户端）
+# PickClip App（Flutter 客户端）
 
 多端 AI 剪藏与个人知识库的 Flutter 工程，覆盖 **Windows 桌面、iOS、Android**（同一套 Dart 代码）。
 

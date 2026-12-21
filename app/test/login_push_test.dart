@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:weaveclip/data/local/local_store.dart';
-import 'package:weaveclip/data/models/clip_item.dart';
-import 'package:weaveclip/data/models/item_revision.dart';
-import 'package:weaveclip/data/remote/remote_item_store.dart';
-import 'package:weaveclip/data/remote/supabase_items_api.dart' show SemanticMatch;
-import 'package:weaveclip/data/repositories/item_repository.dart';
+import 'package:pickclip/data/local/local_store.dart';
+import 'package:pickclip/data/models/clip_item.dart';
+import 'package:pickclip/data/models/item_revision.dart';
+import 'package:pickclip/data/remote/remote_item_store.dart';
+import 'package:pickclip/data/remote/supabase_items_api.dart' show SemanticMatch;
+import 'package:pickclip/data/repositories/item_repository.dart';
 
 class _FakeLocalStore extends LocalStore {
   final Map<String, ClipItem> _rows = {};

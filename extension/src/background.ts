@@ -8,7 +8,7 @@ const PENDING_KEY = 'weaveclip.pending';
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.create({
     id: 'weaveclip-clip',
-    title: '剪藏此页到 Weaveclip',
+    title: '剪藏此页到 PickClip',
     contexts: ['page', 'selection'],
   });
 });

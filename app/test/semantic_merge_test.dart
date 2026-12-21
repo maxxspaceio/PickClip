@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:weaveclip/data/models/clip_item.dart';
-import 'package:weaveclip/data/remote/supabase_items_api.dart';
-import 'package:weaveclip/data/repositories/item_repository.dart';
+import 'package:pickclip/data/models/clip_item.dart';
+import 'package:pickclip/data/remote/supabase_items_api.dart';
+import 'package:pickclip/data/repositories/item_repository.dart';
 
 ClipItem _item(String id, String title) {
   final now = DateTime.now().toUtc();

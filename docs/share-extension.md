@@ -1,6 +1,6 @@
 # 移动端分享扩展（Android Intent / iOS Share Extension）
 
-从其他 App（浏览器、笔记、社交应用）分享链接到 Weaveclip：原生层把链接、标题和备注转发给 Dart 层，预填到剪藏页面，确认后走现有 `capture()` 流程（AI 摘要 / 分类 / 标签 → 本地缓存 → Supabase 同步）。
+从其他 App（浏览器、笔记、社交应用）分享链接到 PickClip 拾集：原生层把链接、标题和备注转发给 Dart 层，预填到剪藏页面，确认后走现有 `capture()` 流程（AI 摘要 / 分类 / 标签 → 本地缓存 → Supabase 同步）。
 
 ## 数据流
 
@@ -55,7 +55,7 @@ cd app
 flutter build apk
 ```
 
-1. 浏览器或笔记 App 分享一条链接到 Weaveclip；
+1. 浏览器或笔记 App 分享一条链接到 PickClip；
 2. 应用打开后剪藏页已预填链接与标题；
 3. 纯文本（无链接）分享不会生成待处理条目。
 
