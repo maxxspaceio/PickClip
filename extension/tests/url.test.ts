@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canonicalizeUrl, siteNameFromUrl, contentHash } from '../src/url';
+import { canonicalizeUrl, siteNameFromUrl, contentHash, ensureScheme, validateHttpUrl } from '../src/url';
 
 test('canonicalizeUrl strips tracking params and fragment', () => {
   const out = canonicalizeUrl(
@@ -32,4 +32,18 @@ test('contentHash is deterministic and stable', async () => {
   assert.equal(a, b);
   assert.notEqual(a, await contentHash('hello world!'));
   assert.equal(await contentHash(''), '');
+});
+
+test('ensureScheme completes scheme-less and protocol-relative URLs', () => {
+  assert.equal(ensureScheme('example.com/a'), 'https://example.com/a');
+  assert.equal(ensureScheme('//example.com/p'), 'https://example.com/p');
+  assert.equal(ensureScheme('https://example.com/b'), 'https://example.com/b');
+});
+
+test('validateHttpUrl accepts http(s) and rejects other schemes', () => {
+  assert.equal(validateHttpUrl('example.com/x'), 'https://example.com/x');
+  assert.equal(validateHttpUrl('https://example.com/x'), 'https://example.com/x');
+  assert.equal(validateHttpUrl('mailto:a@example.com'), null);
+  assert.equal(validateHttpUrl('javascript:alert(1)'), null);
+  assert.equal(validateHttpUrl(''), null);
 });

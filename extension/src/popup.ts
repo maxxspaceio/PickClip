@@ -2,7 +2,8 @@
  * 弹窗逻辑：配置 Supabase / AI、登录、采集当前页、AI 摘要、上传条目。
  */
 import { SupabaseClient, type StorageAdapter, type ClipPayload } from './supabase';
-import { canonicalizeUrl, contentHash, siteNameFromUrl } from './url';
+import { canonicalizeUrl, contentHash, siteNameFromUrl, validateHttpUrl } from './url';
+import { parseHtmlPreview } from './html';
 import { callChat, buildClipPrompt, parseAiResult, type AiConfig } from './ai';
 import type { PageExtract } from './content';
 import { PENDING_KEY } from './background';
@@ -75,6 +76,50 @@ async function extractFromTab(): Promise<PageExtract | null> {
     return null;
   }
   return null;
+}
+
+/**
+ * Fetches a manually pasted link and parses its raw HTML. MV3 host
+ * permissions (`<all_urls>`) let the extension popup fetch cross-origin pages
+ * without the website's CORS headers, but some hosts still block the request
+ * or serve a JS-only shell; callers fall back to a URL-only page then.
+ */
+async function extractFromUrl(url: string): Promise<PageExtract | null> {
+  try {
+    const res = await fetch(url, { headers: { Accept: 'text/html' } });
+    if (!res.ok) return null;
+    const html = await res.text();
+    const preview = parseHtmlPreview(html, url);
+    return {
+      title: preview.title,
+      siteName: preview.siteName,
+      author: preview.author,
+      publishedAt: preview.publishedAt,
+      favicon: preview.favicon,
+      url,
+      content: preview.content,
+      wordCount: preview.wordCount,
+      readingMinutes: preview.readingMinutes,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** URL-only fallback used when a pasted link cannot be fetched or parsed. */
+function urlOnlyPage(url: string): PageExtract {
+  const host = siteNameFromUrl(url);
+  return {
+    title: host,
+    siteName: host,
+    author: '',
+    publishedAt: '',
+    favicon: '',
+    url,
+    content: '',
+    wordCount: 0,
+    readingMinutes: 0,
+  };
 }
 
 async function main(): Promise<void> {
@@ -158,10 +203,27 @@ async function main(): Promise<void> {
       setStatus('请先登录', false);
       return;
     }
-    const page = await extractFromTab();
-    if (!page) {
-      setStatus('未能采集当前页面（可能是浏览器内部页面）', false);
-      return;
+    const manualUrl = ($('manual-url') as HTMLInputElement).value.trim();
+    let page: PageExtract | null = null;
+    if (manualUrl) {
+      const url = validateHttpUrl(manualUrl);
+      if (!url) {
+        setStatus('链接格式无效，请输入 http(s) 网址', false);
+        return;
+      }
+      page = await extractFromUrl(url);
+      if (!page) {
+        // Some hosts still block cross-origin fetch or render only via JS;
+        // keep the URL itself rather than dropping the clip.
+        page = urlOnlyPage(url);
+        setStatus('未能抓取页面正文（可能受跨域或页面脚本限制），已仅保存网址', false);
+      }
+    } else {
+      page = await extractFromTab();
+      if (!page) {
+        setStatus('未能采集当前页面（可能是浏览器内部页面）', false);
+        return;
+      }
     }
     setStatus('正在整理…', true);
 

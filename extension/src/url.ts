@@ -49,6 +49,31 @@ export function siteNameFromUrl(url: string): string {
   }
 }
 
+/** 为用户手动输入、省略协议的链接补全 `https://`。 */
+export function ensureScheme(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return trimmed;
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed;
+  if (trimmed.startsWith('//')) return `https:${trimmed}`;
+  return `https://${trimmed}`;
+}
+
+/** 返回合法的 http(s) 链接字符串；非法协议或无法解析时返回 null。 */
+export function validateHttpUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(trimmed);
+  if (scheme && !/^https?$/i.test(scheme[1])) return null;
+  const ensured = ensureScheme(trimmed);
+  try {
+    const u = new URL(ensured);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+
 /**
  * 正文哈希（SHA-256 hex），用于重复剪藏去重。
  * 浏览器与 Node 22 均提供 crypto.subtle；不可用时回退为简单字符串哈希。

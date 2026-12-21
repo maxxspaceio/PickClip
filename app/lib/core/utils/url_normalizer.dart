@@ -10,9 +10,57 @@ class UrlNormalizer {
     'spm', 'from', 'ref', 'ref_src', 'fbclid', 'gclid', 'mc_cid', 'mc_eid',
   };
 
+  /// Adds an explicit `https://` scheme to user-typed links that omit one.
+  ///
+  /// `example.com/article` → `https://example.com/article`; protocol-relative
+  /// `//example.com` keeps its `https:` scheme; links that already carry an
+  /// `http://` / `https://` scheme are returned unchanged.
+  static String ensureScheme(String rawUrl) {
+    final raw = rawUrl.trim();
+    if (raw.isEmpty) return raw;
+    if (raw.startsWith('http://') || raw.startsWith('https://')) return raw;
+    if (raw.startsWith('//')) return 'https:$raw';
+    return 'https://$raw';
+  }
+
+  /// Parses [rawUrl] after scheme completion. Returns null when the value is
+  /// empty, points at a non-http(s) scheme (`mailto:`, `javascript:` …) or has
+  /// no usable host.
+  static Uri? parseHttpUri(String rawUrl) {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty) return null;
+    final schemeMatch = RegExp(r'^([a-zA-Z][a-zA-Z0-9+.-]*):').firstMatch(trimmed);
+    if (schemeMatch != null) {
+      final scheme = schemeMatch.group(1)!.toLowerCase();
+      if (scheme != 'http' && scheme != 'https') return null;
+    }
+    final ensured = ensureScheme(trimmed);
+    final uri = Uri.tryParse(ensured);
+    if (uri == null || uri.host.isEmpty) return null;
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme != 'http' && scheme != 'https') return null;
+    final host = uri.host.toLowerCase();
+    if (host.isEmpty || host.contains('%')) return null;
+    return uri;
+  }
+
+  /// Returns a trimmed, scheme-completed http(s) URL when [rawUrl] is a
+  /// valid link; null otherwise. Used by the capture screen for validation.
+  static String? validateUrl(String rawUrl) {
+    final uri = parseHttpUri(rawUrl);
+    return uri?.toString();
+  }
+
+  /// Lowercased host of [rawUrl] without a `www.` prefix, or an empty string
+  /// when unparseable.
+  static String hostOf(String rawUrl) {
+    final host = parseHttpUri(rawUrl)?.host.toLowerCase() ?? '';
+    return host.startsWith('www.') ? host.substring(4) : host;
+  }
+
   /// Strip tracking parameters, lowercase host, drop fragment and trailing slash.
   static String canonicalize(String rawUrl) {
-    final uri = Uri.tryParse(rawUrl.trim());
+    final uri = parseHttpUri(rawUrl);
     if (uri == null) return rawUrl.trim();
 
     final query = Map<String, String>.from(uri.queryParameters)

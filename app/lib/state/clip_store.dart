@@ -22,6 +22,8 @@ import '../services/ai/ai_service.dart';
 import '../services/ai/embedding_provider.dart';
 import '../services/import_export/exporter.dart';
 import '../services/import_export/importer.dart';
+import '../services/link_preview/link_fetcher.dart';
+import '../services/link_preview/link_metadata.dart';
 import '../services/share/share_bridge.dart';
 import '../services/share/share_payload.dart';
 
@@ -49,6 +51,7 @@ class ClipStore extends ChangeNotifier {
     EmbeddingProvider? embedder,
     Exporter? exporter,
     Importer? importer,
+    LinkFetcher? fetcher,
     Duration? remoteReloadDebounce,
   })  : _auth = auth ?? AuthService(),
         _repository = repository ??
@@ -57,6 +60,8 @@ class ClipStore extends ChangeNotifier {
         embedder = embedder ?? const CloudEmbeddingProvider(),
         exporter = exporter ?? Exporter(),
         importer = importer ?? Importer(),
+        // ignore: prefer_initializing_formals
+        _fetcher = fetcher,
         _remoteReloadDelay = remoteReloadDebounce ??
             const Duration(milliseconds: 500) {
     _authSub = _auth.authStateChanges.listen((_) {
@@ -66,6 +71,7 @@ class ClipStore extends ChangeNotifier {
 
   final AuthService _auth;
   final ItemRepository _repository;
+  final LinkFetcher? _fetcher;
   final AiService ai;
   final EmbeddingProvider embedder;
   final Exporter exporter;
@@ -290,11 +296,28 @@ class ClipStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Fetches [rawUrl] and parses its HTML into metadata. Returns null when
+  /// the URL is invalid, no fetcher was injected, or the page could not be
+  /// fetched; callers fall back to a manual / URL-only clip in that case.
+  Future<LinkMetadata?> previewLink(String rawUrl) async {
+    final url = UrlNormalizer.validateUrl(rawUrl);
+    final fetcher = _fetcher;
+    if (url == null || fetcher == null) return null;
+    final page = await fetcher.fetch(url);
+    if (page == null || page.html.trim().isEmpty) return null;
+    return LinkMetadata.parseHtml(page.html, baseUrl: page.finalUrl);
+  }
+
   Future<ClipItem> capture({
     required String url,
     String? title,
     String? content,
     String? siteName,
+    String? author,
+    String? publishedAt,
+    String? siteFavicon,
+    int? wordCount,
+    int? readingMinutes,
   }) async {
     final now = DateTime.now().toUtc();
     final canonical = UrlNormalizer.canonicalize(url);
@@ -310,8 +333,14 @@ class ClipStore extends ChangeNotifier {
       canonicalUrl: canonical,
       url: url,
       title: (title == null || title.isEmpty) ? canonical : title,
+      content: content,
       contentHash: content == null ? null : UrlNormalizer.contentHash(content),
       siteName: siteName,
+      author: author,
+      publishedAt: DateTime.tryParse(publishedAt ?? ''),
+      siteFavicon: siteFavicon,
+      wordCount: wordCount,
+      readingMinutes: readingMinutes,
       excerpt: aiResult.summary.isEmpty ? null : aiResult.summary,
       categoryPath: aiResult.categoryPath,
       tagIds: aiResult.tags,
