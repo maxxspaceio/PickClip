@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'router.dart';
 import 'theme.dart';
 import '../state/clip_store.dart';

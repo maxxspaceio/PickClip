@@ -17,6 +17,7 @@ import '../sync/item_conflict_merger.dart';
 class ItemRepository {
   ItemRepository({LocalStore? local, RemoteItemStore? remote})
       : _local = local ?? LazyLocalStore(),
+        // ignore: prefer_initializing_formals
         _remote = remote;
 
   final LocalStore _local;

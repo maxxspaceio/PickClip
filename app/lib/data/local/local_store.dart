@@ -73,6 +73,7 @@ abstract class LocalStore {
 /// JSON-file-backed cache. Used as the fallback when SQLite cannot open,
 /// and as the migration source for first launch.
 class JsonLocalStore implements LocalStore {
+  // ignore: prefer_initializing_formals
   JsonLocalStore({Directory? directory}) : _directory = directory;
 
   final Directory? _directory;
@@ -379,6 +380,7 @@ class JsonLocalStore implements LocalStore {
 /// Lazily resolves the real store on first use: SQLite on supported
 /// platforms, JSON file fallback on any failure.
 class LazyLocalStore implements LocalStore {
+  // ignore: prefer_initializing_formals
   LazyLocalStore({LocalStore? fallback}) : _fallback = fallback;
 
   final LocalStore? _fallback;

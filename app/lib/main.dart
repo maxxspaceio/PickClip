@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'app/app.dart';
 import 'data/remote/supabase_client.dart';
 import 'services/share/share_bridge.dart';

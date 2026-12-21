@@ -16,7 +16,7 @@ class SupabaseClientHolder {
     if (!Env.hasSupabase) return;
     final result = await Supabase.initialize(
       url: Env.supabaseUrl,
-      anonKey: Env.supabaseAnonKey,
+      publishableKey: Env.supabaseAnonKey,
     );
     _client = result.client;
   }
