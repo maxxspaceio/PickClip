@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/utils/share_text.dart';
 import '../../data/models/attachment.dart';
 import '../../data/models/clip_item.dart';
 import '../../data/models/highlight.dart';
@@ -23,6 +25,8 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
   List<Highlight> _highlights = [];
   List<Attachment> _attachments = [];
   bool _attaching = false;
+  bool _loading = true;
+  bool _loadFailed = false;
 
   /// Latest selected plain text in the body, used by the context-menu
   /// "高亮选中" action.
@@ -36,6 +40,13 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
     'pink': Color(0xFFFADBD8),
   };
 
+  static const _colorLabels = {
+    'yellow': '黄色',
+    'blue': '蓝色',
+    'green': '绿色',
+    'pink': '粉色',
+  };
+
   @override
   void initState() {
     super.initState();
@@ -43,14 +54,26 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
   }
 
   Future<void> _load() async {
-    final item = await widget.store.getById(widget.itemId);
-    final highlights = await widget.store.listHighlights(widget.itemId);
-    final attachments = await widget.store.listAttachments(widget.itemId);
-    if (mounted) {
+    setState(() {
+      _loading = true;
+      _loadFailed = false;
+    });
+    try {
+      final item = await widget.store.getById(widget.itemId);
+      final highlights = await widget.store.listHighlights(widget.itemId);
+      final attachments = await widget.store.listAttachments(widget.itemId);
+      if (!mounted) return;
       setState(() {
         _item = item;
         _highlights = highlights;
         _attachments = attachments;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loadFailed = true;
+        _loading = false;
       });
     }
   }
@@ -103,7 +126,7 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                       children: [
                         for (final entry in _colors.entries)
                           ChoiceChip(
-                            label: Text(entry.key),
+                            label: Text(_colorLabels[entry.key] ?? entry.key),
                             selected: color == entry.key,
                             onSelected: (_) =>
                                 setDialog(() => color = entry.key),
@@ -362,6 +385,70 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
     );
   }
 
+  /// Copies title, URL and excerpt to the system clipboard.
+  Future<void> _copyLink(ClipItem target) async {
+    await Clipboard.setData(ClipboardData(text: ShareText.forItem(target)));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('链接与摘要已复制')),
+    );
+  }
+
+  Future<void> _confirmDelete(ClipItem target) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('删除此剪藏？'),
+        content: const Text('删除后将从本机与云端库中移除，此操作不可撤销。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await widget.store.delete(target.id);
+    if (!mounted) return;
+    context.pop();
+  }
+
+  Widget _buildMissingState() {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.inbox_outlined,
+            size: 48,
+            color: Theme.of(context).colorScheme.outline,
+          ),
+          const SizedBox(height: 12),
+          Text(_loadFailed ? '加载失败，请稍后重试' : '内容不存在或已被删除'),
+          const SizedBox(height: 16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              TextButton(
+                onPressed: () => context.pop(),
+                child: const Text('返回'),
+              ),
+              if (_loadFailed) ...[
+                const SizedBox(width: 8),
+                FilledButton(onPressed: _load, child: const Text('重试')),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final item = _item;
@@ -371,6 +458,12 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
         actions: [
           if (item != null)
             IconButton(
+              tooltip: '复制链接',
+              onPressed: () => _copyLink(item),
+              icon: const Icon(Icons.copy_all_outlined),
+            ),
+          if (item != null)
+            IconButton(
               tooltip: '历史版本',
               onPressed: _showHistory,
               icon: const Icon(Icons.history),
@@ -378,17 +471,16 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
           if (item != null)
             IconButton(
               tooltip: '删除',
-              onPressed: () async {
-                await widget.store.delete(item.id);
-                if (mounted) context.pop();
-              },
+              onPressed: () => _confirmDelete(item),
               icon: const Icon(Icons.delete_outline),
             ),
         ],
       ),
-      body: item == null
+      body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : ListView(
+          : (item == null || _loadFailed)
+              ? _buildMissingState()
+              : ListView(
               padding: const EdgeInsets.all(16),
               children: [
                 Text(item.title,

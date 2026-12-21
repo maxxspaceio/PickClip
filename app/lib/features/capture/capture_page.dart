@@ -17,6 +17,7 @@ class _CapturePageState extends State<CapturePage> {
   final _content = TextEditingController();
   final _site = TextEditingController();
   bool _saving = false;
+  String? _urlError;
 
   @override
   void initState() {
@@ -39,10 +40,17 @@ class _CapturePageState extends State<CapturePage> {
   }
 
   Future<void> _save() async {
-    if (_url.text.trim().isEmpty) return;
-    setState(() => _saving = true);
+    final url = _url.text.trim();
+    if (url.isEmpty) {
+      setState(() => _urlError = '请输入网址');
+      return;
+    }
+    setState(() {
+      _urlError = null;
+      _saving = true;
+    });
     await widget.store.capture(
-      url: _url.text.trim(),
+      url: url,
       title: _title.text.trim(),
       content: _content.text.trim().isEmpty ? null : _content.text.trim(),
       siteName: _site.text.trim().isEmpty ? null : _site.text.trim(),
@@ -59,12 +67,16 @@ class _CapturePageState extends State<CapturePage> {
         children: [
           TextField(
             controller: _url,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: '网址 *',
               hintText: 'https://example.com/article',
-              border: OutlineInputBorder(),
+              border: const OutlineInputBorder(),
+              errorText: _urlError,
             ),
             keyboardType: TextInputType.url,
+            onChanged: (_) {
+              if (_urlError != null) setState(() => _urlError = null);
+            },
           ),
           const SizedBox(height: 12),
           TextField(

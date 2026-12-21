@@ -1,0 +1,105 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pickclip/data/local/local_store.dart';
+import 'package:pickclip/data/models/clip_item.dart';
+import 'package:pickclip/data/models/item_revision.dart';
+import 'package:pickclip/data/repositories/item_repository.dart';
+import 'package:pickclip/features/home/home_page.dart';
+import 'package:pickclip/state/clip_store.dart';
+
+/// In-memory local store for widget tests.
+class _FakeLocalStore extends LocalStore {
+  final Map<String, ClipItem> _rows = {};
+
+  @override
+  Future<List<ClipItem>> loadItems() async => _rows.values.toList();
+
+  @override
+  Future<void> saveItems(List<ClipItem> items) async {
+    _rows
+      ..clear()
+      ..addEntries(items.map((e) => MapEntry(e.id, e)));
+  }
+
+  @override
+  Future<void> upsert(ClipItem item) async => _rows[item.id] = item;
+
+  @override
+  Future<void> delete(String id) async => _rows.remove(id);
+
+  @override
+  Future<void> saveRevision(ItemRevision revision) async {}
+
+  @override
+  Future<List<ItemRevision>> loadRevisions(String itemId) async => [];
+
+  @override
+  Future<void> deleteRevisions(String itemId) async {}
+
+  @override
+  Future<List<String>> searchFts(String query, {int limit = 50}) async => const [];
+}
+
+ClipItem _item(String id, String title) {
+  final now = DateTime.now().toUtc();
+  return ClipItem(
+    id: id,
+    userId: 'user-1',
+    canonicalUrl: 'https://example.com/$id',
+    url: 'https://example.com/$id',
+    title: title,
+    clippedAt: now,
+    createdAt: now,
+    updatedAt: now,
+  );
+}
+
+ClipStore _makeStore() {
+  final repo = ItemRepository(local: _FakeLocalStore());
+  return ClipStore(repository: repo);
+}
+
+void main() {
+  testWidgets('empty library shows the add-first empty state', (tester) async {
+    final store = _makeStore();
+    await tester.pumpWidget(MaterialApp(home: HomePage(store: store)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('还没有剪藏内容，点右下角添加链接'), findsOneWidget);
+    expect(find.byIcon(Icons.clear), findsNothing);
+    store.dispose();
+  });
+
+  testWidgets('active query with no match shows a no-result state', (tester) async {
+    final store = _makeStore();
+    await tester.pumpWidget(MaterialApp(home: HomePage(store: store)));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'xyz');
+    await tester.pumpAndSettle();
+
+    expect(find.text('没有找到匹配「xyz」的内容'), findsOneWidget);
+    expect(find.byIcon(Icons.clear), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.clear));
+    await tester.pumpAndSettle();
+
+    expect(find.text('还没有剪藏内容，点右下角添加链接'), findsOneWidget);
+    store.dispose();
+  });
+
+  testWidgets('clipped items render as tiles', (tester) async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    await repo.add(_item('item-1', '第一篇剪藏'));
+    await repo.add(_item('item-2', '第二篇剪藏'));
+
+    await tester.pumpWidget(MaterialApp(home: HomePage(store: store)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('第一篇剪藏'), findsOneWidget);
+    expect(find.text('第二篇剪藏'), findsOneWidget);
+    store.dispose();
+  });
+}

@@ -43,9 +43,15 @@ export function pickMainText(blocks: TextBlock[], maxChars = 20000): string {
     .sort((a, b) => b.score - a.score);
 
   const chosen = new Set<number>();
+  const seenText = new Set<string>();
   let total = 0;
   for (const b of scored) {
     if (total >= maxChars) break;
+    // The DOM selector can match the same paragraph via several selectors;
+    // keep the first occurrence and skip duplicate text blocks.
+    const normalized = b.text.trim();
+    if (seenText.has(normalized)) continue;
+    seenText.add(normalized);
     chosen.add(b.i);
     total += b.text.length;
   }

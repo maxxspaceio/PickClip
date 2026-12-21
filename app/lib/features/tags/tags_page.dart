@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import '../../state/clip_store.dart';
 
 class TagsPage extends StatelessWidget {
@@ -8,27 +9,34 @@ class TagsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: store,
-      builder: (context, _) {
-        final entries = store.tagCounts.entries.toList()
-          ..sort((a, b) => b.value.compareTo(a.value));
-        if (entries.isEmpty) {
-          return const Center(child: Text('暂无标签'));
-        }
-        return ListView.separated(
-          itemCount: entries.length,
-          itemBuilder: (context, i) {
-            final entry = entries[i];
-            return ListTile(
-              leading: const Icon(Icons.label_outline),
-              title: Text(entry.key),
-              trailing: Text('${entry.value}'),
-            );
-          },
-          separatorBuilder: (_, __) => const Divider(height: 1),
-        );
-      },
+    return Scaffold(
+      appBar: AppBar(title: const Text('标签')),
+      body: AnimatedBuilder(
+        animation: store,
+        builder: (context, _) {
+          final entries = store.tagCounts.entries.toList()
+            ..sort((a, b) => b.value.compareTo(a.value));
+          if (entries.isEmpty) {
+            return const Center(child: Text('暂无标签'));
+          }
+          return ListView.separated(
+            itemCount: entries.length,
+            itemBuilder: (context, i) {
+              final entry = entries[i];
+              return ListTile(
+                leading: const Icon(Icons.label_outline),
+                title: Text(entry.key),
+                trailing: Text('${entry.value}'),
+                onTap: () {
+                  store.setTagFilter(entry.key);
+                  context.pop();
+                },
+              );
+            },
+            separatorBuilder: (_, _) => const Divider(height: 1),
+          );
+        },
+      ),
     );
   }
 }

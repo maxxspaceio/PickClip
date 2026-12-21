@@ -23,6 +23,19 @@ test('pickMainText keeps high-score blocks in original order', () => {
   assert.ok(out.indexOf('第一段') < out.indexOf('第二段'));
 });
 
+test('pickMainText drops duplicate blocks with identical text', () => {
+  const paragraph = '这是一段足够长的正文内容，重复出现两次也只应保留一次。'.repeat(4);
+  const blocks = [
+    { text: paragraph, tag: 'p' },
+    { text: paragraph, tag: 'p' },
+    { text: '这是另一段独立的正文，长度同样足够被选中。'.repeat(4), tag: 'p' },
+  ];
+  const out = pickMainText(blocks);
+  const occurrences = out.split(paragraph).length - 1;
+  assert.equal(occurrences, 1);
+  assert.ok(out.includes('另一段独立的正文'));
+});
+
 test('resolveMeta prefers og tags', () => {
   const meta = resolveMeta({
     docTitle: '页面标题',

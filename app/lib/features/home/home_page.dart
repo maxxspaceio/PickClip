@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/utils/share_text.dart';
 import '../../data/models/clip_item.dart';
 import '../../state/clip_store.dart';
 
@@ -13,10 +14,18 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
+  final _searchController = TextEditingController();
+
   @override
   void initState() {
     super.initState();
     widget.store.load();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   @override
@@ -48,13 +57,45 @@ class _HomePageState extends State<HomePage> {
           Padding(
             padding: const EdgeInsets.all(12),
             child: TextField(
-              decoration: const InputDecoration(
+              controller: _searchController,
+              decoration: InputDecoration(
                 hintText: '搜索标题、摘要、正文、标签...',
-                prefixIcon: Icon(Icons.search),
-                border: OutlineInputBorder(),
+                prefixIcon: const Icon(Icons.search),
+                border: const OutlineInputBorder(),
+                suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: _searchController,
+                  builder: (context, value, _) => value.text.isEmpty
+                      ? const SizedBox.shrink()
+                      : IconButton(
+                          tooltip: '清除搜索',
+                          icon: const Icon(Icons.clear),
+                          onPressed: () {
+                            _searchController.clear();
+                            store.setQuery('');
+                          },
+                        ),
+                ),
               ),
               onChanged: store.setQuery,
             ),
+          ),
+          AnimatedBuilder(
+            animation: store,
+            builder: (context, _) {
+              final label = store.activeTag ?? store.activeCollection;
+              if (label == null) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: ActionChip(
+                    avatar: const Icon(Icons.filter_alt_outlined, size: 18),
+                    label: Text(label),
+                    onPressed: store.clearFilters,
+                  ),
+                ),
+              );
+            },
           ),
           Expanded(
             child: AnimatedBuilder(
@@ -65,17 +106,26 @@ class _HomePageState extends State<HomePage> {
                   return const Center(child: CircularProgressIndicator());
                 }
                 if (items.isEmpty) {
-                  return const Center(
-                    child: Text('还没有剪藏内容，点右下角添加链接'),
+                  final query = store.query.trim();
+                  return Center(
+                    child: Text(
+                      ShareText.emptyStateMessage(
+                        hasQuery: query.isNotEmpty,
+                        query: query,
+                      ),
+                    ),
                   );
                 }
-                return ListView.separated(
-                  itemCount: items.length,
-                  itemBuilder: (context, i) => _ClipTile(
-                    item: items[i],
-                    onTap: () => context.push('/item/${items[i].id}'),
+                return RefreshIndicator(
+                  onRefresh: store.load,
+                  child: ListView.separated(
+                    itemCount: items.length,
+                    itemBuilder: (context, i) => _ClipTile(
+                      item: items[i],
+                      onTap: () => context.push('/item/${items[i].id}'),
+                    ),
+                    separatorBuilder: (_, _) => const Divider(height: 1),
                   ),
-                  separatorBuilder: (_, __) => const Divider(height: 1),
                 );
               },
             ),

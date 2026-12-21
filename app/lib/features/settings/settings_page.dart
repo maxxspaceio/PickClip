@@ -17,6 +17,7 @@ class _SettingsPageState extends State<SettingsPage> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _busy = false;
+  bool _exporting = false;
   String? _message;
   bool _messageIsError = false;
   String? _exportPath;
@@ -184,23 +185,23 @@ class _SettingsPageState extends State<SettingsPage> {
             spacing: 12,
             children: [
               FilledButton(
-                onPressed: () => _export('json'),
+                onPressed: _exporting ? null : () => _export('json'),
                 child: const Text('JSON'),
               ),
               FilledButton(
-                onPressed: () => _export('markdown'),
+                onPressed: _exporting ? null : () => _export('markdown'),
                 child: const Text('Markdown'),
               ),
               FilledButton(
-                onPressed: () => _export('csv'),
+                onPressed: _exporting ? null : () => _export('csv'),
                 child: const Text('CSV'),
               ),
               FilledButton(
-                onPressed: () => _export('html'),
+                onPressed: _exporting ? null : () => _export('html'),
                 child: const Text('HTML 存档'),
               ),
               FilledButton(
-                onPressed: () => _export('pdf'),
+                onPressed: _exporting ? null : () => _export('pdf'),
                 child: const Text('PDF'),
               ),
             ],
@@ -265,11 +266,27 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _export(String format) async {
-    final file = await widget.store.exporter
-        .exportToFile(widget.store.items, format);
-    if (!mounted) return;
-    setState(() => _exportPath = file.path);
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('已导出：${file.path}')));
+    setState(() {
+      _exporting = true;
+      _message = null;
+    });
+    try {
+      final file = await widget.store.exporter
+          .exportToFile(widget.store.items, format);
+      if (!mounted) return;
+      setState(() {
+        _exportPath = file.path;
+        _exporting = false;
+      });
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('已导出：${file.path}')));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _message = '导出失败：$e';
+        _messageIsError = true;
+        _exporting = false;
+      });
+    }
   }
 }

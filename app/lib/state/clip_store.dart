@@ -49,13 +49,16 @@ class ClipStore extends ChangeNotifier {
     EmbeddingProvider? embedder,
     Exporter? exporter,
     Importer? importer,
+    Duration? remoteReloadDebounce,
   })  : _auth = auth ?? AuthService(),
         _repository = repository ??
             ItemRepository(remote: ClipStore._defaultRemote()),
         ai = aiService ?? AiService(),
         embedder = embedder ?? const CloudEmbeddingProvider(),
         exporter = exporter ?? Exporter(),
-        importer = importer ?? Importer() {
+        importer = importer ?? Importer(),
+        _remoteReloadDelay = remoteReloadDebounce ??
+            const Duration(milliseconds: 500) {
     _authSub = _auth.authStateChanges.listen((_) {
       if (!_loading) load();
     });
@@ -67,11 +70,16 @@ class ClipStore extends ChangeNotifier {
   final EmbeddingProvider embedder;
   final Exporter exporter;
   final Importer importer;
+  final Duration _remoteReloadDelay;
 
   final _uuid = const Uuid();
   List<ClipItem> _items = [];
   String _query = '';
   bool _loading = false;
+
+  /// Active tag / collection filters applied on top of the search results.
+  String? _activeTag;
+  String? _activeCollection;
 
   /// Semantic hits from the last RPC search, itemId -> similarity.
   final Map<String, double> _semanticMatches = {};
@@ -79,6 +87,7 @@ class ClipStore extends ChangeNotifier {
   List<ClipItem> _ftsResults = [];
   Timer? _searchDebounce;
   Timer? _ftsDebounce;
+  Timer? _remoteReloadDebounce;
   int _searchToken = 0;
   int _ftsToken = 0;
 
@@ -89,16 +98,67 @@ class ClipStore extends ChangeNotifier {
   SharePayload? _pendingShare;
 
   List<ClipItem> get items => List.unmodifiable(_items);
+
+  String? get activeTag => _activeTag;
+  String? get activeCollection => _activeCollection;
+
   List<ClipItem> get filtered {
     final keyword = _repository.search(_items, _query);
     final base = _ftsResults.isEmpty
         ? keyword
         : ItemRepository.mergeFtsResults(_ftsResults, keyword);
-    if (_semanticMatches.isEmpty) return base;
-    final semantic = _semanticMatches.entries
-        .map((e) => SemanticMatch(itemId: e.key, similarity: e.value))
-        .toList();
-    return ItemRepository.mergeSearchResults(base, semantic, _items);
+    final merged = _semanticMatches.isEmpty
+        ? base
+        : ItemRepository.mergeSearchResults(
+            base,
+            _semanticMatches.entries
+                .map((e) => SemanticMatch(itemId: e.key, similarity: e.value))
+                .toList(),
+            _items,
+          );
+    return _applyFilters(merged);
+  }
+
+  List<ClipItem> _applyFilters(List<ClipItem> source) {
+    var result = source;
+    final tag = _activeTag;
+    if (tag != null) {
+      result = result.where((e) => e.tagIds.contains(tag)).toList();
+    }
+    final collection = _activeCollection;
+    if (collection != null) {
+      result = result.where((e) => e.collectionIds.contains(collection)).toList();
+    }
+    return result;
+  }
+
+  /// Selects the tag used to narrow the home list; null clears the tag filter.
+  void setTagFilter(String? tag) {
+    final next = _normalizeFilter(tag);
+    if (_activeTag == next) return;
+    _activeTag = next;
+    notifyListeners();
+  }
+
+  /// Selects the collection used to narrow the home list; null clears it.
+  void setCollectionFilter(String? collection) {
+    final next = _normalizeFilter(collection);
+    if (_activeCollection == next) return;
+    _activeCollection = next;
+    notifyListeners();
+  }
+
+  /// Clears both tag and collection filters.
+  void clearFilters() {
+    if (_activeTag == null && _activeCollection == null) return;
+    _activeTag = null;
+    _activeCollection = null;
+    notifyListeners();
+  }
+
+  static String? _normalizeFilter(String? value) {
+    final trimmed = value?.trim();
+    return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
   }
 
   String get query => _query;
@@ -144,13 +204,16 @@ class ClipStore extends ChangeNotifier {
     notifyListeners();
     _items = await _repository.fetchAll();
     // After sign-in, push local-only items created before login to the remote.
+    // Revision / highlight / attachment reconciliation already runs inside
+    // [ItemRepository.fetchAll]; the extra revision sync below only backfills
+    // history for the items that were just reassigned to this user.
     final uid = _auth.userId;
     if (isSignedIn && uid != null) {
       final pushed = await _repository.pushLocalToRemote(uid);
-      if (pushed > 0) _items = await _repository.fetchAll();
-      // Reconcile version history with the remote (backfill local snapshots,
-      // merge remote-only ones). Best-effort; failures are recorded.
-      await _repository.syncRevisions();
+      if (pushed > 0) {
+        _items = await _repository.fetchAll();
+        await _repository.syncRevisions();
+      }
     }
     _semanticMatches.clear();
     _ftsResults = [];
@@ -366,6 +429,7 @@ class ClipStore extends ChangeNotifier {
   Map<String, int> get tagCounts {
     final counts = <String, int>{};
     for (final item in _items) {
+      if (item.isDeleted) continue;
       for (final tag in item.tagIds) {
         counts[tag] = (counts[tag] ?? 0) + 1;
       }
@@ -376,6 +440,7 @@ class ClipStore extends ChangeNotifier {
   /// Distinct collection / category paths, for the collections view.
   List<String> get categoryPaths {
     return _items
+        .where((e) => !e.isDeleted)
         .map((e) => e.categoryPath)
         .whereType<String>()
         .where((p) => p.isNotEmpty)
@@ -387,6 +452,7 @@ class ClipStore extends ChangeNotifier {
   Map<String, int> get collectionCounts {
     final counts = <String, int>{};
     for (final item in _items) {
+      if (item.isDeleted) continue;
       for (final name in item.collectionIds) {
         final n = name.trim();
         if (n.isEmpty) continue;
@@ -472,6 +538,14 @@ class ClipStore extends ChangeNotifier {
   /// Deletes an attachment locally and soft-deletes it on the remote.
   Future<void> deleteAttachment(String id) => _repository.deleteAttachment(id);
 
+  /// Coalesces a burst of realtime change events into a single library
+  /// reload: events arriving within the debounce window share one [load].
+  void handleRemoteChange() {
+    if (_loading) return;
+    _remoteReloadDebounce?.cancel();
+    _remoteReloadDebounce = Timer(_remoteReloadDelay, load);
+  }
+
   void _subscribeRemote() {
     final client = SupabaseClientHolder.client;
     if (client == null || _changesChannel != null) return;
@@ -481,9 +555,7 @@ class ClipStore extends ChangeNotifier {
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: 'items',
-          callback: (_) {
-            if (!_loading) load();
-          },
+          callback: (_) => handleRemoteChange(),
         )
         .subscribe();
     _changesChannel = channel;
@@ -493,6 +565,7 @@ class ClipStore extends ChangeNotifier {
   void dispose() {
     _searchDebounce?.cancel();
     _ftsDebounce?.cancel();
+    _remoteReloadDebounce?.cancel();
     _authSub?.cancel();
     _shareSub?.cancel();
     _shareBridge?.dispose();

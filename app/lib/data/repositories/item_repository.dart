@@ -76,14 +76,16 @@ class ItemRepository {
       // Best-effort attachment reconciliation; a failure never blocks item load.
       await syncAttachments();
     }
-    final cached = await _local.loadItems();
+    final cached = (await _local.loadItems())
+        .where((e) => !e.isDeleted)
+        .toList();
     cached.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     return cached;
   }
 
   Future<ClipItem?> getById(String id) async {
     final items = await _local.loadItems();
-    final match = items.where((e) => e.id == id);
+    final match = items.where((e) => e.id == id && !e.isDeleted);
     return match.isEmpty ? null : match.first;
   }
 
@@ -575,6 +577,7 @@ class ItemRepository {
     final q = query.trim().toLowerCase();
     if (q.isEmpty) return items;
     return items.where((e) {
+      if (e.isDeleted) return false;
       return e.title.toLowerCase().contains(q) ||
           (e.excerpt ?? '').toLowerCase().contains(q) ||
           (e.content ?? '').toLowerCase().contains(q) ||

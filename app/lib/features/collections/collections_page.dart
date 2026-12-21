@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import '../../state/clip_store.dart';
 
 class CollectionsPage extends StatelessWidget {
@@ -8,45 +9,52 @@ class CollectionsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: store,
-      builder: (context, _) {
-        final collections = store.collectionCounts.entries.toList()
-          ..sort((a, b) => b.value.compareTo(a.value));
-        final paths = store.categoryPaths;
-        if (collections.isEmpty && paths.isEmpty) {
-          return const Center(child: Text('暂无集合'));
-        }
-        return ListView(
-          children: [
-            if (collections.isNotEmpty) ...[
-              const Padding(
-                padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
-                child: Text('我的集合',
-                    style: TextStyle(fontWeight: FontWeight.w600)),
-              ),
-              for (final entry in collections)
-                ListTile(
-                  leading: const Icon(Icons.folder_outlined),
-                  title: Text(entry.key),
-                  trailing: Text('${entry.value}'),
+    return Scaffold(
+      appBar: AppBar(title: const Text('集合')),
+      body: AnimatedBuilder(
+        animation: store,
+        builder: (context, _) {
+          final collections = store.collectionCounts.entries.toList()
+            ..sort((a, b) => b.value.compareTo(a.value));
+          final paths = store.categoryPaths;
+          if (collections.isEmpty && paths.isEmpty) {
+            return const Center(child: Text('暂无集合'));
+          }
+          return ListView(
+            children: [
+              if (collections.isNotEmpty) ...[
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
+                  child: Text('我的集合',
+                      style: TextStyle(fontWeight: FontWeight.w600)),
                 ),
-            ],
-            if (paths.isNotEmpty) ...[
-              const Padding(
-                padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
-                child: Text('AI 分类',
-                    style: TextStyle(fontWeight: FontWeight.w600)),
-              ),
-              for (final path in paths)
-                ListTile(
-                  leading: const Icon(Icons.category_outlined),
-                  title: Text(path),
+                for (final entry in collections)
+                  ListTile(
+                    leading: const Icon(Icons.folder_outlined),
+                    title: Text(entry.key),
+                    trailing: Text('${entry.value}'),
+                    onTap: () {
+                      store.setCollectionFilter(entry.key);
+                      context.pop();
+                    },
+                  ),
+              ],
+              if (paths.isNotEmpty) ...[
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
+                  child: Text('AI 分类',
+                      style: TextStyle(fontWeight: FontWeight.w600)),
                 ),
+                for (final path in paths)
+                  ListTile(
+                    leading: const Icon(Icons.category_outlined),
+                    title: Text(path),
+                  ),
+              ],
             ],
-          ],
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }

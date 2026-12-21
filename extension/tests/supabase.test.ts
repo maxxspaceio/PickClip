@@ -114,3 +114,49 @@ test('signOut clears session', async () => {
   assert.equal(client.getSession(), null);
   assert.equal(await storage.get('weaveclip.session'), null);
 });
+
+test('upsertItem rejects when the server returns an error status', async () => {
+  const fetchImpl = async () =>
+    new Response(JSON.stringify({}), { status: 500 });
+  const client = new SupabaseClient(
+    { url: 'https://x.supabase.co', anonKey: 'anon', fetchImpl },
+    new MemoryStorage(),
+  );
+  let thrown: unknown;
+  try {
+    await client.upsertItem(sampleItem);
+  } catch (e) {
+    thrown = e;
+  }
+  assert.ok(thrown instanceof Error);
+  assert.ok(/上传条目失败：500/.test((thrown as Error).message));
+});
+
+test('syncTags rejects when the link write fails', async () => {
+  const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes('/auth/v1/token')) {
+      return new Response(
+        JSON.stringify({ access_token: 'at', refresh_token: 'rt', user: { id: 'u1', email: 'a@b.com' } }),
+        { status: 200 },
+      );
+    }
+    if (url.includes('/item_tags') && init?.method === 'POST') {
+      return new Response(JSON.stringify({}), { status: 500 });
+    }
+    return new Response(JSON.stringify([]), { status: 200 });
+  };
+  const client = new SupabaseClient(
+    { url: 'https://x.supabase.co', anonKey: 'anon', fetchImpl },
+    new MemoryStorage(),
+  );
+  await client.signIn('a@b.com', 'pw');
+  let thrown: unknown;
+  try {
+    await client.syncTags('item-1', ['AI']);
+  } catch (e) {
+    thrown = e;
+  }
+  assert.ok(thrown instanceof Error);
+  assert.ok(/保存名称链接失败：500/.test((thrown as Error).message));
+});

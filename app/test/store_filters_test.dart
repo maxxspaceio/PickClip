@@ -1,0 +1,190 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pickclip/data/local/local_store.dart';
+import 'package:pickclip/data/models/clip_item.dart';
+import 'package:pickclip/data/models/item_revision.dart';
+import 'package:pickclip/data/remote/remote_item_store.dart';
+import 'package:pickclip/data/remote/supabase_items_api.dart' show SemanticMatch;
+import 'package:pickclip/data/repositories/item_repository.dart';
+import 'package:pickclip/state/clip_store.dart';
+
+class _FakeLocalStore extends LocalStore {
+  final Map<String, ClipItem> _rows = {};
+  final Map<String, List<ItemRevision>> _revisions = {};
+
+  @override
+  Future<List<ClipItem>> loadItems() async => _rows.values.toList();
+
+  @override
+  Future<void> saveItems(List<ClipItem> items) async {
+    _rows
+      ..clear()
+      ..addEntries(items.map((e) => MapEntry(e.id, e)));
+  }
+
+  @override
+  Future<void> upsert(ClipItem item) async => _rows[item.id] = item;
+
+  @override
+  Future<void> delete(String id) async {
+    _rows.remove(id);
+    _revisions.remove(id);
+  }
+
+  @override
+  Future<void> saveRevision(ItemRevision revision) async {
+    _revisions.putIfAbsent(revision.itemId, () => []).add(revision);
+  }
+
+  @override
+  Future<List<ItemRevision>> loadRevisions(String itemId) async {
+    final list = _revisions[itemId] ?? [];
+    return [...list]..sort((a, b) => b.revision.compareTo(a.revision));
+  }
+
+  @override
+  Future<void> deleteRevisions(String itemId) async => _revisions.remove(itemId);
+
+  @override
+  Future<List<String>> searchFts(String query, {int limit = 50}) async =>
+      const [];
+}
+
+class _FakeRemote extends RemoteItemStore {
+  @override
+  Future<List<ClipItem>> fetchItems() async => [];
+
+  @override
+  Future<void> upsertItem(ClipItem item) async {}
+
+  @override
+  Future<void> tombstone(String id) async {}
+
+  @override
+  Future<void> upsertEmbedding({
+    required String itemId,
+    required List<double> vector,
+    required String model,
+    required int dims,
+  }) async {}
+
+  @override
+  Future<List<SemanticMatch>> semanticSearch({
+    required List<double> queryEmbedding,
+    int matchCount = 20,
+    double minSimilarity = 0.35,
+  }) async =>
+      [];
+
+  @override
+  Future<void> upsertRevision(ItemRevision revision) async {}
+
+  @override
+  Future<List<ItemRevision>> fetchRevisions() async => [];
+}
+
+class _CountingRepository extends ItemRepository {
+  _CountingRepository({required super.local, super.remote});
+
+  int fetchAllCalls = 0;
+  int syncRevisionCalls = 0;
+
+  @override
+  Future<List<ClipItem>> fetchAll() async {
+    fetchAllCalls++;
+    return super.fetchAll();
+  }
+
+  @override
+  Future<int> syncRevisions() async {
+    syncRevisionCalls++;
+    return super.syncRevisions();
+  }
+}
+
+final _now = DateTime.utc(2026, 12, 21, 10);
+
+ClipItem _item(
+  String id, {
+  List<String> tags = const [],
+  List<String> collections = const [],
+}) {
+  return ClipItem(
+    id: id,
+    userId: 'local-user',
+    canonicalUrl: 'https://example.com/$id',
+    url: 'https://example.com/$id',
+    title: '文章 $id',
+    tagIds: tags,
+    collectionIds: collections,
+    clippedAt: _now,
+    createdAt: _now,
+    updatedAt: _now,
+  );
+}
+
+void main() {
+  test('tag filter narrows the list and clearing restores all', () async {
+    final local = _FakeLocalStore();
+    await local.saveItems([
+      _item('a', tags: ['AI'], collections: ['阅读']),
+      _item('b', tags: ['设计'], collections: ['阅读']),
+      _item('c', tags: ['AI'], collections: ['工作']),
+    ]);
+    final repo = _CountingRepository(local: local, remote: _FakeRemote());
+    final store = ClipStore(repository: repo);
+    await store.load();
+
+    expect(store.filtered.map((e) => e.id).toSet(), {'a', 'b', 'c'});
+
+    store.setTagFilter('AI');
+    expect(store.filtered.map((e) => e.id).toSet(), {'a', 'c'});
+
+    store.setCollectionFilter('阅读');
+    expect(store.filtered.map((e) => e.id).toSet(), {'a'});
+
+    store.clearFilters();
+    expect(store.filtered.map((e) => e.id).toSet(), {'a', 'b', 'c'});
+  });
+
+  test('blank filter values are treated as null and do not notify changes',
+      () async {
+    final local = _FakeLocalStore();
+    final repo = _CountingRepository(local: local, remote: _FakeRemote());
+    final store = ClipStore(repository: repo);
+    await store.load();
+
+    store.setTagFilter('   ');
+    expect(store.activeTag, isNull);
+    store.setCollectionFilter('');
+    expect(store.activeCollection, isNull);
+  });
+
+  test('load reconciles revisions only once; fetchAll already reconciles',
+      () async {
+    final local = _FakeLocalStore();
+    final repo = _CountingRepository(local: local, remote: _FakeRemote());
+    final store = ClipStore(repository: repo);
+    await store.load();
+
+    expect(repo.syncRevisionCalls, 1);
+  });
+
+  test('bursts of remote change events coalesce into a single reload',
+      () async {
+    final local = _FakeLocalStore();
+    final repo = _CountingRepository(local: local, remote: _FakeRemote());
+    final store = ClipStore(
+      repository: repo,
+      remoteReloadDebounce: const Duration(milliseconds: 50),
+    );
+    await store.load();
+    final baseline = repo.fetchAllCalls;
+
+    store.handleRemoteChange();
+    store.handleRemoteChange();
+    store.handleRemoteChange();
+    await Future.delayed(const Duration(milliseconds: 120));
+
+    expect(repo.fetchAllCalls, baseline + 1);
+  });
+}

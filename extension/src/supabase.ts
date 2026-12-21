@@ -152,20 +152,27 @@ export class SupabaseClient {
 
   /** 插入或更新条目（on_conflict=id 合并）。 */
   async upsertItem(item: ClipPayload): Promise<void> {
-    await this.fetchImpl(`${this.base}/rest/v1/items?on_conflict=id`, {
+    const res = await this.fetchImpl(`${this.base}/rest/v1/items?on_conflict=id`, {
       method: 'POST',
       headers: { ...this.headers(), Prefer: 'resolution=merge-duplicates' },
       body: JSON.stringify(item),
     });
+    await this._check(res, '上传条目');
   }
 
   /** 软删除墓碑。 */
   async tombstone(itemId: string): Promise<void> {
-    await this.fetchImpl(`${this.base}/rest/v1/items?id=eq.${itemId}`, {
+    const res = await this.fetchImpl(`${this.base}/rest/v1/items?id=eq.${itemId}`, {
       method: 'PATCH',
       headers: this.headers(),
       body: JSON.stringify({ deleted_at: new Date().toISOString() }),
     });
+    await this._check(res, '删除条目');
+  }
+
+  /** 响应非 2xx 时抛出，便于调用方把服务端失败显示为错误提示。 */
+  private async _check(res: Response, action: string): Promise<void> {
+    if (!res.ok) throw new Error(`${action}失败：${res.status}`);
   }
 
   /** 对账标签：缺失的插入，再替换 item_tags 链接。 */
@@ -188,16 +195,18 @@ export class SupabaseClient {
     if (!this.session) throw new Error('未登录');
     const desired = names.map((n) => n.trim()).filter(Boolean);
     // 先删旧链接
-    await this.fetchImpl(`${this.base}/rest/v1/${linkTable}?item_id=eq.${itemId}`, {
+    const oldRes = await this.fetchImpl(`${this.base}/rest/v1/${linkTable}?item_id=eq.${itemId}`, {
       method: 'DELETE',
       headers: this.headers(),
     });
+    await this._check(oldRes, '清除旧链接');
     if (desired.length === 0) return;
 
     const existingRes = await this.fetchImpl(
       `${this.base}/rest/v1/${table}?select=id,name`,
       { headers: this.headers() },
     );
+    await this._check(existingRes, '读取名称列表');
     const existing = (await existingRes.json()) as ExistingName[];
     const plan = reconcileNames(desired, existing);
     const nameToId = { ...plan.nameToId };
@@ -212,6 +221,7 @@ export class SupabaseClient {
             : { user_id: this.session.userId, name, path: name },
         ),
       });
+      await this._check(inserted, '新建名称');
       const rows = await inserted.json();
       if (Array.isArray(rows) && rows[0]?.id) nameToId[name] = rows[0].id;
     }
@@ -221,10 +231,11 @@ export class SupabaseClient {
       [table === 'tags' ? 'tag_id' : 'collection_id']: nameToId[name],
       source,
     }));
-    await this.fetchImpl(`${this.base}/rest/v1/${linkTable}`, {
+    const linkRes = await this.fetchImpl(`${this.base}/rest/v1/${linkTable}`, {
       method: 'POST',
       headers: this.headers(),
       body: JSON.stringify(links),
     });
+    await this._check(linkRes, '保存名称链接');
   }
 }
