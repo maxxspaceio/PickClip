@@ -42,3 +42,8 @@ Thumbs.db
 **/ios/Flutter/ephemeral/
 **/.idea/
 **/*.iml
+
+# ---- CI / 本地打包产物 ----
+app/pickclip-linux-x64.zip
+app/pickclip-windows-x64.zip
+extension/pickclip-extension.zip

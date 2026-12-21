@@ -6,7 +6,8 @@
 - 网页地址：https://github.com/maxxspaceio/PickClip
 - 默认分支：`main`，本地 `main` 跟踪 `origin/main`。
 - 认证方式：仓库级 SSH deploy key（勾选了 **Allow write access**）。Deploy key 只能推送该仓库代码，不能通过 GitHub API 修改仓库描述、Topics 等元数据。
-- CI：`.github/workflows/ci.yml` 在 push 到 `main` 和 Pull Request 上运行 Flutter `analyze` + `test`，以及浏览器扩展的构建与单元测试。
+- CI：`.github/workflows/ci.yml` 在 push 到 `main`、Pull Request 以及手动触发（`workflow_dispatch`）时运行：Flutter `analyze` + `test`（Linux runner）、浏览器扩展构建与单元测试，并产出两项可下载产物——Windows 桌面 Release 便携 zip（`windows-latest` runner 构建）与 MV3 扩展 zip，通过 `actions/upload-artifact` 上传，保留 14 天。
+- 未纳入自动产物的平台：Linux / Android / macOS / iOS 不在本次交付范围；macOS / iOS 另需 macOS runner、Apple 证书与 provisioning profile 签名。workflow 不改动 iOS Bundle ID、App Group、数据库文件名与扩展 storage key。
 - `.env`、`secrets.dart`、`supabase/.env` 等密钥文件均已在 `.gitignore` 排除；提交前扫描未发现硬编码密钥。
 
 ## 常用命令

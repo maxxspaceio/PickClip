@@ -3,7 +3,6 @@
   "name": "PickClip 拾集",
   "version": "0.1.0",
   "description": "一键剪藏网页到 PickClip 拾集知识库：正文、原网址、AI 摘要与标签，同步到 Supabase。",
-  "default_locale": "zh_CN",
   "icons": {
     "128": "icons/icon-128.png"
   },

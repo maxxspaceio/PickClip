@@ -4,9 +4,17 @@ on:
   push:
     branches: [main]
   pull_request:
+  # 手动触发，便于在需要时重新出桌面端 / 扩展产物
+  workflow_dispatch:
+
+env:
+  FLUTTER_VERSION: 3.50.3
+  NODE_VERSION: 20
 
 jobs:
-  flutter:
+  # Flutter 静态检查与单元测试（Linux runner，纯 Dart / FFI 测试）。
+  # Windows 桌面构建 job 依赖本 job 通过后再出包。
+  flutter-check:
     name: Flutter analyze & test
     runs-on: ubuntu-latest
     defaults:
@@ -19,7 +27,7 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: 3.50.3
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
 
       - name: Install Dart dependencies
@@ -31,8 +39,56 @@ jobs:
       - name: Run unit tests
         run: flutter test
 
+  # Windows 桌面端：windows-latest runner（自带 MSVC / C++ 工具链与 CMake）构建
+  # Flutter Windows release bundle，产物目录为 build/windows/x64/runner/Release。
+  # 仓库未配置 MSIX / 安装器打包（无 msix 插件或 Inno Setup 脚本），因此本 job 交付的是
+  # Release 目录整体压缩的便携 zip（weaveclip.exe + 运行时 DLL + flutter_assets + 资源），
+  # 不声称生成 MSIX / exe 安装程序；正式安装包格式待补齐打包配置后再追加。
+  windows-desktop:
+    name: Windows desktop release build
+    runs-on: windows-latest
+    needs: flutter-check
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+
+      - name: Install Dart dependencies
+        run: flutter pub get
+
+      - name: Build Windows release bundle
+        run: flutter build windows --release
+
+      - name: Package Windows release bundle into zip
+        shell: pwsh
+        working-directory: app
+        run: |
+          $releaseDir = "build/windows/x64/runner/Release"
+          if (-not (Test-Path $releaseDir)) {
+            throw "Release directory not found: $releaseDir"
+          }
+          Compress-Archive -Path "$releaseDir/*" -DestinationPath "pickclip-windows-x64.zip" -Force
+
+      - name: Upload Windows desktop artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pickclip-windows-x64-${{ github.sha }}
+          path: app/pickclip-windows-x64.zip
+          retention-days: 14
+
+  # 浏览器扩展（Chrome / Edge MV3）：TypeScript 编译、单元测试后打包可加载目录。
+  # 产物包含 manifest.json、popup.html / popup.css、icons/ 与编译后的 dist/；
+  # dist-test/（测试编译产物）、tests/、src/、node_modules/ 不进入产物。
   extension:
-    name: Browser extension build & test
+    name: MV3 extension build, test & package
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -44,7 +100,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: extension/package-lock.json
 
@@ -56,3 +112,28 @@ jobs:
 
       - name: Run extension unit tests
         run: npm test
+
+      - name: Package extension zip
+        shell: bash
+        working-directory: extension
+        run: |
+          rm -rf artifact pickclip-extension.zip
+          mkdir artifact
+          cp manifest.json popup.html popup.css artifact/
+          cp -r icons dist artifact/
+          cd artifact
+          zip -r ../pickclip-extension.zip .
+          cd ..
+          rm -rf artifact
+
+      - name: Upload extension artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pickclip-extension-${{ github.sha }}
+          path: extension/pickclip-extension.zip
+          retention-days: 14
+
+  # 说明（未纳入自动产物的平台与配置）：
+  # - Linux / Android / macOS / iOS 不在本次交付范围；如需对应产物，再追加各自 runner job。
+  # - iOS ShareExtension 与 Runner 的 Bundle ID、App Group、entitlements、数据库文件名，
+  #   以及扩展 storage key 均保持仓库现状，本 workflow 不修改这些内部标识。
