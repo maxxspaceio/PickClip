@@ -9,7 +9,7 @@
    │  Android: ACTION_SEND Intent（text/plain、text/uri-list）
    │  iOS: Share Extension 写入 App Group 共享 UserDefaults
    ▼
-MethodChannel  com.weaveclip/share
+MethodChannel  com.pickclip/share
    │  getInitialPayload  冷启动分享（App 由分享唤起）
    │  receiveShare      热启动分享（App 已在前台）
    ▼
@@ -43,7 +43,7 @@ ClipStore.capture()（与手动剪藏同一条链路）
 ### 已配置
 
 - `app/android/app/src/main/AndroidManifest.xml`：MainActivity 增加两个 `ACTION_SEND` 过滤器（`text/plain`、`text/uri-list`）。
-- `app/android/app/src/main/kotlin/com/weaveclip/weaveclip/MainActivity.kt`：
+- `app/android/app/src/main/kotlin/com/pickclip/app/MainActivity.kt`：
   - 读取 `EXTRA_TEXT` 与 `EXTRA_SUBJECT`，正则提取 URL；
   - `configureFlutterEngine` 注册通道，冷启动载荷通过 `getInitialPayload` 返回；
   - `onNewIntent` 处理热启动分享，调用 `receiveShare` 推给 Dart。
@@ -65,7 +65,7 @@ flutter build apk
 
 ### 1. 新建 Share Extension 目标
 
-Xcode 打开 `app/ios/Runner.xcworkspace` → Runner 项目 → **Add Target** → **Share Extension**，产品名 `ShareExtension`，Bundle Identifier `com.weaveclip.app.ShareExtension`。
+Xcode 打开 `app/ios/Runner.xcworkspace` → Runner 项目 → **Add Target** → **Share Extension**，产品名 `ShareExtension`，Bundle Identifier `com.pickclip.app.ShareExtension`。
 
 ### 2. 加入源码
 
@@ -77,7 +77,7 @@ Xcode 打开 `app/ios/Runner.xcworkspace` → Runner 项目 → **Add Target** �
 
 ### 3. App Group 授权
 
-两个目标（Runner 与 ShareExtension）都开启 App Group `group.com.weaveclip.app`：
+两个目标（Runner 与 ShareExtension）都开启 App Group `group.com.pickclip.app`：
 
 - `app/ios/Runner/Runner.entitlements`
 - `app/ios/ShareExtension/ShareExtension.entitlements`
@@ -100,7 +100,7 @@ Xcode 打开 `app/ios/Runner.xcworkspace` → Runner 项目 → **Add Target** �
 
 | 项 | 值 |
 |----|----|
-| MethodChannel 名称 | `com.weaveclip/share` |
+| MethodChannel 名称 | `com.pickclip/share` |
 | 冷启动方法 | `getInitialPayload` → 返回 `Map {url, title, text}` 或 null |
 | 热启动方法 | `receiveShare`，参数同上 Map |
 | 无插件行为 | `MissingPluginException` 被捕获，桌面 / Web / 测试环境不报错 |

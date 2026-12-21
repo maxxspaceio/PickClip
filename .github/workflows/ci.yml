@@ -42,7 +42,7 @@ jobs:
   # Windows 桌面端：windows-latest runner（自带 MSVC / C++ 工具链与 CMake）构建
   # Flutter Windows release bundle，产物目录为 build/windows/x64/runner/Release。
   # 仓库未配置 MSIX / 安装器打包（无 msix 插件或 Inno Setup 脚本），因此本 job 交付的是
-  # Release 目录整体压缩的便携 zip（weaveclip.exe + 运行时 DLL + flutter_assets + 资源），
+  # Release 目录整体压缩的便携 zip（pickclip.exe + 运行时 DLL + flutter_assets + 资源），
   # 不声称生成 MSIX / exe 安装程序；正式安装包格式待补齐打包配置后再追加。
   windows-desktop:
     name: Windows desktop release build
@@ -135,5 +135,7 @@ jobs:
 
   # 说明（未纳入自动产物的平台与配置）：
   # - Linux / Android / macOS / iOS 不在本次交付范围；如需对应产物，再追加各自 runner job。
-  # - iOS ShareExtension 与 Runner 的 Bundle ID、App Group、entitlements、数据库文件名，
-  #   以及扩展 storage key 均保持仓库现状，本 workflow 不修改这些内部标识。
+  # - 原生标识（Android namespace/applicationId、iOS Bundle ID、App Group、MethodChannel、
+  #   OAuth scheme、数据库文件名、扩展 storage key）已统一为 pickclip 体系；本 workflow
+  #   不负责原生签名、App Group 授权与 Supabase 回调登记，这些需在 Xcode / Android Studio
+  #   与 Supabase 控制台单独配置并复验。

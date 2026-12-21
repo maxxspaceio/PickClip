@@ -12,7 +12,7 @@ import 'share_payload.dart';
 /// `android/` and `ios/`.
 class ShareBridge {
   ShareBridge({MethodChannel? channel})
-      : _channel = channel ?? const MethodChannel('com.weaveclip/share');
+      : _channel = channel ?? const MethodChannel('com.pickclip/share');
 
   final MethodChannel _channel;
   final StreamController<SharePayload> _controller =

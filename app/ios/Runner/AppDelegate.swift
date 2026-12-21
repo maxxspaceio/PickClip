@@ -3,9 +3,9 @@ import UIKit
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
-    private let channelName = "com.weaveclip/share"
-    private let appGroup = "group.com.weaveclip.app"
-    private let payloadKey = "com.weaveclip.sharePayload"
+    private let channelName = "com.pickclip/share"
+    private let appGroup = "group.com.pickclip.app"
+    private let payloadKey = "com.pickclip.sharePayload"
 
     private var channel: FlutterMethodChannel?
     private var shareObserver: NSObjectProtocol?

@@ -57,7 +57,7 @@ class _FakeAuth extends AuthService {
 void main() {
   group('buildOAuthRedirectUri', () {
     test('falls back to the default deep link when no override', () {
-      expect(buildOAuthRedirectUri(), 'weaveclip://auth-callback');
+      expect(buildOAuthRedirectUri(), 'pickclip://auth-callback');
     });
 
     test('uses the override and strips trailing slashes', () {
@@ -68,8 +68,8 @@ void main() {
     });
 
     test('empty or whitespace override falls back to default', () {
-      expect(buildOAuthRedirectUri(override: '   '), 'weaveclip://auth-callback');
-      expect(buildOAuthRedirectUri(override: ''), 'weaveclip://auth-callback');
+      expect(buildOAuthRedirectUri(override: '   '), 'pickclip://auth-callback');
+      expect(buildOAuthRedirectUri(override: ''), 'pickclip://auth-callback');
     });
   });
 
@@ -101,7 +101,7 @@ void main() {
 
       expect(fakeAuth.launched, true);
       expect(fakeAuth.lastProvider, OAuthProvider.github);
-      expect(fakeAuth.lastRedirect, 'weaveclip://auth-callback');
+      expect(fakeAuth.lastRedirect, 'pickclip://auth-callback');
       // load() ran without throwing on an empty local cache.
       expect(store.items, isEmpty);
     });

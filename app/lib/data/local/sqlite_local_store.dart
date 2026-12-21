@@ -38,7 +38,7 @@ class SqliteLocalStore implements LocalStore {
         : p.join(
             databasePath ??
                 (await getApplicationDocumentsDirectory()).path,
-            'weaveclip.db',
+            'pickclip.db',
           );
     final db = await f.openDatabase(
       path,

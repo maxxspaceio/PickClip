@@ -3,20 +3,20 @@
  */
 import type { PageExtract } from './content';
 
-const PENDING_KEY = 'weaveclip.pending';
+const PENDING_KEY = 'pickclip.pending';
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.create({
-    id: 'weaveclip-clip',
+    id: 'pickclip-clip',
     title: '剪藏此页到 PickClip',
     contexts: ['page', 'selection'],
   });
 });
 
 chrome.contextMenus.onClicked.addListener(async (info: any, tab: any) => {
-  if (info.menuItemId !== 'weaveclip-clip' || !tab?.id) return;
+  if (info.menuItemId !== 'pickclip-clip' || !tab?.id) return;
   try {
-    const res = await chrome.tabs.sendMessage(tab.id, { type: 'WEAVECLIP_EXTRACT' });
+    const res = await chrome.tabs.sendMessage(tab.id, { type: 'PICKCLIP_EXTRACT' });
     if (res?.ok && res.page) {
       await chrome.storage.local.set({ [PENDING_KEY]: res.page as PageExtract });
     }

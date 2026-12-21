@@ -167,7 +167,7 @@ void main() {
   });
 
   test('migrates legacy JSON cache on first open', () async {
-    final dir = await Directory.systemTemp.createTemp('weaveclip-migrate');
+    final dir = await Directory.systemTemp.createTemp('pickclip-migrate');
     final legacy = [_item('m1', '旧缓存文章', tags: ['迁移'])];
     // Write the legacy cache through the JSON store, as a real install would.
     await JsonLocalStore(directory: dir).saveItems(legacy);
@@ -208,7 +208,7 @@ void main() {
   });
 
   test('sync base survives reopen', () async {
-    final dir = await Directory.systemTemp.createTemp('weaveclip-base');
+    final dir = await Directory.systemTemp.createTemp('pickclip-base');
     final store = await SqliteLocalStore.open(
       factory: databaseFactoryFfi,
       databasePath: dir.path,

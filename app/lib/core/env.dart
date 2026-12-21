@@ -45,11 +45,11 @@ class Env {
   /// OAuth deep-link redirect URI passed to `signInWithOAuth`. Must match the
   /// redirect URL registered in Supabase Dashboard → Authentication → URL
   /// Configuration, and the native deep-link scheme (Android intent-filter /
-  /// iOS URL scheme). Override with `WEAVECLIP_OAUTH_REDIRECT` for a
-  /// per-platform callback (e.g. `weaveclip://auth-callback`).
+  /// iOS URL scheme). Override with `PICKCLIP_OAUTH_REDIRECT` for a
+  /// per-platform callback (e.g. `pickclip://auth-callback`).
   static const String oauthRedirectUrl = String.fromEnvironment(
-    'WEAVECLIP_OAUTH_REDIRECT',
-    defaultValue: 'weaveclip://auth-callback',
+    'PICKCLIP_OAUTH_REDIRECT',
+    defaultValue: 'pickclip://auth-callback',
   );
 
   static bool get hasSupabase =>

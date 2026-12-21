@@ -66,7 +66,7 @@ function extractPage(): PageExtract {
 }
 
 chrome.runtime.onMessage.addListener((msg: any, _sender: any, sendResponse: any) => {
-  if (msg?.type === 'WEAVECLIP_EXTRACT') {
+  if (msg?.type === 'PICKCLIP_EXTRACT') {
     try {
       sendResponse({ ok: true, page: extractPage() });
     } catch (e) {

@@ -4,15 +4,15 @@ import UIKit
 
 /// iOS Share Extension. Extracts the shared URL (and optional title/text) and
 /// writes it to the shared App Group container. The main Runner app reads the
-/// payload through the `com.weaveclip/share` method channel; see
+/// payload through the `com.pickclip/share` method channel; see
 /// `Runner/AppDelegate.swift`.
 ///
 /// Add this file as part of a Share Extension target in Xcode (see
 /// `../docs/share-extension.md`). The target must share the App Group
-/// `group.com.weaveclip.app` with the Runner app.
+/// `group.com.pickclip.app` with the Runner app.
 class ShareViewController: SLComposeServiceViewController {
-    private let appGroup = "group.com.weaveclip.app"
-    private let payloadKey = "com.weaveclip.sharePayload"
+    private let appGroup = "group.com.pickclip.app"
+    private let payloadKey = "com.pickclip.sharePayload"
 
     override func isContentValid() -> Bool {
         true

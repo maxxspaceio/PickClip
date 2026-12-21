@@ -24,6 +24,6 @@ const List<OAuthOption> kOAuthOptions = [
 /// stripped so the URI matches the Supabase dashboard registration exactly.
 String buildOAuthRedirectUri({String? override}) {
   final raw = (override ?? Env.oauthRedirectUrl).trim();
-  if (raw.isEmpty) return 'weaveclip://auth-callback';
+  if (raw.isEmpty) return 'pickclip://auth-callback';
   return raw.replaceAll(RegExp(r'/+$'), '');
 }

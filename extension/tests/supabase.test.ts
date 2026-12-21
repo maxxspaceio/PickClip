@@ -112,7 +112,7 @@ test('signOut clears session', async () => {
   assert.ok(client.getSession());
   await client.signOut();
   assert.equal(client.getSession(), null);
-  assert.equal(await storage.get('weaveclip.session'), null);
+  assert.equal(await storage.get('pickclip.session'), null);
 });
 
 test('upsertItem rejects when the server returns an error status', async () => {

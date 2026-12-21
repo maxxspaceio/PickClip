@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "com.weaveclip" "\0"
-            VALUE "FileDescription", "weaveclip" "\0"
+            VALUE "CompanyName", "com.pickclip" "\0"
+            VALUE "FileDescription", "pickclip" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "weaveclip" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 com.weaveclip. All rights reserved." "\0"
-            VALUE "OriginalFilename", "weaveclip.exe" "\0"
-            VALUE "ProductName", "weaveclip" "\0"
+            VALUE "InternalName", "pickclip" "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 com.pickclip. All rights reserved." "\0"
+            VALUE "OriginalFilename", "pickclip.exe" "\0"
+            VALUE "ProductName", "pickclip" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

@@ -1,4 +1,4 @@
-package com.weaveclip.weaveclip
+package com.pickclip.app
 
 import android.content.Intent
 import io.flutter.embedding.android.FlutterActivity
@@ -6,11 +6,11 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 /// Forwards Android share intents (`ACTION_SEND`, text/plain and
-/// text/uri-list) to the Dart [ShareBridge] over the `com.weaveclip/share`
+/// text/uri-list) to the Dart [ShareBridge] over the `com.pickclip/share`
 /// method channel. Cold-start shares are returned via `getInitialPayload`;
 /// warm-start shares are pushed with `receiveShare`.
 class MainActivity : FlutterActivity() {
-    private val channelName = "com.weaveclip/share"
+    private val channelName = "com.pickclip/share"
     private var pendingPayload: Map<String, String?>? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {

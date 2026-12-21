@@ -15,7 +15,7 @@ interface ExtensionConfig {
   aiModel: string;
 }
 
-const CONFIG_KEY = 'weaveclip.config';
+const CONFIG_KEY = 'pickclip.config';
 
 class ChromeStorage implements StorageAdapter {
   async get(key: string): Promise<string | null> {
@@ -69,7 +69,7 @@ async function extractFromTab(): Promise<PageExtract | null> {
   const tab = await getActiveTab();
   if (!tab?.id) return null;
   try {
-    const res = await chrome.tabs.sendMessage(tab.id, { type: 'WEAVECLIP_EXTRACT' });
+    const res = await chrome.tabs.sendMessage(tab.id, { type: 'PICKCLIP_EXTRACT' });
     if (res?.ok) return res.page as PageExtract;
   } catch {
     return null;

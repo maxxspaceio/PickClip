@@ -17,7 +17,27 @@
 
 ### 技术标识说明
 
-品牌展示名使用 **PickClip · 拾集**。以下内部标识暂不随更名调整，避免破坏已配置的原生工程、Supabase 回调和本地缓存：Android `applicationId` / namespace、iOS Bundle ID、MethodChannel 名称、App Group、本地数据库文件名、OAuth URL scheme、环境变量名，以及浏览器扩展的 storage key。后续如需统一，应作为独立的原生兼容迁移处理。
+品牌展示名与内部技术标识已统一为 **PickClip / pickclip**。当前标识对照如下：
+
+| 类别 | 新标识 |
+|------|--------|
+| Android namespace / applicationId | `com.pickclip.app` |
+| iOS Bundle ID（Runner / RunnerTests） | `com.pickclip.app` / `com.pickclip.app.RunnerTests` |
+| Share Extension Bundle ID | `com.pickclip.app.ShareExtension` |
+| MethodChannel | `com.pickclip/share` |
+| iOS App Group | `group.com.pickclip.app` |
+| 共享载荷键 | `com.pickclip.sharePayload` |
+| OAuth URL scheme | `pickclip://auth-callback` |
+| OAuth 环境变量 | `PICKCLIP_OAUTH_REDIRECT` |
+| 本地 SQLite 数据库文件名 | `pickclip.db` |
+| 扩展 storage key / 菜单 ID / 消息类型 | `pickclip.pending`、`pickclip.config`、`pickclip.session`、`pickclip-clip`、`PICKCLIP_EXTRACT` |
+| Linux Application ID / Windows 工程与二进制名 | `com.pickclip.app` / `pickclip` |
+
+**迁移与兼容风险（预发布阶段，无存量安装）：**
+
+- 旧本地数据库 `weaveclip.db` 与扩展旧 storage key（`weaveclip.*`）不自动迁移；升级到新版本后旧开发期本地数据与扩展缓存不会被读取，需要重新登录 / 重新剪藏。
+- Supabase 控制台 Authentication → URL Configuration 中需重新登记回调地址 `pickclip://auth-callback`（旧 `weaveclip://` 条目可移除）；原生工程需按新 scheme 配置 deep link。
+- 本次在 Linux 沙箱内完成源码与配置改名，未运行 iOS / Android 原生编译；Bundle ID、App Group、Share Extension 挂接需在 Xcode / Android Studio 环境复验通过。
 
 ## 二、备选名称（已落选，留档）
 
@@ -55,7 +75,7 @@
 - [ ] 各应用商店（App Store / Google Play / Chrome Web Store）名称未被占用
 - [ ] 商标检索：中英文名称在目标品类（软件 / 知识库工具）无在先注册
 - [ ] 域名备选：`pickclip.app` / `pickclip.dev` / `pickclip.io`
-- [ ] 包名（Android `com.weaveclip.weaveclip`）、Bundle ID（iOS）沿用现有标识；如需改为 `com.pickclip.app`，按原生迁移单独评估
+- [x] 包名与 Bundle ID 已迁移：Android `com.pickclip.app`，iOS `com.pickclip.app`；原生编译需在 Xcode / Android Studio 复验（沙箱未构建）
 
 ## 五、品牌使用规范（草案）
 

@@ -146,7 +146,7 @@ class _SettingsPageState extends State<SettingsPage> {
             const SizedBox(height: 8),
             const Text(
               '需在 Supabase 控制台 Authentication → URL Configuration '
-              '注册回调地址（默认 weaveclip://auth-callback），并在原生工程配置 deep link。',
+              '注册回调地址（默认 pickclip://auth-callback），并在原生工程配置 deep link。',
               style: TextStyle(color: Colors.grey, fontSize: 12),
             ),
           ],

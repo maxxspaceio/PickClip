@@ -50,7 +50,7 @@ export interface StorageAdapter {
   remove(key: string): Promise<void>;
 }
 
-const SESSION_KEY = 'weaveclip.session';
+const SESSION_KEY = 'pickclip.session';
 
 export class MemoryStorage implements StorageAdapter {
   private store = new Map<string, string>();
