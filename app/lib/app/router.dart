@@ -3,6 +3,7 @@ import '../features/capture/capture_page.dart';
 import '../features/collections/collections_page.dart';
 import '../features/detail/item_detail_page.dart';
 import '../features/home/home_page.dart';
+import '../features/search/search_page.dart';
 import '../features/settings/settings_page.dart';
 import '../features/tags/tags_page.dart';
 import '../state/clip_store.dart';
@@ -18,6 +19,10 @@ GoRouter buildRouter(ClipStore store) {
       GoRoute(
         path: '/capture',
         builder: (context, state) => CapturePage(store: store),
+      ),
+      GoRoute(
+        path: '/search',
+        builder: (context, state) => SearchPage(store: store),
       ),
       GoRoute(
         path: '/item/:id',

@@ -205,6 +205,11 @@ class ClipStore extends ChangeNotifier {
   String get query => _query;
   bool get loading => _loading;
 
+  /// Similarity score (0..1) for item ids from the last semantic search,
+  /// empty when semantic search did not run or returned no matches.
+  Map<String, double> get semanticScore =>
+      Map.unmodifiable(_semanticMatches);
+
   bool get isSignedIn => _auth.isSignedIn;
   String? get signedInEmail => _auth.email;
   Object? get lastSyncError => _repository.lastError;

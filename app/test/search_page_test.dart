@@ -1,0 +1,137 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pickclip/data/local/local_store.dart';
+import 'package:pickclip/data/models/clip_item.dart';
+import 'package:pickclip/data/models/item_revision.dart';
+import 'package:pickclip/data/repositories/item_repository.dart';
+import 'package:pickclip/features/search/search_page.dart';
+import 'package:pickclip/state/clip_store.dart';
+
+class _FakeLocalStore extends LocalStore {
+  final Map<String, ClipItem> _rows = {};
+
+  @override
+  Future<List<ClipItem>> loadItems() async => _rows.values.toList();
+
+  @override
+  Future<void> saveItems(List<ClipItem> items) async {
+    _rows
+      ..clear()
+      ..addEntries(items.map((e) => MapEntry(e.id, e)));
+  }
+
+  @override
+  Future<void> upsert(ClipItem item) async => _rows[item.id] = item;
+
+  @override
+  Future<void> delete(String id) async => _rows.remove(id);
+
+  @override
+  Future<void> saveRevision(ItemRevision revision) async {}
+
+  @override
+  Future<List<ItemRevision>> loadRevisions(String itemId) async => [];
+
+  @override
+  Future<void> deleteRevisions(String itemId) async {}
+
+  @override
+  Future<List<String>> searchFts(String query, {int limit = 50}) async =>
+      const [];
+}
+
+ClipItem _item(
+  String id, {
+  String? title,
+  String? categoryPath,
+  String? excerpt,
+  String? siteName,
+  List<String> tags = const [],
+}) {
+  final now = DateTime.utc(2026, 12, 21, 10);
+  return ClipItem(
+    id: id,
+    userId: 'user-1',
+    canonicalUrl: 'https://example.com/$id',
+    url: 'https://example.com/$id',
+    title: title ?? '剪藏 $id',
+    excerpt: excerpt,
+    categoryPath: categoryPath,
+    siteName: siteName,
+    tagIds: tags,
+    clippedAt: now,
+    createdAt: now,
+    updatedAt: now,
+  );
+}
+
+Future<ClipStore> _makeStore(List<ClipItem> items) async {
+  final local = _FakeLocalStore();
+  final repo = ItemRepository(local: local);
+  for (final item in items) {
+    await repo.add(item);
+  }
+  return ClipStore(repository: repo);
+}
+
+void main() {
+  test('groupByCategory buckets uncategorized items into the fallback key',
+      () {
+    final items = [
+      _item('a', categoryPath: 'AI 工程与架构'),
+      _item('b', categoryPath: 'AI 工程与架构'),
+      _item('c'),
+    ];
+    final groups = SearchPage.groupByCategory(items);
+    expect(groups['AI 工程与架构']!.map((e) => e.id).toSet(), {'a', 'b'});
+    expect(groups['未分类']!.map((e) => e.id).toSet(), {'c'});
+  });
+
+  testWidgets('search page renders category groups, AI preview and source chips',
+      (tester) async {
+    final store = await _makeStore([
+      _item('a',
+          categoryPath: 'AI 工程与架构',
+          excerpt: '总结长上下文下的检索与同步实践。',
+          siteName: 'GitHub',
+          tags: ['Agent架构']),
+      _item('b', categoryPath: '产品与交互设计', siteName: '知乎专栏'),
+      _item('c'),
+    ]);
+    await store.load();
+
+    await tester.pumpWidget(MaterialApp(home: SearchPage(store: store)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('AI 工程与架构'), findsOneWidget);
+    expect(find.text('产品与交互设计'), findsOneWidget);
+    expect(find.text('未分类'), findsOneWidget);
+    expect(find.text('总结长上下文下的检索与同步实践。'), findsOneWidget);
+    expect(find.text('全部'), findsOneWidget);
+    expect(find.text('GitHub'), findsWidgets);
+    expect(find.text('知乎专栏'), findsWidgets);
+    expect(find.text('#Agent架构'), findsNothing); // chip label without # prefix
+    expect(find.text('Agent架构'), findsOneWidget);
+    store.dispose();
+  });
+
+  testWidgets('typing narrows results through the store query', (tester) async {
+    final store = await _makeStore([
+      _item('a', title: 'Agent 上下文管理'),
+      _item('b', title: '桌面端设计美学'),
+    ]);
+    await store.load();
+
+    await tester.pumpWidget(MaterialApp(home: SearchPage(store: store)));
+    await tester.pumpAndSettle();
+    expect(find.text('Agent 上下文管理'), findsOneWidget);
+    expect(find.text('桌面端设计美学'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'Agent');
+    await tester.pumpAndSettle();
+
+    expect(find.text('Agent 上下文管理'), findsOneWidget);
+    expect(find.text('桌面端设计美学'), findsNothing);
+    store.dispose();
+  });
+}

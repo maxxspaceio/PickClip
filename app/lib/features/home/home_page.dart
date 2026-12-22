@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/utils/share_text.dart';
 import '../../data/models/clip_item.dart';
@@ -36,6 +37,11 @@ class _HomePageState extends State<HomePage> {
         title: const Text('PickClip · 拾集'),
         actions: [
           IconButton(
+            tooltip: '全局搜索 (Ctrl+K)',
+            onPressed: () => context.push('/search'),
+            icon: const Icon(Icons.search),
+          ),
+          IconButton(
             tooltip: '标签',
             onPressed: () => context.push('/tags'),
             icon: const Icon(Icons.label_outline),
@@ -52,7 +58,12 @@ class _HomePageState extends State<HomePage> {
           ),
         ],
       ),
-      body: LayoutBuilder(
+      body: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.keyK, control: true):
+              () => context.push('/search'),
+        },
+        child: LayoutBuilder(
         builder: (context, constraints) {
           final wide = constraints.maxWidth >= _kWideLayoutWidth;
           if (!wide) {
@@ -87,6 +98,7 @@ class _HomePageState extends State<HomePage> {
             ],
           );
         },
+        ),
       ),
       floatingActionButton: FloatingActionButton(
         onPressed: () => context.push('/capture'),
