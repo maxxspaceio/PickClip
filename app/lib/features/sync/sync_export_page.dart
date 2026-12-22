@@ -1,0 +1,690 @@
+import 'package:file_picker/file_picker.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../app/ui/pick_components.dart';
+import '../../state/clip_store.dart';
+import '../settings/sync_channels.dart';
+
+/// Multi-device sync and import/export screen aligned with
+/// `docs/stitch_ui/_4/code.html`.
+///
+/// Sync channels and third-party importers come from the declarative
+/// [SyncChannel] / [ExternalImporter] model: unavailable entries render
+/// disabled with their blocker note instead of calling a missing network
+/// client. Local file import and the existing exporter formats stay wired to
+/// the store; remote WebDAV / S3 / LAN / Notion etc. are placeholders.
+class SyncExportPage extends StatefulWidget {
+  const SyncExportPage({super.key, required this.store});
+
+  final ClipStore store;
+
+  @override
+  State<SyncExportPage> createState() => _SyncExportPageState();
+}
+
+class _SyncExportPageState extends State<SyncExportPage> {
+  bool _busy = false;
+  bool _exporting = false;
+  String? _message;
+  bool _messageIsError = false;
+  String? _exportPath;
+
+  ClipStore get store => widget.store;
+
+  Future<void> _syncNow() async {
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    try {
+      // Refreshes the local store; a real remote push/pull requires a signed-in
+      // Supabase session, which the sandbox does not provide.
+      await store.load();
+      if (!mounted) return;
+      setState(() {
+        _message = store.isSignedIn
+            ? '已刷新本地数据，并与登录账号同步。'
+            : '已刷新本地数据；当前为本地模式，未发起云端同步。';
+        _messageIsError = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _message = '同步刷新失败：$e';
+        _messageIsError = true;
+      });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _pickAndImport() async {
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    try {
+      final files = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['html', 'htm', 'csv', 'txt', 'md'],
+      );
+      if (files.isEmpty) return;
+      final path = files.first.path;
+      if (path == null) return;
+      final result = await store.importFromFile(path);
+      if (!mounted) return;
+      setState(() {
+        _message =
+            '导入完成：新增 ${result.added} 条，跳过重复 ${result.skippedDuplicates} 条'
+            '（共解析 ${result.parsed} 条）。';
+        _messageIsError = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _message = '导入失败：$e';
+        _messageIsError = true;
+      });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _export(String format) async {
+    setState(() {
+      _exporting = true;
+      _message = null;
+    });
+    try {
+      final file = await store.exporter.exportToFile(store.items, format);
+      if (!mounted) return;
+      setState(() {
+        _exportPath = file.path;
+        _exporting = false;
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('已导出：${file.path}')));
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _message = '导出失败：$e';
+        _messageIsError = true;
+        _exporting = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _SyncRail(
+            onHome: () => context.go('/'),
+            onSearch: () => context.push('/search'),
+          ),
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(AppSpacing.pageMargin),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildHeader(),
+                  const SizedBox(height: AppSpacing.section),
+                  _buildVaultCard(),
+                  const SizedBox(height: AppSpacing.section),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final wide = constraints.maxWidth >= 900;
+                      final importCard = _buildImportCard();
+                      final exportCard = _buildExportCard();
+                      if (!wide) {
+                        return Column(
+                          children: [
+                            importCard,
+                            const SizedBox(height: AppSpacing.lg),
+                            exportCard,
+                          ],
+                        );
+                      }
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: importCard),
+                          const SizedBox(width: AppSpacing.lg),
+                          Expanded(child: exportCard),
+                        ],
+                      );
+                    },
+                  ),
+                  if (_message != null) ...[
+                    const SizedBox(height: AppSpacing.lg),
+                    Text(
+                      _message!,
+                      style: AppTextStyles.bodySm.copyWith(
+                        color: _messageIsError
+                            ? AppColors.error
+                            : AppColors.onSuccessContainer,
+                      ),
+                    ),
+                  ],
+                  if (_exportPath != null) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    Text(
+                      '导出路径：$_exportPath',
+                      style: AppTextStyles.monoSm.copyWith(
+                        color: AppColors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHeader() {
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('多端同步与数据导入导出', style: AppTextStyles.headlineLg),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                '本地优先存储所有 Markdown 正文与原始网址，支持按需配置云端同步与全量迁移。',
+                style: AppTextStyles.bodyMd.copyWith(
+                  color: AppColors.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: AppSpacing.lg),
+        AppPrimaryButton(
+          label: '立即同步',
+          icon: Icons.sync,
+          onPressed: _busy ? null : _syncNow,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildVaultCard() {
+    final channels = SyncChannel.channels
+        .where((c) => ['webdav', 's3', 'lan'].contains(c.id))
+        .toList();
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.xl),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceLowest,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(color: AppColors.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text('本地 Vault 与云端同步', style: AppTextStyles.headlineMd),
+              const Spacer(),
+              StatusBadge(
+                label: store.isSignedIn ? '已连接云端' : '本地模式',
+                icon: store.isSignedIn
+                    ? Icons.cloud_done_outlined
+                    : Icons.cloud_off_outlined,
+                success: store.isSignedIn,
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('本地知识库路径', style: AppTextStyles.labelMd),
+                    const SizedBox(height: AppSpacing.xs),
+                    TextField(
+                      readOnly: true,
+                      decoration: InputDecoration(
+                        hintText: '本地知识库路径（目录选择器尚未接入）',
+                        filled: true,
+                        fillColor: AppColors.surfaceLow,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(AppRadius.sm),
+                          borderSide: const BorderSide(
+                            color: AppColors.outlineVariant,
+                          ),
+                        ),
+                      ),
+                      style: AppTextStyles.monoMd,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              AppSecondaryButton(label: '更改目录', onPressed: null),
+              const SizedBox(width: AppSpacing.sm),
+              AppSecondaryButton(label: '打开文件夹', onPressed: null),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          Row(
+            children: [
+              for (final channel in channels)
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                      right: channel == channels.last ? 0 : AppSpacing.md,
+                    ),
+                    child: _ChannelCard(channel: channel),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildImportCard() {
+    final rows = [
+      _ImportRow(
+        label: 'Obsidian Markdown 文件夹',
+        action: '选择目录',
+        enabled: false,
+        note: ExternalImporter.importers
+            .firstWhere((i) => i.id == 'obsidian')
+            .blocker,
+      ),
+      const _ImportRow(
+        label: 'Notion / Readwise / Pocket CSV',
+        action: '导入文件',
+        enabled: false,
+        note: '服务端接入占位：当前版本不发起 Notion / Readwise / Pocket 网络请求。',
+      ),
+      const _ImportRow(
+        label: 'Chrome / Edge 书签 (HTML)',
+        action: '批量抓取',
+        enabled: true,
+        note: '',
+      ),
+    ];
+    return _ActionCard(
+      icon: Icons.upload_outlined,
+      title: '多平台数据导入',
+      subtitle: '自动保留原网址并触发 AI 补全概要与标签',
+      child: Column(
+        children: [
+          for (final row in rows)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+              child: _ImportRowView(
+                row: row,
+                onTap: row.enabled ? _pickAndImport : null,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildExportCard() {
+    final rows = [
+      _ExportRow(
+        label: '标准 Markdown + Frontmatter (.zip)',
+        format: 'markdown',
+        primary: true,
+      ),
+      _ExportRow(label: '结构化 JSON 归档 (含向量与摘要)', format: 'json', primary: false),
+      _ExportRow(label: '单文件离线 HTML 阅读包', format: 'html', primary: false),
+    ];
+    return _ActionCard(
+      icon: Icons.download_outlined,
+      title: '全量与分类导出',
+      subtitle: '含完整正文、YAML 元数据与本地图片附件',
+      child: Column(
+        children: [
+          for (final row in rows)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+              child: _ExportRowView(
+                row: row,
+                busy: _exporting,
+                onTap: () => _export(row.format),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SyncRail extends StatelessWidget {
+  const _SyncRail({required this.onHome, required this.onSearch});
+
+  final VoidCallback onHome;
+  final VoidCallback onSearch;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 240,
+      decoration: const BoxDecoration(
+        color: AppColors.surfaceLow,
+        border: Border(right: BorderSide(color: AppColors.outlineVariant)),
+      ),
+      child: ListView(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        children: [
+          RailNavItem(icon: Icons.inbox_outlined, label: '全部剪藏', onTap: onHome),
+          const SizedBox(height: AppSpacing.xs),
+          RailNavItem(
+            icon: Icons.manage_search_outlined,
+            label: '全局搜索与分类',
+            onTap: onSearch,
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          const RailNavItem(
+            icon: Icons.sync_alt_outlined,
+            label: '同步与导入导出',
+            active: true,
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          const RailSectionHeader(label: '已连接设备'),
+          const SizedBox(height: AppSpacing.xs),
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.sm,
+              vertical: AppSpacing.sm,
+            ),
+            decoration: BoxDecoration(
+              color: AppColors.surfaceLowest,
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              border: Border.all(color: AppColors.outlineVariant),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text('本机当前设备', style: AppTextStyles.bodySm),
+                Text(
+                  '当前',
+                  style: AppTextStyles.monoSm.copyWith(
+                    color: AppColors.success,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            '其他设备的同步状态需登录云端账号后展示。',
+            style: AppTextStyles.bodySm.copyWith(
+              color: AppColors.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ChannelCard extends StatelessWidget {
+  const _ChannelCard({required this.channel});
+
+  final SyncChannel channel;
+
+  String get _statusLabel {
+    if (channel.isAvailable) return '已启用';
+    return channel.id == 'lan' ? '待机中' : '未配置';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: channel.isAvailable
+            ? AppColors.surfaceLow
+            : AppColors.surfaceLowest,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(
+          color: channel.isAvailable
+              ? AppColors.primary
+              : AppColors.outlineVariant,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text(channel.label, style: AppTextStyles.titleSm),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Text(
+                _statusLabel,
+                style: AppTextStyles.labelSm.copyWith(
+                  color: channel.isAvailable
+                      ? AppColors.primary
+                      : AppColors.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            channel.isAvailable ? channel.description : channel.blocker!,
+            style: AppTextStyles.bodySm.copyWith(
+              color: AppColors.onSurfaceVariant,
+            ),
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ActionCard extends StatelessWidget {
+  const _ActionCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.child,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceLowest,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(color: AppColors.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceContainer,
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                ),
+                child: Icon(icon, size: 18, color: AppColors.primary),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: AppTextStyles.titleMd),
+                    Text(
+                      subtitle,
+                      style: AppTextStyles.bodySm.copyWith(
+                        color: AppColors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          child,
+        ],
+      ),
+    );
+  }
+}
+
+class _ImportRow {
+  const _ImportRow({
+    required this.label,
+    required this.action,
+    required this.enabled,
+    required this.note,
+  });
+
+  final String label;
+  final String action;
+  final bool enabled;
+  final String? note;
+}
+
+class _ImportRowView extends StatelessWidget {
+  const _ImportRowView({required this.row, required this.onTap});
+
+  final _ImportRow row;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceLow,
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+        border: Border.all(color: AppColors.outlineVariant),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(row.label, style: AppTextStyles.bodyMd),
+                if (!row.enabled && (row.note ?? '').isNotEmpty)
+                  Text(
+                    row.note!,
+                    style: AppTextStyles.bodySm.copyWith(
+                      color: AppColors.onSurfaceVariant,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          OutlinedButton(
+            onPressed: onTap,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.primary,
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm,
+                vertical: AppSpacing.xs,
+              ),
+            ),
+            child: Text(row.action, style: AppTextStyles.labelSm),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ExportRow {
+  const _ExportRow({
+    required this.label,
+    required this.format,
+    required this.primary,
+  });
+
+  final String label;
+  final String format;
+  final bool primary;
+}
+
+class _ExportRowView extends StatelessWidget {
+  const _ExportRowView({
+    required this.row,
+    required this.busy,
+    required this.onTap,
+  });
+
+  final _ExportRow row;
+  final bool busy;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceLow,
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+        border: Border.all(color: AppColors.outlineVariant),
+      ),
+      child: Row(
+        children: [
+          Expanded(child: Text(row.label, style: AppTextStyles.bodyMd)),
+          const SizedBox(width: AppSpacing.sm),
+          row.primary
+              ? FilledButton(
+                  onPressed: busy ? null : onTap,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.sm,
+                      vertical: AppSpacing.xs,
+                    ),
+                  ),
+                  child: Text('导出', style: AppTextStyles.labelSm),
+                )
+              : OutlinedButton(
+                  onPressed: busy ? null : onTap,
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.sm,
+                      vertical: AppSpacing.xs,
+                    ),
+                  ),
+                  child: Text('导出', style: AppTextStyles.labelSm),
+                ),
+        ],
+      ),
+    );
+  }
+}

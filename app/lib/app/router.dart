@@ -4,6 +4,7 @@ import '../features/collections/collections_page.dart';
 import '../features/detail/item_detail_page.dart';
 import '../features/home/home_page.dart';
 import '../features/search/search_page.dart';
+import '../features/sync/sync_export_page.dart';
 import '../features/settings/settings_page.dart';
 import '../features/tags/tags_page.dart';
 import '../state/clip_store.dart';
@@ -38,6 +39,10 @@ GoRouter buildRouter(ClipStore store) {
       GoRoute(
         path: '/collections',
         builder: (context, state) => CollectionsPage(store: store),
+      ),
+      GoRoute(
+        path: '/sync-export',
+        builder: (context, state) => SyncExportPage(store: store),
       ),
       GoRoute(
         path: '/settings',

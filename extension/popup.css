@@ -5,22 +5,22 @@ body {
   padding: 14px;
   font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
   font-size: 13px;
-  color: #1f2937;
-  background: #f8fafc;
+  color: #191B23;
+  background: #FAF8FF;
 }
 .head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 12px; }
-.logo { font-size: 18px; font-weight: 700; color: #0f766e; }
-.slogan { font-size: 11px; color: #94a3b8; }
-.panel { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; margin-bottom: 10px; }
-label { display: block; margin: 8px 0 4px; color: #475569; }
-input { width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; }
+.logo { font-size: 18px; font-weight: 700; color: #004AC6; }
+.slogan { font-size: 11px; color: #737686; }
+.panel { background: #fff; border: 1px solid #C3C6D7; border-radius: 10px; padding: 12px; margin-bottom: 10px; }
+label { display: block; margin: 8px 0 4px; color: #434655; }
+input { width: 100%; padding: 8px; border: 1px solid #C3C6D7; border-radius: 8px; font-size: 13px; }
 .row { display: flex; gap: 8px; margin-top: 12px; }
-button { padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; cursor: pointer; font-size: 13px; }
-button.primary { background: #0f766e; color: #fff; border-color: #0f766e; flex: 1; }
+button { padding: 8px 12px; border: 1px solid #C3C6D7; border-radius: 8px; background: #fff; cursor: pointer; font-size: 13px; }
+button.primary { background: #004AC6; color: #fff; border-color: #004AC6; flex: 1; }
 button.big { width: 100%; margin-top: 12px; padding: 10px; }
-button.link { border: none; background: none; color: #0f766e; padding: 0; text-decoration: underline; }
-.whoami { font-size: 12px; color: #64748b; margin-bottom: 8px; }
-details summary { cursor: pointer; color: #475569; font-weight: 600; }
+button.link { border: none; background: none; color: #004AC6; padding: 0; text-decoration: underline; }
+.whoami { font-size: 12px; color: #434655; margin-bottom: 8px; }
+details summary { cursor: pointer; color: #434655; font-weight: 600; }
 .status { margin-top: 8px; font-size: 12px; min-height: 18px; }
-.status.ok { color: #0f766e; }
-.status.err { color: #dc2626; }
+.status.ok { color: #15803D; }
+.status.err { color: #BA1A1A; }

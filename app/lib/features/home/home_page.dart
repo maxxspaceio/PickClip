@@ -84,7 +84,7 @@ class _HomePageState extends State<HomePage> {
                       _HomeRail(
                         store: store,
                         onOpenSearch: () => context.push('/search'),
-                        onOpenSync: () => context.push('/settings'),
+                        onOpenSync: () => context.push('/sync-export'),
                       ),
                       Expanded(
                         flex: 5,
