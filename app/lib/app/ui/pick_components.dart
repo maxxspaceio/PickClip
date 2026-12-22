@@ -282,7 +282,6 @@ class FilterPill extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: active ? AppColors.primary : AppColors.surfaceLowest,
-      borderRadius: BorderRadius.circular(AppRadius.sm),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.sm),
         side: BorderSide(

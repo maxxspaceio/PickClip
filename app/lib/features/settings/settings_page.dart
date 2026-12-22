@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/remote/oauth.dart';
 import '../../data/remote/supabase_client.dart';
 import '../../state/clip_store.dart';
+import 'sync_channels.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key, required this.store});
@@ -166,6 +167,10 @@ class _SettingsPageState extends State<SettingsPage> {
               style: const TextStyle(color: Colors.grey, fontSize: 12),
             ),
           ],
+          const SizedBox(height: 24),
+          Text('同步渠道', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          for (final channel in SyncChannel.channels) _ChannelTile(channel: channel),
           const Divider(height: 32),
           Text('AI 后端', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
@@ -213,6 +218,9 @@ class _SettingsPageState extends State<SettingsPage> {
           ],
           const SizedBox(height: 24),
           Text('导入数据', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          for (final importer in ExternalImporter.importers)
+            _ImporterTile(importer: importer),
           const SizedBox(height: 8),
           Wrap(
             spacing: 12,
@@ -288,5 +296,65 @@ class _SettingsPageState extends State<SettingsPage> {
         _exporting = false;
       });
     }
+  }
+}
+
+/// Read-only sync channel row. Blocked channels have no onTap handler: they
+/// render the explicit blocker note instead of invoking a missing network
+/// client.
+class _ChannelTile extends StatelessWidget {
+  const _ChannelTile({required this.channel});
+
+  final SyncChannel channel;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      leading: Icon(
+        channel.isAvailable
+            ? Icons.cloud_done_outlined
+            : Icons.cloud_off_outlined,
+        color: channel.isAvailable ? null : Colors.grey,
+      ),
+      title: Text(channel.label),
+      subtitle: Text(
+        channel.isAvailable ? channel.description : channel.blocker!,
+        style: const TextStyle(fontSize: 12),
+      ),
+      trailing: Text(
+        channel.isAvailable ? '已启用' : '待接入',
+        style: const TextStyle(color: Colors.grey, fontSize: 12),
+      ),
+      onTap: null,
+    );
+  }
+}
+
+/// Read-only third-party importer row. Service-backed importers are disabled
+/// placeholders with a blocker note; only the local bookmark HTML importer is
+/// reachable through the file picker below.
+class _ImporterTile extends StatelessWidget {
+  const _ImporterTile({required this.importer});
+
+  final ExternalImporter importer;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      leading: Icon(
+        importer.isAvailable ? Icons.library_books_outlined : Icons.block_outlined,
+        color: importer.isAvailable ? null : Colors.grey,
+      ),
+      title: Text(importer.label),
+      subtitle: Text(
+        importer.isAvailable ? importer.description : importer.blocker!,
+        style: const TextStyle(fontSize: 12),
+      ),
+      trailing: Text(
+        importer.isAvailable ? '本地文件' : '待接入',
+        style: const TextStyle(color: Colors.grey, fontSize: 12),
+      ),
+      onTap: null,
+    );
   }
 }
