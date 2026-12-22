@@ -48,6 +48,25 @@ git push origin main
 | `fix/*` | 缺陷修复 |
 | `release/*` | 版本发布准备 |
 
+## 未接入的同步渠道与第三方导入（占位，不发起网络请求）
+
+设置页「同步渠道 / 导入数据」中，以下条目为只读占位项，`onTap` 为空、不持有网络客户端；对应模型见 `app/lib/features/settings/sync_channels.dart`。
+
+| 条目 | 状态 | 阻塞点（接入前需要补齐） |
+|------|------|--------------------------|
+| 本机本地存储 | 已启用 | SQLite 本地优先，离线可用 |
+| Supabase 云端同步 | 已启用（代码路径） | 需配置 `SUPABASE_URL` / `SUPABASE_ANON_KEY`，并完成登录 |
+| WebDAV / 坚果云 | 待接入 | WebDAV 客户端、服务器地址与凭据；当前版本不发起 WebDAV 请求 |
+| S3 / Cloudflare R2 对象存储 | 待接入 | endpoint、bucket 与访问密钥；当前版本不发起 S3 / R2 请求 |
+| 局域网直连（LAN） | 待接入 | 局域网设备发现与对等连接的原生能力；当前版本不提供 LAN 传输 |
+| Obsidian 笔记库 | 待接入 | 本地 vault 路径扫描与 Markdown front matter 解析；当前仅支持通用 Markdown 文件导入 |
+| Notion 工作区 | 待接入 | Notion OAuth 与 API 集成；当前版本不发起 Notion 请求 |
+| Readwise 高亮 | 待接入 | Readwise API token；当前版本不发起 Readwise 请求 |
+| Pocket 收藏 | 待接入 | Pocket OAuth；当前版本不发起 Pocket 请求 |
+| Chrome / 浏览器书签 HTML | 本地文件 | 通过文件选择器导入本地导出的书签 HTML、CSV、TXT、Markdown |
+
+沙箱内无真机、无真实 Supabase 与 Stitch 运行时；自动化测试只覆盖本地 UI 与状态逻辑，不代表端到端网络同步已验证。
+
 ## 注意事项
 
 - 密钥、Supabase URL / anon key、模型 API Key 一律写入本地 `.env`，已在 `.gitignore` 排除；不要提交到仓库。
