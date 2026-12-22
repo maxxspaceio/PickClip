@@ -1,0 +1,372 @@
+<!DOCTYPE html><html lang="zh-CN"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ClipNote — 全局搜索与智能分类</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'light-primary': '#004AC6',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#2563EB',
+        'light-on-primary-container': '#EEEFFF',
+        'light-secondary': '#495C95',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#ACBFFF',
+        'light-on-secondary-container': '#394C84',
+        'light-tertiary': '#943700',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#BC4800',
+        'light-on-tertiary-container': '#FFEDE6',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FAF8FF',
+        'light-on-background': '#191B23',
+        'light-surface': '#FAF8FF',
+        'light-surface-dim': '#D9D9E5',
+        'light-surface-bright': '#FAF8FF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F3F3FE',
+        'light-surface-container': '#EDEDF9',
+        'light-surface-container-high': '#E7E7F3',
+        'light-surface-container-highest': '#E1E2ED',
+        'light-on-surface': '#191B23',
+        'light-surface-variant': '#DFE1F4',
+        'light-on-surface-variant': '#434655',
+        'light-outline': '#737686',
+        'light-outline-variant': '#C3C6D7',
+        'light-inverse-surface': '#2E3039',
+        'light-inverse-on-surface': '#F0F0FB',
+        'light-inverse-primary': '#B4C5FF',
+        'dark-primary': '#B4C5FF',
+        'dark-on-primary': '#002A78',
+        'dark-primary-container': '#2563EB',
+        'dark-on-primary-container': '#EEEFFF',
+        'dark-secondary': '#B4C5FF',
+        'dark-on-secondary': '#182D63',
+        'dark-secondary-container': '#33467E',
+        'dark-on-secondary-container': '#A4B6F5',
+        'dark-tertiary': '#FFB596',
+        'dark-on-tertiary': '#581E00',
+        'dark-tertiary-container': '#BC4800',
+        'dark-on-tertiary-container': '#FFEDE6',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#11131B',
+        'dark-on-background': '#E1E2ED',
+        'dark-surface': '#11131B',
+        'dark-surface-dim': '#11131B',
+        'dark-surface-bright': '#373942',
+        'dark-surface-container-lowest': '#0C0E16',
+        'dark-surface-container-low': '#191B23',
+        'dark-surface-container': '#1D1F27',
+        'dark-surface-container-high': '#282A32',
+        'dark-surface-container-highest': '#32343D',
+        'dark-on-surface': '#E1E2ED',
+        'dark-surface-variant': '#434655',
+        'dark-on-surface-variant': '#C3C6D7',
+        'dark-outline': '#8D90A0',
+        'dark-outline-variant': '#434655',
+        'dark-inverse-surface': '#E1E2ED',
+        'dark-inverse-on-surface': '#2E3039',
+        'dark-inverse-primary': '#0053DB',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Red Hat Display"', 'sans-serif'],
+        'headline': ['"Red Hat Display"', 'sans-serif'],
+        'title': ['"Commissioner"', 'sans-serif'],
+        'body': ['"Commissioner"', 'sans-serif'],
+        'label': ['"Commissioner"', 'sans-serif'],
+        'mono': ['"Reddit Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '180ms',
+        'surface-exit': '120ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Reddit+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; font-size: 18px; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col bg-light-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Shared Windows Desktop Titlebar -->
+    <header class="h-12 px-4 bg-light-surface-container-low border-b border-light-outline-variant flex items-center justify-between gap-4 sticky top-0 z-20">
+      <div class="flex items-center gap-3">
+        <div class="flex items-center gap-2">
+          <div class="w-7 h-7 rounded bg-light-primary text-light-on-primary flex items-center justify-center">
+            <span class="material-symbols-outlined">bookmarks</span>
+          </div>
+          <span class="font-headline text-title-md text-light-on-surface">ClipNote</span>
+        </div>
+        <span class="text-light-outline-variant">|</span>
+        <button type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-label text-label-md hover:bg-light-surface-container transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-light-on-surface-variant">folder_open</span>
+          <span>个人知识库</span>
+          <span class="material-symbols-outlined text-light-on-surface-variant">expand_more</span>
+        </button>
+        <div class="inline-flex items-center gap-1.5 px-2 py-1 rounded-sm bg-success-container text-on-success-container font-label text-label-sm">
+          <span class="material-symbols-outlined">cloud_done</span>
+          <span class="tabular-nums">已同步 · 10:42</span>
+        </div>
+      </div>
+
+      <div class="flex-1 max-w-md">
+        <button type="button" class="w-full px-3 py-1.5 rounded bg-light-surface-container-lowest border border-light-primary flex items-center justify-between gap-2 text-light-on-surface">
+          <span class="inline-flex items-center gap-2 font-body text-body-sm">
+            <span class="material-symbols-outlined text-light-primary">search</span>
+            <span>本地优先 冲突解决 CRDT</span>
+          </span>
+          <kbd class="px-1.5 py-0.5 rounded-sm bg-light-surface-container text-light-on-surface-variant font-mono text-mono-sm">Ctrl+K</kbd>
+        </button>
+      </div>
+
+      <div class="flex items-center gap-3">
+        <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container transition-colors duration-state-change">
+          <span class="material-symbols-outlined" aria-hidden="true">add</span>
+          <span data-design-text-token="label-md">新建剪藏</span>
+        </button>
+        <div class="flex items-center gap-1 pl-2 border-l border-light-outline-variant text-light-on-surface-variant">
+          <button type="button" aria-label="最小化" class="w-7 h-7 rounded hover:bg-light-surface-container flex items-center justify-center"><span class="material-symbols-outlined">remove</span></button>
+          <button type="button" aria-label="最大化" class="w-7 h-7 rounded hover:bg-light-surface-container flex items-center justify-center"><span class="material-symbols-outlined">crop_square</span></button>
+          <button type="button" aria-label="关闭" class="w-7 h-7 rounded hover:bg-light-error-container hover:text-light-on-error-container flex items-center justify-center"><span class="material-symbols-outlined">close</span></button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Workspace Grid -->
+    <div class="flex-1 grid grid-cols-12 min-h-[1024px]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+      <!-- Shared Left Navigation Rail -->
+      <aside class="col-span-2 min-h-[1024px] bg-light-surface-container-low border-r border-light-outline-variant p-3 flex flex-col gap-6" data-stitch-vh="min-h-[1024px]===min-h-screen">
+        <nav aria-label="主导航" class="flex flex-col gap-1">
+          <a href="#" class="px-2.5 py-2 rounded text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface font-label text-label-md flex items-center justify-between transition-colors duration-state-change">
+            <span class="inline-flex items-center gap-2">
+              <span class="material-symbols-outlined">inbox</span>
+              <span>全部剪藏</span>
+            </span>
+            <span class="font-mono text-mono-sm tabular-nums">1,248</span>
+          </a>
+          <a href="#" aria-current="page" class="px-2.5 py-2 rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-primary font-label text-label-md flex items-center justify-between">
+            <span class="inline-flex items-center gap-2">
+              <span class="material-symbols-outlined">manage_search</span>
+              <span>全局搜索与分类</span>
+            </span>
+          </a>
+          <a href="#" class="px-2.5 py-2 rounded text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface font-label text-label-md flex items-center justify-between transition-colors duration-state-change">
+            <span class="inline-flex items-center gap-2">
+              <span class="material-symbols-outlined">sync_alt</span>
+              <span>同步与导入导出</span>
+            </span>
+          </a>
+        </nav>
+
+        <div class="flex flex-col gap-1.5">
+          <div class="px-2.5 flex items-center justify-between">
+            <span class="font-label text-label-sm text-light-on-surface-variant">AI 智能分类</span>
+            <span class="material-symbols-outlined text-light-tertiary">auto_awesome</span>
+          </div>
+          <a href="#" class="px-2.5 py-1.5 rounded text-light-on-surface-variant hover:bg-light-surface-container font-body text-body-sm flex items-center justify-between">
+            <span>AI 工程与架构</span>
+            <span class="font-mono text-mono-sm tabular-nums">319</span>
+          </a>
+          <a href="#" class="px-2.5 py-1.5 rounded text-light-on-surface-variant hover:bg-light-surface-container font-body text-body-sm flex items-center justify-between">
+            <span>产品与交互设计</span>
+            <span class="font-mono text-mono-sm tabular-nums">286</span>
+          </a>
+          <a href="#" class="px-2.5 py-1.5 rounded text-light-on-surface-variant hover:bg-light-surface-container font-body text-body-sm flex items-center justify-between">
+            <span>本地优先与同步</span>
+            <span class="font-mono text-mono-sm tabular-nums">145</span>
+          </a>
+        </div>
+
+        <div class="mt-auto pt-3 border-t border-light-outline-variant flex flex-col gap-2 px-1">
+          <div class="flex items-center justify-between text-light-on-surface-variant font-body text-body-sm">
+            <span>向量索引状态</span>
+            <span class="font-mono text-mono-sm tabular-nums text-success">100%</span>
+          </div>
+          <p class="font-mono text-mono-sm text-light-on-surface-variant">SQLite FTS5 + HNSW</p>
+        </div>
+      </aside>
+
+      <!-- Main Search & Smart Filter Content -->
+      <main class="col-span-10 bg-light-surface p-8 flex flex-col gap-6">
+        <div class="max-w-5xl mx-auto w-full flex flex-col gap-6">
+
+          <!-- Search Hero Input & Mode Switch -->
+          <section class="flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+              <h1 class="font-headline text-headline-lg text-light-on-surface">全局搜索与智能分类</h1>
+              <div class="flex items-center gap-1 p-1 rounded bg-light-surface-container border border-light-outline-variant">
+                <button type="button" class="px-3 py-1 rounded-sm bg-light-surface-container-lowest text-light-primary font-label text-label-md">混合检索（语义 + 关键词）</button>
+                <button type="button" class="px-3 py-1 rounded-sm text-light-on-surface-variant hover:text-light-on-surface font-label text-label-md">仅全文精确匹配</button>
+              </div>
+            </div>
+
+            <div class="relative flex items-center">
+              <span class="absolute left-4 text-light-primary inline-flex items-center">
+                <span class="material-symbols-outlined">search</span>
+              </span>
+              <input type="search" value="本地优先 冲突解决 CRDT" aria-label="全局搜索输入框" class="w-full pl-11 pr-32 py-3 rounded-md bg-light-surface-container-lowest border border-light-primary text-light-on-surface font-body text-body-lg focus:outline-none focus:ring-2 focus:ring-light-primary">
+              <span class="absolute right-4 font-mono text-mono-sm text-light-on-surface-variant tabular-nums">18 条结果 · 14ms</span>
+            </div>
+
+            <!-- Multi-Faceted Filter Chips -->
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-label text-label-md text-light-on-surface-variant mr-1">来源平台：</span>
+              <button data-component-id="chip-filter-active" data-component-type="chip" data-component-variant="filter" type="button" aria-pressed="true" class="px-2.5 py-1 rounded-sm bg-light-primary text-light-on-primary font-label text-label-md">
+                <span data-design-text-token="label-md">全部 (18)</span>
+              </button>
+              <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="px-2.5 py-1 rounded-sm bg-light-surface-container-lowest text-light-on-surface-variant border border-light-outline-variant font-label text-label-md hover:bg-light-surface-container">
+                <span data-design-text-token="label-md">微信公众号 (7)</span>
+              </button>
+              <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="px-2.5 py-1 rounded-sm bg-light-surface-container-lowest text-light-on-surface-variant border border-light-outline-variant font-label text-label-md hover:bg-light-surface-container">
+                <span data-design-text-token="label-md">GitHub (5)</span>
+              </button>
+              <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="px-2.5 py-1 rounded-sm bg-light-surface-container-lowest text-light-on-surface-variant border border-light-outline-variant font-label text-label-md hover:bg-light-surface-container">
+                <span data-design-text-token="label-md">知乎 / X (6)</span>
+              </button>
+            </div>
+          </section>
+
+          <!-- Search Results List -->
+          <section class="flex flex-col gap-3">
+            <!-- Result 1 -->
+            <article class="p-4 rounded-md bg-light-surface-container-lowest border border-light-outline-variant hover:border-light-primary flex flex-col gap-2.5 transition-colors duration-state-change">
+              <div class="flex items-center justify-between gap-4">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="px-2 py-0.5 rounded-sm bg-light-surface-container text-light-primary font-label text-label-sm shrink-0">微信公众号</span>
+                  <h2 class="font-title text-title-md text-light-on-surface truncate">Local-First 软件架构：为什么你的笔记软件应该离线可用</h2>
+                </div>
+                <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums shrink-0">匹配度 96% · 昨天 21:15</span>
+              </div>
+              <p class="font-body text-body-md text-light-on-surface-variant">
+                ...在多端同步场景下，<mark class="bg-warning-container text-on-warning-container px-1 rounded-sm">CRDT</mark> 能够以无中心协调的方式完成<mark class="bg-warning-container text-on-warning-container px-1 rounded-sm">冲突解决</mark>，确保<mark class="bg-warning-container text-on-warning-container px-1 rounded-sm">本地优先</mark>数据库在断网恢复后自动收敛...
+              </p>
+              <div class="flex items-center justify-between gap-4 pt-1">
+                <div class="flex items-center gap-1.5">
+                  <span class="px-2 py-0.5 rounded-sm bg-light-surface-container-low text-light-on-surface-variant font-label text-label-sm">#本地优先</span>
+                  <span class="px-2 py-0.5 rounded-sm bg-light-surface-container-low text-light-on-surface-variant font-label text-label-sm">#同步引擎</span>
+                </div>
+                <span class="font-mono text-mono-sm text-light-primary truncate">https://mp.weixin.qq.com/s/k9x8Lp2mQ7wR</span>
+              </div>
+            </article>
+
+            <!-- Result 2 -->
+            <article class="p-4 rounded-md bg-light-surface-container-lowest border border-light-outline-variant hover:border-light-primary flex flex-col gap-2.5 transition-colors duration-state-change">
+              <div class="flex items-center justify-between gap-4">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="px-2 py-0.5 rounded-sm bg-light-surface-container text-light-on-surface font-label text-label-sm shrink-0">GitHub</span>
+                  <h2 class="font-title text-title-md text-light-on-surface truncate">automerge/automerge — 基于 JSON 的跨平台 CRDT 同步库</h2>
+                </div>
+                <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums shrink-0">匹配度 91% · 12-14</span>
+              </div>
+              <p class="font-body text-body-md text-light-on-surface-variant">
+                ...提供 Rust 核心与 WebAssembly / Windows 原生绑定，支持离线编辑后的增量二进制合并与历史版本回溯...
+              </p>
+              <div class="flex items-center justify-between gap-4 pt-1">
+                <div class="flex items-center gap-1.5">
+                  <span class="px-2 py-0.5 rounded-sm bg-light-surface-container-low text-light-on-surface-variant font-label text-label-sm">#Rust</span>
+                  <span class="px-2 py-0.5 rounded-sm bg-light-surface-container-low text-light-on-surface-variant font-label text-label-sm">#CRDT</span>
+                </div>
+                <span class="font-mono text-mono-sm text-light-primary truncate">https://github.com/automerge/automerge</span>
+              </div>
+            </article>
+
+            <!-- Result 3 -->
+            <article class="p-4 rounded-md bg-light-surface-container-lowest border border-light-outline-variant hover:border-light-primary flex flex-col gap-2.5 transition-colors duration-state-change">
+              <div class="flex items-center justify-between gap-4">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="px-2 py-0.5 rounded-sm bg-light-surface-container text-light-on-surface font-label text-label-sm shrink-0">知乎专栏</span>
+                  <h2 class="font-title text-title-md text-light-on-surface truncate">Obsidian Sync 与 WebDAV 方案深度对比：如何避免 Markdown 同步丢失</h2>
+                </div>
+                <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums shrink-0">匹配度 87% · 12-09</span>
+              </div>
+              <p class="font-body text-body-md text-light-on-surface-variant">
+                ...当两台设备同时修改同一篇剪藏的 YAML 标签时，基于文件时间戳的覆盖极易造成数据丢失，建议引入三路合并策略...
+              </p>
+              <div class="flex items-center justify-between gap-4 pt-1">
+                <div class="flex items-center gap-1.5">
+                  <span class="px-2 py-0.5 rounded-sm bg-light-surface-container-low text-light-on-surface-variant font-label text-label-sm">#Obsidian</span>
+                  <span class="px-2 py-0.5 rounded-sm bg-light-surface-container-low text-light-on-surface-variant font-label text-label-sm">#WebDAV</span>
+                </div>
+                <span class="font-mono text-mono-sm text-light-primary truncate">https://zhuanlan.zhihu.com/p/684920143</span>
+              </div>
+            </article>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+
+
+</body></html>
