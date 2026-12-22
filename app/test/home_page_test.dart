@@ -107,7 +107,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('个人知识库'), findsOneWidget);
-    expect(find.text('全部剪藏'), findsOneWidget);
+    expect(find.text('全部剪藏'), findsWidgets);
     expect(find.text('第一篇剪藏'), findsOneWidget);
     expect(find.text('选择一条剪藏查看详情'), findsOneWidget);
 

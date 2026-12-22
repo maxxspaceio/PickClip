@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+
 import '../theme.dart';
 
 /// Shared visual components reused across the four Stitch-aligned screens.
@@ -155,7 +156,6 @@ class AppCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: AppColors.surfaceLowest,
-      borderRadius: BorderRadius.circular(AppRadius.lg),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.lg),
         side: BorderSide(
@@ -207,10 +207,7 @@ class SourceBadge extends StatelessWidget {
             Icon(icon, size: 13, color: foreground),
             const SizedBox(width: AppSpacing.xs),
           ],
-          Text(
-            label,
-            style: AppTextStyles.labelSm.copyWith(color: foreground),
-          ),
+          Text(label, style: AppTextStyles.labelSm.copyWith(color: foreground)),
         ],
       ),
     );
@@ -255,8 +252,11 @@ class TagChip extends StatelessWidget {
             const SizedBox(width: AppSpacing.xs),
             GestureDetector(
               onTap: onRemove,
-              child: const Icon(Icons.close, size: 14,
-                  color: AppColors.onSurfaceVariant),
+              child: const Icon(
+                Icons.close,
+                size: 14,
+                color: AppColors.onSurfaceVariant,
+              ),
             ),
           ],
         ],
@@ -328,12 +328,9 @@ class RailNavItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final foreground = active
-        ? AppColors.primary
-        : AppColors.onSurfaceVariant;
+    final foreground = active ? AppColors.primary : AppColors.onSurfaceVariant;
     return Material(
       color: active ? AppColors.surfaceLowest : Colors.transparent,
-      borderRadius: BorderRadius.circular(AppRadius.md),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.md),
         side: active
@@ -362,8 +359,9 @@ class RailNavItem extends StatelessWidget {
               if (count != null)
                 Text(
                   count!,
-                  style: AppTextStyles.monoSm
-                      .copyWith(color: AppColors.onSurfaceVariant),
+                  style: AppTextStyles.monoSm.copyWith(
+                    color: AppColors.onSurfaceVariant,
+                  ),
                 ),
             ],
           ),
@@ -394,8 +392,9 @@ class RailSectionHeader extends StatelessWidget {
         children: [
           Text(
             label,
-            style: AppTextStyles.labelSm
-                .copyWith(color: AppColors.onSurfaceVariant),
+            style: AppTextStyles.labelSm.copyWith(
+              color: AppColors.onSurfaceVariant,
+            ),
           ),
           ?trailing,
         ],
@@ -439,10 +438,7 @@ class StatusBadge extends StatelessWidget {
         children: [
           Icon(icon, size: 13, color: foreground),
           const SizedBox(width: AppSpacing.xs),
-          Text(
-            label,
-            style: AppTextStyles.labelSm.copyWith(color: foreground),
-          ),
+          Text(label, style: AppTextStyles.labelSm.copyWith(color: foreground)),
         ],
       ),
     );
