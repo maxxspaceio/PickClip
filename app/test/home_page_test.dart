@@ -88,6 +88,37 @@ void main() {
     store.dispose();
   });
 
+  testWidgets('wide layout renders sidebar, list and detail pane',
+      (tester) async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    await repo.add(_item('item-1', '第一篇剪藏'));
+    await repo.add(_item('item-2', '第二篇剪藏'));
+
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(MaterialApp(home: HomePage(store: store)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('个人知识库'), findsOneWidget);
+    expect(find.text('全部剪藏'), findsOneWidget);
+    expect(find.text('第一篇剪藏'), findsOneWidget);
+    expect(find.text('选择一条剪藏查看详情'), findsOneWidget);
+
+    await tester.tap(find.text('第一篇剪藏'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('选择一条剪藏查看详情'), findsNothing);
+    expect(find.text('详情'), findsOneWidget);
+    store.dispose();
+  });
+
   testWidgets('clipped items render as tiles', (tester) async {
     final local = _FakeLocalStore();
     final repo = ItemRepository(local: local);

@@ -159,6 +159,56 @@ void main() {
     expect(store.activeCollection, isNull);
   });
 
+  ClipItem sourceItem(
+    String id, {
+    String? siteName,
+    String? deviceSource,
+  }) {
+    return ClipItem(
+      id: id,
+      userId: 'local-user',
+      canonicalUrl: 'https://example.com/$id',
+      url: 'https://example.com/$id',
+      title: '文章 $id',
+      siteName: siteName,
+      deviceSource: deviceSource,
+      clippedAt: _now,
+      createdAt: _now,
+      updatedAt: _now,
+    );
+  }
+
+  test('source filter narrows the list by site name or device source',
+      () async {
+    final local = _FakeLocalStore();
+    await local.saveItems([
+      sourceItem('a', siteName: 'GitHub'),
+      sourceItem('b', siteName: '知乎专栏'),
+      sourceItem('c', deviceSource: 'ios-share'),
+    ]);
+    final repo = _CountingRepository(local: local, remote: _FakeRemote());
+    final store = ClipStore(repository: repo);
+    await store.load();
+
+    expect(store.filtered.map((e) => e.id).toSet(), {'a', 'b', 'c'});
+    expect(store.sourceCounts['GitHub'], 1);
+    expect(store.sourceCounts['ios-share'], 1);
+
+    store.setSourceFilter('GitHub');
+    expect(store.activeSource, 'GitHub');
+    expect(store.filtered.map((e) => e.id).toSet(), {'a'});
+
+    // Blank / null source clears the filter.
+    store.setSourceFilter('   ');
+    expect(store.activeSource, isNull);
+    expect(store.filtered.map((e) => e.id).toSet(), {'a', 'b', 'c'});
+
+    store.setSourceFilter('ios-share');
+    store.clearFilters();
+    expect(store.activeSource, isNull);
+    expect(store.filtered.map((e) => e.id).toSet(), {'a', 'b', 'c'});
+  });
+
   test('load reconciles revisions only once; fetchAll already reconciles',
       () async {
     final local = _FakeLocalStore();

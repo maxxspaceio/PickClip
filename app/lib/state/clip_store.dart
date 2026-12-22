@@ -87,6 +87,10 @@ class ClipStore extends ChangeNotifier {
   String? _activeTag;
   String? _activeCollection;
 
+  /// Active source filter (site name or capture device source), applied on
+  /// top of the tag / collection filters.
+  String? _activeSource;
+
   /// Semantic hits from the last RPC search, itemId -> similarity.
   final Map<String, double> _semanticMatches = {};
   /// Local FTS5 hits from the last debounced search, in rank order.
@@ -107,6 +111,7 @@ class ClipStore extends ChangeNotifier {
 
   String? get activeTag => _activeTag;
   String? get activeCollection => _activeCollection;
+  String? get activeSource => _activeSource;
 
   List<ClipItem> get filtered {
     final keyword = _repository.search(_items, _query);
@@ -135,7 +140,23 @@ class ClipStore extends ChangeNotifier {
     if (collection != null) {
       result = result.where((e) => e.collectionIds.contains(collection)).toList();
     }
+    final activeSource = _activeSource;
+    if (activeSource != null) {
+      result = result
+          .where((e) => sourceLabel(e) == activeSource)
+          .toList();
+    }
     return result;
+  }
+
+  /// Human-readable source label for an item: prefers the site name, then
+  /// the capture device source, then a neutral fallback.
+  static String sourceLabel(ClipItem item) {
+    final site = item.siteName?.trim();
+    if (site != null && site.isNotEmpty) return site;
+    final device = item.deviceSource?.trim();
+    if (device != null && device.isNotEmpty) return device;
+    return '未标注来源';
   }
 
   /// Selects the tag used to narrow the home list; null clears the tag filter.
@@ -154,11 +175,25 @@ class ClipStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Clears both tag and collection filters.
+  /// Selects the source (site name / device source) used to narrow the
+  /// home list; null clears the source filter.
+  void setSourceFilter(String? source) {
+    final next = _normalizeFilter(source);
+    if (_activeSource == next) return;
+    _activeSource = next;
+    notifyListeners();
+  }
+
+  /// Clears tag, collection and source filters.
   void clearFilters() {
-    if (_activeTag == null && _activeCollection == null) return;
+    if (_activeTag == null &&
+        _activeCollection == null &&
+        _activeSource == null) {
+      return;
+    }
     _activeTag = null;
     _activeCollection = null;
+    _activeSource = null;
     notifyListeners();
   }
 
@@ -462,6 +497,18 @@ class ClipStore extends ChangeNotifier {
       for (final tag in item.tagIds) {
         counts[tag] = (counts[tag] ?? 0) + 1;
       }
+    }
+    return counts;
+  }
+
+  /// Distinct source labels with occurrence counts, for the sidebar source
+  /// filter. Order follows first appearance in the library.
+  Map<String, int> get sourceCounts {
+    final counts = <String, int>{};
+    for (final item in _items) {
+      if (item.isDeleted) continue;
+      final label = sourceLabel(item);
+      counts[label] = (counts[label] ?? 0) + 1;
     }
     return counts;
   }
