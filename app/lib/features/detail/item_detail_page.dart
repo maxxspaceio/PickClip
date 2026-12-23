@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../app/ui/pick_components.dart';
 import '../../core/utils/share_text.dart';
 import '../../data/models/attachment.dart';
 import '../../data/models/clip_item.dart';
@@ -11,10 +13,20 @@ import '../../state/clip_store.dart';
 import 'highlight_selection.dart';
 
 class ItemDetailPage extends StatefulWidget {
-  const ItemDetailPage({super.key, required this.store, required this.itemId});
+  const ItemDetailPage({
+    super.key,
+    required this.store,
+    required this.itemId,
+    this.embedded = false,
+  });
 
   final ClipStore store;
   final String itemId;
+
+  /// When true the page is embedded in the wide three-pane workspace: no
+  /// AppBar, the reader toolbar doubles as the top bar. When false (pushed
+  /// route) an AppBar with back navigation is shown.
+  final bool embedded;
 
   @override
   State<ItemDetailPage> createState() => _ItemDetailPageState();
@@ -31,6 +43,9 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
   /// Latest selected plain text in the body, used by the context-menu
   /// "高亮选中" action.
   SelectedContent? _selectedContent;
+
+  /// Toggles between the rendered article and the raw source/Markdown view.
+  bool _showSource = false;
 
   /// Highlight color swatches offered in the add dialog.
   static const _colors = {
@@ -79,8 +94,8 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
   }
 
   /// Dialog to add a highlight: quote (required), optional context, color.
-  /// [initialQuote] / [initialContext] prefill the fields when the dialog is
-  /// opened from a body selection.
+  /// [initialQuote] / [initialContext] prefill the fields when opened from a
+  /// body selection.
   Future<void> _addHighlight({
     String? initialQuote,
     String? initialContext,
@@ -305,6 +320,65 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
     );
   }
 
+  /// Dialog to add a tag; comma-separated input, deduped against existing.
+  Future<void> _addTag() async {
+    final item = _item;
+    if (item == null) return;
+    final controller = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('添加标签'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            decoration: const InputDecoration(
+              hintText: '输入标签，多个用逗号分隔',
+              border: OutlineInputBorder(),
+            ),
+            onSubmitted: (_) => _submitTags(dialogContext, item, controller),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => _submitTags(dialogContext, item, controller),
+              child: const Text('添加'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<void> _submitTags(
+    BuildContext dialogContext,
+    ClipItem item,
+    TextEditingController controller,
+  ) async {
+    final incoming = controller.text
+        .split(RegExp(r'[，,、]'))
+        .map((t) => t.trim())
+        .where((t) => t.isNotEmpty);
+    final merged = <String>{...item.tagIds, ...incoming}.toList();
+    await widget.store.setItemTags(item.id, merged);
+    if (dialogContext.mounted) Navigator.pop(dialogContext);
+    await _load();
+  }
+
+  Future<void> _removeTag(String tag) async {
+    final item = _item;
+    if (item == null) return;
+    await widget.store.setItemTags(
+      item.id,
+      item.tagIds.where((t) => t != tag).toList(),
+    );
+    await _load();
+  }
+
   /// Bottom sheet listing past revisions with a restore action.
   Future<void> _showHistory() async {
     final item = _item;
@@ -394,6 +468,21 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
     );
   }
 
+  /// Opens the original URL in the system browser; falls back to copying.
+  Future<void> _openOriginal(ClipItem target) async {
+    final uri = Uri.tryParse(target.url);
+    if (uri == null) return;
+    try {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      await Clipboard.setData(ClipboardData(text: target.url));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('无法打开浏览器，已复制原网址')),
+      );
+    }
+  }
+
   Future<void> _confirmDelete(ClipItem target) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -415,7 +504,57 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
     if (confirmed != true) return;
     await widget.store.delete(target.id);
     if (!mounted) return;
-    context.pop();
+    if (widget.embedded) {
+      // Embedded in the workspace: stay on the pane and show the missing state.
+      await _load();
+    } else {
+      context.pop();
+    }
+  }
+
+  /// Word count: prefer stored value, otherwise count non-whitespace chars.
+  int _wordCount(ClipItem item) {
+    if (item.wordCount != null && item.wordCount! > 0) return item.wordCount!;
+    final text = item.content ?? '';
+    return text.replaceAll(RegExp(r'\s'), '').length;
+  }
+
+  /// Reading minutes: prefer stored value, otherwise ~400 CJK chars/min.
+  int _readingMinutes(ClipItem item) {
+    if (item.readingMinutes != null && item.readingMinutes! > 0) {
+      return item.readingMinutes!;
+    }
+    final count = _wordCount(item);
+    return (count / 400).ceil().clamp(1, 999);
+  }
+
+  String _fullDate(DateTime value) {
+    final l = value.toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${l.year}-${two(l.month)}-${two(l.day)} ${two(l.hour)}:${two(l.minute)}';
+  }
+
+  /// Builds the YAML Frontmatter block shown at the end of the article.
+  String _frontmatter(ClipItem item) {
+    String quote(String? v) =>
+        '"${(v ?? '').replaceAll('"', '\\"')}"';
+    final lines = <String>[
+      '---',
+      'title: ${quote(item.title)}',
+      'source: ${quote(item.url)}',
+    ];
+    if (item.author != null && item.author!.isNotEmpty) {
+      lines.add('author: ${quote(item.author)}');
+    }
+    if (item.categoryPath != null && item.categoryPath!.isNotEmpty) {
+      lines.add('category: ${quote(item.categoryPath)}');
+    }
+    if (item.tagIds.isNotEmpty) {
+      lines.add('tags: [${item.tagIds.map(quote).join(', ')}]');
+    }
+    lines.add('clipped_at: "${_fullDate(item.clippedAt)}"');
+    lines.add('---');
+    return lines.join('\n');
   }
 
   Widget _buildMissingState() {
@@ -434,10 +573,11 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              TextButton(
-                onPressed: () => context.pop(),
-                child: const Text('返回'),
-              ),
+              if (!widget.embedded)
+                TextButton(
+                  onPressed: () => context.pop(),
+                  child: const Text('返回'),
+                ),
               if (_loadFailed) ...[
                 const SizedBox(width: 8),
                 FilledButton(onPressed: _load, child: const Text('重试')),
@@ -449,220 +589,492 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
     );
   }
 
+  /// Stitch reader toolbar: URL + copy on the left, source toggle / open
+  /// original on the right; embedded mode also carries history/delete.
+  Widget _buildReaderToolbar(ClipItem item) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.lg,
+        vertical: AppSpacing.sm,
+      ),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: AppColors.outlineVariant)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.link, size: 18, color: AppColors.primary),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(
+              item.url,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.monoSm.copyWith(color: AppColors.primary),
+            ),
+          ),
+          AppIconButton(
+            icon: Icons.content_copy,
+            tooltip: '复制原网址',
+            onPressed: () => _copyLink(item),
+          ),
+          const SizedBox(width: AppSpacing.xs),
+          _ToolbarButton(
+            icon: Icons.code,
+            label: _showSource ? '返回正文' : '查看源码',
+            onPressed: () => setState(() => _showSource = !_showSource),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          _ToolbarButton(
+            icon: Icons.open_in_new,
+            label: '打开原网页',
+            onPressed: () => _openOriginal(item),
+          ),
+          if (widget.embedded) ...[
+            const SizedBox(width: AppSpacing.sm),
+            AppIconButton(
+              icon: Icons.history,
+              tooltip: '历史版本',
+              onPressed: _showHistory,
+            ),
+            AppIconButton(
+              icon: Icons.delete_outline,
+              tooltip: '删除',
+              onPressed: () => _confirmDelete(item),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSummaryCard(ClipItem item) {
+    final excerpt = item.excerpt?.trim() ?? '';
+    if (excerpt.isEmpty) return const SizedBox.shrink();
+    final lines = excerpt
+        .split('\n')
+        .map((l) => l.trim())
+        .where((l) => l.isNotEmpty)
+        .toList();
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceLow,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(color: AppColors.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.auto_awesome, size: 18, color: AppColors.tertiary),
+              const SizedBox(width: AppSpacing.sm),
+              Text('AI 自动概要', style: AppTextStyles.titleSm),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          if (lines.length > 1)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final line in lines)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.only(top: 2),
+                          child: Text('• ', style: AppTextStyles.bodyMd),
+                        ),
+                        Expanded(
+                          child: Text(line, style: AppTextStyles.bodyMd),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            )
+          else
+            Text(lines.first, style: AppTextStyles.bodyMd),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTagsRow(ClipItem item) {
+    return Wrap(
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.xs,
+      children: [
+        for (final tag in item.tagIds)
+          TagChip(
+            label: '#$tag',
+            onRemove: () => _removeTag(tag),
+          ),
+        Material(
+          color: AppColors.surfaceLowest,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadius.sm),
+            side: const BorderSide(color: AppColors.outlineVariant),
+          ),
+          child: InkWell(
+            onTap: _addTag,
+            borderRadius: BorderRadius.circular(AppRadius.sm),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: AppSpacing.xs / 2,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.add, size: 15, color: AppColors.primary),
+                  const SizedBox(width: AppSpacing.xs),
+                  Text('添加标签',
+                      style: AppTextStyles.labelMd
+                          .copyWith(color: AppColors.primary)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSectionHeader(String label, {Widget? trailing}) {
+    return Row(
+      children: [
+        Text(label, style: AppTextStyles.titleSm),
+        const Spacer(),
+        ?trailing,
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final item = _item;
+    final hasExcerpt = item?.excerpt?.trim().isNotEmpty ?? false;
+    final body = _loading
+        ? const Center(child: CircularProgressIndicator())
+        : (item == null || _loadFailed)
+            ? _buildMissingState()
+            : Column(
+                children: [
+                  _buildReaderToolbar(item),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.section,
+                        vertical: AppSpacing.xl,
+                      ),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 720),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // Category badge + provenance line
+                              Wrap(
+                                spacing: AppSpacing.sm,
+                                runSpacing: AppSpacing.xs,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  if (item.categoryPath != null &&
+                                      item.categoryPath!.isNotEmpty)
+                                    SourceBadge(
+                                      label: '分类：${item.categoryPath}',
+                                      icon: Icons.auto_awesome,
+                                      tertiary: true,
+                                    ),
+                                  Text(
+                                    '剪藏于 ${_fullDate(item.clippedAt)} · '
+                                    '${_wordCount(item)} 字 · '
+                                    '约 ${_readingMinutes(item)} 分钟',
+                                    style: AppTextStyles.monoSm.copyWith(
+                                      color: AppColors.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: AppSpacing.md),
+                              Text(item.title, style: AppTextStyles.headlineLg),
+                              const SizedBox(height: AppSpacing.md),
+                              _buildTagsRow(item),
+                              const SizedBox(height: AppSpacing.xl),
+                              _buildSummaryCard(item),
+                              if (hasExcerpt)
+                                const SizedBox(height: AppSpacing.xl),
+                              // Article body / raw source
+                              if (_showSource)
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.all(AppSpacing.lg),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.surfaceLow,
+                                    borderRadius:
+                                        BorderRadius.circular(AppRadius.md),
+                                    border: Border.all(
+                                        color: AppColors.outlineVariant),
+                                  ),
+                                  child: SelectableText(
+                                    item.content ?? '',
+                                    style: AppTextStyles.monoMd,
+                                  ),
+                                )
+                              else
+                                SelectionArea(
+                                  onSelectionChanged: (content) {
+                                    _selectedContent = content;
+                                  },
+                                  contextMenuBuilder:
+                                      (context, selectableRegionState) {
+                                    final items = List<ContextMenuButtonItem>.from(
+                                        selectableRegionState
+                                            .contextMenuButtonItems);
+                                    items.add(ContextMenuButtonItem(
+                                      label: '高亮选中',
+                                      onPressed: () {
+                                        selectableRegionState.hideToolbar();
+                                        _highlightSelected();
+                                      },
+                                    ));
+                                    return AdaptiveTextSelectionToolbar.buttonItems(
+                                      anchors: selectableRegionState
+                                          .contextMenuAnchors,
+                                      buttonItems: items,
+                                    );
+                                  },
+                                  child: Text(
+                                    item.content ?? '',
+                                    style: AppTextStyles.bodyLg,
+                                  ),
+                                ),
+                              const SizedBox(height: AppSpacing.xl),
+                              // Frontmatter block
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(AppSpacing.lg),
+                                decoration: BoxDecoration(
+                                  color: AppColors.surfaceLow,
+                                  borderRadius:
+                                      BorderRadius.circular(AppRadius.md),
+                                  border: Border.all(
+                                      color: AppColors.outlineVariant),
+                                ),
+                                child: SelectableText(
+                                  _frontmatter(item),
+                                  style: AppTextStyles.monoMd,
+                                ),
+                              ),
+                              const SizedBox(height: AppSpacing.section),
+                              // Collections
+                              _buildSectionHeader(
+                                '集合',
+                                trailing: TextButton.icon(
+                                  onPressed: _editCollections,
+                                  icon: const Icon(Icons.edit_outlined, size: 18),
+                                  label: const Text('编辑'),
+                                ),
+                              ),
+                              const SizedBox(height: AppSpacing.sm),
+                              if (item.collectionIds.isNotEmpty)
+                                Wrap(
+                                  spacing: AppSpacing.sm,
+                                  runSpacing: AppSpacing.xs,
+                                  children: item.collectionIds
+                                      .map((c) => TagChip(
+                                            label: c,
+                                            active: true,
+                                          ))
+                                      .toList(),
+                                )
+                              else
+                                const Text('还没有加入集合',
+                                    style: TextStyle(color: Colors.grey)),
+                              const SizedBox(height: AppSpacing.section),
+                              // Highlights
+                              _buildSectionHeader(
+                                '高亮',
+                                trailing: TextButton.icon(
+                                  onPressed: _addHighlight,
+                                  icon: const Icon(Icons.format_quote, size: 18),
+                                  label: const Text('添加'),
+                                ),
+                              ),
+                              const SizedBox(height: AppSpacing.sm),
+                              if (_highlights.isEmpty)
+                                const Text(
+                                    '还没有高亮：在正文中长按选中文字，点「高亮选中」即可，也可手动粘贴原文添加。',
+                                    style: TextStyle(color: Colors.grey))
+                              else
+                                for (final h in _highlights)
+                                  Container(
+                                    margin: const EdgeInsets.only(
+                                        bottom: AppSpacing.sm),
+                                    padding: const EdgeInsets.all(AppSpacing.lg),
+                                    decoration: BoxDecoration(
+                                      color: _colors[h.color] ??
+                                          _colors['yellow'],
+                                      borderRadius:
+                                          BorderRadius.circular(AppRadius.md),
+                                    ),
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(h.quote,
+                                                  style: const TextStyle(
+                                                      fontStyle:
+                                                          FontStyle.italic)),
+                                              if (h.context != null &&
+                                                  h.context!.isNotEmpty)
+                                                Padding(
+                                                  padding:
+                                                      const EdgeInsets.only(
+                                                          top: AppSpacing.xs),
+                                                  child: Text(
+                                                    h.context!,
+                                                    style: const TextStyle(
+                                                        fontSize: 12,
+                                                        color: Colors.grey),
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                        IconButton(
+                                          icon: const Icon(Icons.close, size: 18),
+                                          tooltip: '删除高亮',
+                                          onPressed: () =>
+                                              _deleteHighlight(h),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                              const SizedBox(height: AppSpacing.section),
+                              // Attachments
+                              _buildSectionHeader(
+                                '附件',
+                                trailing: TextButton.icon(
+                                  onPressed:
+                                      _attaching ? null : _pickAttachment,
+                                  icon: _attaching
+                                      ? const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                              strokeWidth: 2),
+                                        )
+                                      : const Icon(Icons.attach_file, size: 18),
+                                  label: const Text('添加'),
+                                ),
+                              ),
+                              const SizedBox(height: AppSpacing.sm),
+                              if (_attachments.isEmpty)
+                                const Text('还没有附件，可添加截图、图片或文件。',
+                                    style: TextStyle(color: Colors.grey))
+                              else
+                                for (final a in _attachments)
+                                  ListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    leading: Icon(
+                                      a.kind == 'image'
+                                          ? Icons.image_outlined
+                                          : Icons.insert_drive_file_outlined,
+                                    ),
+                                    title: Text(a.fileName ?? '未命名文件',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis),
+                                    subtitle: Text([
+                                      if (a.mimeType != null &&
+                                          a.mimeType!.isNotEmpty)
+                                        a.mimeType!,
+                                      if (a.sizeBytes != null)
+                                        AttachmentPaths.formatSize(a.sizeBytes),
+                                      if (!a.isUploaded) '本地未上传',
+                                    ].join(' · ')),
+                                    trailing: IconButton(
+                                      icon: const Icon(Icons.close, size: 18),
+                                      tooltip: '删除附件',
+                                      onPressed: () => _deleteAttachment(a),
+                                    ),
+                                  ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+
+    if (widget.embedded) {
+      return Scaffold(body: body);
+    }
     return Scaffold(
       appBar: AppBar(
         title: const Text('详情'),
         actions: [
-          if (item != null)
-            IconButton(
-              tooltip: '复制链接',
-              onPressed: () => _copyLink(item),
-              icon: const Icon(Icons.copy_all_outlined),
-            ),
-          if (item != null)
-            IconButton(
-              tooltip: '历史版本',
-              onPressed: _showHistory,
-              icon: const Icon(Icons.history),
-            ),
-          if (item != null)
-            IconButton(
-              tooltip: '删除',
-              onPressed: () => _confirmDelete(item),
-              icon: const Icon(Icons.delete_outline),
-            ),
+          IconButton(
+            tooltip: '历史版本',
+            onPressed: _showHistory,
+            icon: const Icon(Icons.history),
+          ),
+          IconButton(
+            tooltip: '删除',
+            onPressed: () => _confirmDelete(item!),
+            icon: const Icon(Icons.delete_outline),
+          ),
         ],
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : (item == null || _loadFailed)
-              ? _buildMissingState()
-              : ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                Text(item.title,
-                    style: Theme.of(context).textTheme.headlineSmall),
-                const SizedBox(height: 8),
-                Text(item.url,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(context).colorScheme.primary,
-                        )),
-                const SizedBox(height: 12),
-                if (item.siteName != null)
-                  Text('站点：${item.siteName}'),
-                if (item.author != null) Text('作者：${item.author}'),
-                Text('剪藏时间：${item.clippedAt.toLocal()}'),
-                if (item.categoryPath != null)
-                  Text('分类：${item.categoryPath}'),
-                const SizedBox(height: 12),
-                if (item.tagIds.isNotEmpty)
-                  Wrap(
-                    spacing: 8,
-                    children: item.tagIds.map((t) => Chip(label: Text(t))).toList(),
-                  ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    const Text('集合',
-                        style: TextStyle(fontWeight: FontWeight.w600)),
-                    const Spacer(),
-                    TextButton.icon(
-                      onPressed: _editCollections,
-                      icon: const Icon(Icons.edit_outlined, size: 18),
-                      label: const Text('编辑'),
-                    ),
-                  ],
-                ),
-                if (item.collectionIds.isNotEmpty)
-                  Wrap(
-                    spacing: 8,
-                    children: item.collectionIds
-                        .map((c) => Chip(
-                              avatar: const Icon(Icons.folder_outlined, size: 16),
-                              label: Text(c),
-                            ))
-                        .toList(),
-                  )
-                else
-                  const Text('还没有加入集合',
-                      style: TextStyle(color: Colors.grey)),
-                if (item.excerpt != null && item.excerpt!.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  Text('摘要', style: Theme.of(context).textTheme.titleMedium),
-                  Text(item.excerpt!),
-                ],
-                if (item.content != null && item.content!.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  Text('正文', style: Theme.of(context).textTheme.titleMedium),
-                  SelectionArea(
-                    onSelectionChanged: (content) {
-                      _selectedContent = content;
-                    },
-                    contextMenuBuilder: (context, selectableRegionState) {
-                      final items = List<ContextMenuButtonItem>.from(
-                          selectableRegionState.contextMenuButtonItems);
-                      items.add(ContextMenuButtonItem(
-                        label: '高亮选中',
-                        onPressed: () {
-                          selectableRegionState.hideToolbar();
-                          _highlightSelected();
-                        },
-                      ));
-                      return AdaptiveTextSelectionToolbar.buttonItems(
-                        anchors: selectableRegionState.contextMenuAnchors,
-                        buttonItems: items,
-                      );
-                    },
-                    child: Text(item.content!),
-                  ),
-                ],
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    const Text('高亮',
-                        style: TextStyle(fontWeight: FontWeight.w600)),
-                    const Spacer(),
-                    TextButton.icon(
-                      onPressed: _addHighlight,
-                      icon: const Icon(Icons.format_quote, size: 18),
-                      label: const Text('添加'),
-                    ),
-                  ],
-                ),
-                if (_highlights.isEmpty)
-                  const Text('还没有高亮：在正文中长按选中文字，点「高亮选中」即可，也可手动粘贴原文添加。',
-                      style: TextStyle(color: Colors.grey))
-                else
-                  for (final h in _highlights)
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: _colors[h.color] ?? _colors['yellow'],
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(h.quote,
-                                    style: const TextStyle(
-                                        fontStyle: FontStyle.italic)),
-                                if (h.context != null &&
-                                    h.context!.isNotEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 4),
-                                    child: Text(
-                                      h.context!,
-                                      style: const TextStyle(
-                                          fontSize: 12, color: Colors.grey),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.close, size: 18),
-                            tooltip: '删除高亮',
-                            onPressed: () => _deleteHighlight(h),
-                          ),
-                        ],
-                      ),
-                    ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    const Text('附件',
-                        style: TextStyle(fontWeight: FontWeight.w600)),
-                    const Spacer(),
-                    TextButton.icon(
-                      onPressed: _attaching ? null : _pickAttachment,
-                      icon: _attaching
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.attach_file, size: 18),
-                      label: const Text('添加'),
-                    ),
-                  ],
-                ),
-                if (_attachments.isEmpty)
-                  const Text('还没有附件，可添加截图、图片或文件。',
-                      style: TextStyle(color: Colors.grey))
-                else
-                  for (final a in _attachments)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(
-                        a.kind == 'image'
-                            ? Icons.image_outlined
-                            : Icons.insert_drive_file_outlined,
-                      ),
-                      title: Text(a.fileName ?? '未命名文件',
-                          maxLines: 1, overflow: TextOverflow.ellipsis),
-                      subtitle: Text([
-                        if (a.mimeType != null && a.mimeType!.isNotEmpty)
-                          a.mimeType!,
-                        if (a.sizeBytes != null)
-                          AttachmentPaths.formatSize(a.sizeBytes),
-                        if (!a.isUploaded) '本地未上传',
-                      ].join(' · ')),
-                      trailing: IconButton(
-                        icon: const Icon(Icons.close, size: 18),
-                        tooltip: '删除附件',
-                        onPressed: () => _deleteAttachment(a),
-                      ),
-                    ),
-              ],
-            ),
+      body: body,
+    );
+  }
+}
+
+/// Compact toolbar button used in the reader toolbar (Stitch surface chip).
+class _ToolbarButton extends StatelessWidget {
+  const _ToolbarButton({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.surfaceContainer,
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: AppSpacing.xs + 2,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 16, color: AppColors.onSurface),
+              const SizedBox(width: AppSpacing.xs),
+              Text(label, style: AppTextStyles.labelMd),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

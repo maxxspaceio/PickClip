@@ -634,7 +634,11 @@ class _DetailPane extends StatelessWidget {
         ),
       );
     }
-    return ItemDetailPage(store: store, itemId: selectedId!);
+    return ItemDetailPage(
+      store: store,
+      itemId: selectedId!,
+      embedded: true,
+    );
   }
 }
 

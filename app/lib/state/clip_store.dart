@@ -568,6 +568,16 @@ class ClipStore extends ChangeNotifier {
     await load();
   }
 
+  /// Sets the tags attached to an item, persisting through the repository
+  /// (tags are stored on the item row and synced remotely when signed in).
+  Future<void> setItemTags(String itemId, List<String> tags) async {
+    final item = await _repository.getById(itemId);
+    if (item == null) return;
+    final normalized = normalizeCollectionNames(tags);
+    await _repository.update(item.copyWith(tagIds: normalized));
+    await load();
+  }
+
   /// Active highlights for an item, newest first.
   Future<List<Highlight>> listHighlights(String itemId) =>
       _repository.listHighlights(itemId);

@@ -115,7 +115,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('选择一条剪藏查看详情'), findsNothing);
-    expect(find.text('详情'), findsOneWidget);
+    // Embedded reader toolbar renders the Stitch-style open-original action.
+    expect(find.text('打开原网页'), findsOneWidget);
     store.dispose();
   });
 

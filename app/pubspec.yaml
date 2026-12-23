@@ -18,6 +18,9 @@ dependencies:
   # Navigation
   go_router: ^14.6.0
 
+  # Open original URL in the system browser
+  url_launcher: ^6.3.2
+
   # Local settings / lightweight cache
   shared_preferences: ^2.3.4
 
