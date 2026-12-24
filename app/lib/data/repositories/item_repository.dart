@@ -23,27 +23,46 @@ class ItemRepository {
   final LocalStore _local;
   final RemoteItemStore? _remote;
 
+  /// Whether a remote store is attached (signed-in sync enabled).
+  RemoteItemStore? get remote => _remote;
+
   /// Last remote failure, for diagnostics in the settings screen. Null when
   /// the last operation succeeded or no remote call was attempted.
   Object? lastError;
 
+  Future<List<ClipItem>> fetchLocal() async {
+    final cached = (await _local.loadItems())
+        .where((e) => !e.isDeleted)
+        .toList();
+    cached.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    return cached;
+  }
+
   Future<List<ClipItem>> fetchAll() async {
     if (_remote != null) {
       try {
-        final remoteItems = await _remote.fetchItems();
+        // Incremental pull: only rows changed after the local cursor, unless
+        // the local cache is empty (first sync after install / fresh device).
+        final localCursor = await _local.latestUpdatedAtMs();
+        final remoteItems = await _remote.fetchItems(sinceMs: localCursor == 0 ? null : localCursor);
         final localRows = await _local.loadItems();
         final localById = {for (final e in localRows) e.id: e};
+
+        // Read all merge bases in one batch instead of one query per row.
+        final bases = await _local.loadSyncBases(remoteItems.map((e) => e.id));
+        final settledBases = <ClipItem>[];
+
         for (final remoteItem in remoteItems) {
           final local = localById[remoteItem.id];
           if (local == null) {
             await _local.upsert(remoteItem);
-            await _local.saveSyncBase(remoteItem);
+            settledBases.add(remoteItem);
             continue;
           }
           // With a stored base snapshot, use true 3-way merge (only the side
           // that changed since the base wins); fall back to field-level LWW
           // when no base exists yet.
-          final base = await _local.loadSyncBase(remoteItem.id);
+          final base = bases[remoteItem.id];
           final result = base == null
               ? ItemConflictMerger.merge(local: local, remote: remoteItem)
               : ItemConflictMerger.mergeThreeWay(
@@ -63,8 +82,11 @@ class ItemRepository {
           // fully won, or local won and was pushed successfully. A failed
           // push keeps the old base so the next pull retries.
           if (!result.localWon || pushed) {
-            await _local.saveSyncBase(result.merged);
+            settledBases.add(result.merged);
           }
+        }
+        if (settledBases.isNotEmpty) {
+          await _local.saveSyncBases(settledBases);
         }
         lastError = null;
       } catch (e) {
@@ -77,18 +99,59 @@ class ItemRepository {
       // Best-effort attachment reconciliation; a failure never blocks item load.
       await syncAttachments();
     }
-    final cached = (await _local.loadItems())
-        .where((e) => !e.isDeleted)
-        .toList();
-    cached.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-    return cached;
+    return fetchLocal();
   }
 
-  Future<ClipItem?> getById(String id) async {
-    final items = await _local.loadItems();
-    final match = items.where((e) => e.id == id && !e.isDeleted);
-    return match.isEmpty ? null : match.first;
+  /// Pulls only remote rows changed after the local cursor and merges them
+  /// into the local cache. Used by realtime event patching; throws on remote
+  /// failure so the caller can fall back to a full [fetchAll] reconciliation.
+  Future<List<ClipItem>> fetchChangedSinceLocalCursor() async {
+    final remote = _remote;
+    if (remote == null) return fetchLocal();
+    final localCursor = await _local.latestUpdatedAtMs();
+    final remoteItems = await remote.fetchItems(
+      sinceMs: localCursor == 0 ? null : localCursor,
+    );
+    final localRows = await _local.loadItems();
+    final localById = {for (final e in localRows) e.id: e};
+    final bases = await _local.loadSyncBases(remoteItems.map((e) => e.id));
+    final settledBases = <ClipItem>[];
+
+    for (final remoteItem in remoteItems) {
+      final local = localById[remoteItem.id];
+      if (local == null) {
+        await _local.upsert(remoteItem);
+        settledBases.add(remoteItem);
+        continue;
+      }
+      final base = bases[remoteItem.id];
+      final result = base == null
+          ? ItemConflictMerger.merge(local: local, remote: remoteItem)
+          : ItemConflictMerger.mergeThreeWay(
+              base: base, local: local, remote: remoteItem);
+      await _local.upsert(result.merged);
+      var pushed = false;
+      if (result.localWon) {
+        try {
+          await remote.upsertItem(result.merged);
+          pushed = true;
+          lastError = null;
+        } catch (e) {
+          lastError = e;
+        }
+      }
+      if (!result.localWon || pushed) {
+        settledBases.add(result.merged);
+      }
+    }
+    if (settledBases.isNotEmpty) {
+      await _local.saveSyncBases(settledBases);
+    }
+    lastError = null;
+    return fetchLocal();
   }
+
+  Future<ClipItem?> getById(String id) => _local.getItemById(id);
 
   Future<void> add(ClipItem item) async {
     await _local.upsert(item);
@@ -543,12 +606,14 @@ class ItemRepository {
     if (q.isEmpty) return _local.loadItems();
     final ids = await _local.searchFts(q);
     if (ids.isNotEmpty) {
-      final all = await _local.loadItems();
-      final byId = {for (final e in all) e.id: e};
+      final byId = <String, ClipItem>{};
+      for (final id in ids) {
+        final item = await _local.getItemById(id);
+        if (item != null) byId[item.id] = item;
+      }
       final ordered = ids
           .map((id) => byId[id])
           .whereType<ClipItem>()
-          .where((e) => !e.isDeleted)
           .toList();
       if (ordered.isNotEmpty) return ordered;
     }

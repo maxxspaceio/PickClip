@@ -5,15 +5,14 @@
 ## 如何应用
 
 1. 在 Supabase 控制台新建项目（或使用已有项目）。
-2. 打开 SQL Editor，粘贴 `migrations/0001_init.sql` 全部内容并运行；或本地安装 Supabase CLI 后：
-
-```bash
-supabase init
-supabase db push
-```
-
+2. 按编号顺序执行 `migrations/` 下的脚本：`0001_init.sql` →
+   `0002_sync_and_embedding_indexes.sql`。脚本均为幂等设计，可重复运行；
+   或本地安装 Supabase CLI 后 `supabase db push`。
 3. 在 Storage 中新建私有桶 `attachments`（截图、图片、附件），并配置桶的 RLS 策略（按 `user_id` 隔离）。
 4. 配置 Auth：邮箱/密码登录即可，后续可加 OAuth。
+
+> 两端条目行字段契约见仓库根目录 `docs/row-contract.md`；新增字段先登记该契约，
+> 再补对应迁移脚本。
 
 ## 表清单
 

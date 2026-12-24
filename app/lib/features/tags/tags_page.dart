@@ -28,7 +28,12 @@ class TagsPage extends StatelessWidget {
                 title: Text(entry.key),
                 trailing: Text('${entry.value}'),
                 onTap: () {
-                  store.setTagFilter(entry.key);
+                  // Tap the active tag again to clear the filter.
+                  if (store.activeTag == entry.key) {
+                    store.setTagFilter(null);
+                  } else {
+                    store.setTagFilter(entry.key);
+                  }
                   context.pop();
                 },
               );

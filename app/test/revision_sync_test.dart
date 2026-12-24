@@ -53,7 +53,7 @@ class _FakeRemote extends RemoteItemStore {
   bool failRevisions = false;
 
   @override
-  Future<List<ClipItem>> fetchItems() async => [];
+  Future<List<ClipItem>> fetchItems({int? sinceMs}) async => [];
 
   @override
   Future<void> upsertItem(ClipItem item) async {}

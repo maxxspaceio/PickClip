@@ -1,0 +1,90 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  MemoryQueueStore,
+  dedupeKey,
+  enqueue,
+  flushQueue,
+  queueCount,
+  type QueueClient,
+} from '../src/queue';
+import type { ClipPayload } from '../src/supabase';
+
+function makeItem(id: string, url: string, hash: string): ClipPayload {
+  return {
+    id,
+    canonical_url: url,
+    url,
+    content_hash: hash,
+    title: `文章 ${id}`,
+    clipped_at: '2026-12-21T01:00:00Z',
+    revision: 1,
+    device_source: 'extension',
+  };
+}
+
+class FakeClient implements QueueClient {
+  readonly upserted: string[] = [];
+  readonly syncedTags: Record<string, string[]> = {};
+  failIds = new Set<string>();
+
+  async upsertItem(item: ClipPayload): Promise<void> {
+    if (this.failIds.has(item.id)) throw new Error('network down');
+    this.upserted.push(item.id);
+  }
+
+  async syncTags(itemId: string, names: string[]): Promise<void> {
+    this.syncedTags[itemId] = names;
+  }
+}
+
+test('enqueue stores entry and collapses duplicates by url + hash', async () => {
+  const store = new MemoryQueueStore();
+  const first = makeItem('i1', 'https://example.com/a', 'h1');
+  await enqueue(store, first, ['AI']);
+
+  const duplicate = makeItem('i2', 'https://example.com/a', 'h1');
+  await enqueue(store, duplicate, ['阅读']);
+
+  assert.equal(await queueCount(store), 1);
+  const entries = await store.read();
+  assert.equal(entries[0].id, 'i2');
+  assert.deepEqual(entries[0].tags, ['阅读']);
+});
+
+test('different content hash keeps a separate queue entry', async () => {
+  const store = new MemoryQueueStore();
+  await enqueue(store, makeItem('i1', 'https://example.com/a', 'h1'), []);
+  await enqueue(store, makeItem('i2', 'https://example.com/a', 'h2'), []);
+  assert.equal(await queueCount(store), 2);
+});
+
+test('flushQueue uploads successful entries and keeps failures queued', async () => {
+  const store = new MemoryQueueStore();
+  await enqueue(store, makeItem('ok-1', 'https://example.com/1', 'h1'), ['科技']);
+  await enqueue(store, makeItem('bad-1', 'https://example.com/2', 'h2'), ['设计']);
+  await enqueue(store, makeItem('ok-2', 'https://example.com/3', 'h3'), []);
+
+  const client = new FakeClient();
+  client.failIds.add('bad-1');
+
+  const result = await flushQueue(store, client);
+  assert.deepEqual(result, { uploaded: 2, failed: 1 });
+  assert.deepEqual(client.upserted, ['ok-1', 'ok-2']);
+  assert.deepEqual(client.syncedTags['ok-1'], ['科技']);
+
+  const remaining = await store.read();
+  assert.equal(remaining.length, 1);
+  assert.equal(remaining[0].id, 'bad-1');
+});
+
+test('dedupeKey combines canonical url and body hash', () => {
+  assert.equal(
+    dedupeKey({ canonical_url: 'https://example.com/a', content_hash: 'h1' }),
+    'https://example.com/a::h1',
+  );
+  assert.equal(
+    dedupeKey({ canonical_url: 'https://example.com/a', content_hash: undefined }),
+    'https://example.com/a::',
+  );
+});

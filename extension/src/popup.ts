@@ -1,12 +1,14 @@
 /**
  * 弹窗逻辑：配置 Supabase / AI、登录、采集当前页、AI 摘要、上传条目。
  */
-import { SupabaseClient, type StorageAdapter, type ClipPayload } from './supabase';
-import { canonicalizeUrl, contentHash, siteNameFromUrl, validateHttpUrl } from './url';
+import { SupabaseClient, type StorageAdapter } from './supabase';
+import { siteNameFromUrl, validateHttpUrl } from './url';
 import { parseHtmlPreview } from './html';
 import { callChat, buildClipPrompt, parseAiResult, type AiConfig } from './ai';
 import type { PageExtract } from './content';
 import { PENDING_KEY } from './background';
+import { buildClipPayload } from './payload';
+import { chromeQueueStore, enqueue, flushQueue } from './queue';
 
 interface ExtensionConfig {
   supabaseUrl: string;
@@ -140,6 +142,11 @@ async function main(): Promise<void> {
 
   const session = client.getSession();
   if (session) {
+    // Replay any clips captured while signed out / offline.
+    const flushed = await flushQueue(chromeQueueStore(), client);
+    if (flushed.uploaded > 0) {
+      setStatus(`已同步离线队列 ${flushed.uploaded} 条`, true);
+    }
     ($('login-panel') as HTMLDivElement).style.display = 'none';
     ($('clip-panel') as HTMLDivElement).style.display = 'block';
     ($('whoami') as HTMLSpanElement).textContent = session.email;
@@ -243,42 +250,30 @@ async function main(): Promise<void> {
       }
     }
 
-    const canonical = canonicalizeUrl(page.url);
-    const hash = await contentHash(page.content);
-    const now = new Date().toISOString();
-    const item: ClipPayload = {
-      id: crypto.randomUUID(),
-      canonical_url: canonical,
-      url: page.url,
-      content_hash: hash,
-      title: page.title,
-      site_name: page.siteName || siteNameFromUrl(canonical),
-      site_favicon: page.favicon,
-      author: page.author,
-      published_at: page.publishedAt || undefined,
-      clipped_at: now,
-      content: page.content,
-      excerpt: summary,
-      category_path: category,
-      word_count: page.wordCount,
-      reading_minutes: page.readingMinutes,
-      metadata: { source: 'extension', hostname: siteNameFromUrl(canonical) },
-      revision: 1,
-      device_source: 'extension',
-    };
-
     const manualTags = ($('manual-tags') as HTMLInputElement).value
       .split(/[,，、]/)
       .map((t) => t.trim())
       .filter(Boolean);
     const allTags = [...new Set([...tags, ...manualTags])];
+    const enrichment = freshCfg.aiKey ? { summary, category } : null;
+    const built = await buildClipPayload(page, allTags, enrichment, crypto.randomUUID());
+    const queueStore = chromeQueueStore();
+
+    if (!client.getSession()) {
+      // Signed out: stage in the persistent offline queue instead of dropping.
+      await enqueue(queueStore, built.item, built.tags);
+      setStatus('已加入离线队列，登录后自动同步', true);
+      return;
+    }
 
     try {
-      await client.upsertItem(item);
-      await client.syncTags(item.id, allTags);
+      await client.upsertItem(built.item);
+      await client.syncTags(built.item.id, built.tags);
       setStatus(`已剪藏：${page.title.slice(0, 30)}`, true);
     } catch (e) {
-      setStatus(`上传失败：${(e as Error).message}`, false);
+      // Network failure / remote rejection: keep the clip queued for retry.
+      await enqueue(queueStore, built.item, built.tags);
+      setStatus(`上传失败，已转入离线队列：${(e as Error).message}`, false);
     }
   });
 }

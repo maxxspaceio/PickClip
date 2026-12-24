@@ -1,7 +1,14 @@
 /**
- * Service worker：右键菜单「剪藏此页」，采集结果暂存，弹窗打开时读取。
+ * Service worker：右键菜单「剪藏此页」。
+ *
+ * The extracted page is staged in `pickclip.pending` for the popup handoff and
+ * also written to the persistent offline queue (`pickclip.queue`) so the clip
+ * survives a signed-out session, network drop, or popup close. The queue is
+ * replayed against Supabase once a session is available (see popup.ts).
  */
 import type { PageExtract } from './content';
+import { buildClipPayload } from './payload';
+import { chromeQueueStore, enqueue } from './queue';
 
 const PENDING_KEY = 'pickclip.pending';
 
@@ -18,7 +25,13 @@ chrome.contextMenus.onClicked.addListener(async (info: any, tab: any) => {
   try {
     const res = await chrome.tabs.sendMessage(tab.id, { type: 'PICKCLIP_EXTRACT' });
     if (res?.ok && res.page) {
-      await chrome.storage.local.set({ [PENDING_KEY]: res.page as PageExtract });
+      const page = res.page as PageExtract;
+      await chrome.storage.local.set({ [PENDING_KEY]: page });
+
+      // Persist to the offline queue; duplicates collapse by canonical URL
+      // + content hash on the next enqueue.
+      const built = await buildClipPayload(page, [], null, crypto.randomUUID());
+      await enqueue(chromeQueueStore(), built.item, built.tags);
     }
   } catch {
     // 页面未注入内容脚本（如 chrome:// 页面），静默忽略

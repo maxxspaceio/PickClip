@@ -84,7 +84,7 @@ class _HomePageState extends State<HomePage> {
                       _HomeRail(
                         store: store,
                         onOpenSearch: () => context.push('/search'),
-                        onOpenSync: () => context.push('/sync-export'),
+                        onOpenSync: () => context.push('/settings'),
                       ),
                       Expanded(
                         flex: 5,
@@ -187,12 +187,7 @@ class _TitleBar extends StatelessWidget {
             ),
           ),
           const SizedBox(width: AppSpacing.sm),
-          StatusBadge(
-            label: store.isSignedIn ? '已同步' : '本地模式',
-            icon: store.isSignedIn
-                ? Icons.cloud_done
-                : Icons.cloud_off_outlined,
-          ),
+          _SyncStatusBadge(store: store),
           const SizedBox(width: AppSpacing.md),
           Expanded(
             child: Center(
@@ -560,12 +555,36 @@ class _ListHeader extends StatelessWidget {
             ),
           ),
           const Spacer(),
-          AppIconButton(icon: Icons.filter_list, tooltip: '筛选'),
-          AppIconButton(icon: Icons.sort, tooltip: '排序'),
+          PopupMenuButton<String>(
+            tooltip: '筛选来源',
+            onSelected: (value) => value == '__all'
+                ? store.setSourceFilter(null)
+                : store.setSourceFilter(value),
+            itemBuilder: (context) => [
+              const PopupMenuItem(value: '__all', child: Text('全部来源')),
+              for (final entry in store.sourceCounts.entries)
+                PopupMenuItem(
+                  value: entry.key,
+                  child: Text('${entry.key} · ${entry.value}'),
+                ),
+            ],
+            icon: const Icon(Icons.filter_list, size: 18),
+          ),
+          AppIconButton(
+            icon: Icons.sort,
+            tooltip: '排序：${_sortLabel(store.sortOrder)}',
+            onPressed: store.cycleSortOrder,
+          ),
         ],
       ),
     );
   }
+
+  static String _sortLabel(SortOrder order) => switch (order) {
+        SortOrder.newest => '最新优先',
+        SortOrder.oldest => '最早优先',
+        SortOrder.title => '标题 A–Z',
+      };
 }
 
 /// Active tag / collection / source filter chips with per-filter clear.
@@ -656,6 +675,8 @@ class _ClipCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final excerpt = item.excerpt?.trim() ?? '';
+    final pending = item.enrichmentPending;
+    final failed = item.enrichmentFailed;
     return AppCard(
       selected: selected,
       onTap: onTap,
@@ -668,6 +689,13 @@ class _ClipCard extends StatelessWidget {
                 label: ClipStore.sourceLabel(item),
                 icon: Icons.public_outlined,
               ),
+              if (pending || failed) ...[
+                const SizedBox(width: AppSpacing.sm),
+                SourceBadge(
+                  label: pending ? '待整理' : '整理失败',
+                  icon: pending ? Icons.hourglass_top_outlined : Icons.error_outline,
+                ),
+              ],
               const Spacer(),
               Text(
                 formatClipTime(item.clippedAt),
@@ -708,5 +736,22 @@ class _ClipCard extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+class _SyncStatusBadge extends StatelessWidget {
+  const _SyncStatusBadge({required this.store});
+
+  final ClipStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    final (String label, IconData icon, bool success) = switch (store.syncStatus) {
+      SyncStatus.synced => ('已同步', Icons.cloud_done, true),
+      SyncStatus.syncing => ('同步中', Icons.sync, false),
+      SyncStatus.pending => ('待上传', Icons.cloud_upload_outlined, false),
+      SyncStatus.failed => ('同步失败', Icons.error_outline, false),
+    };
+    return StatusBadge(label: label, icon: icon, success: success);
   }
 }

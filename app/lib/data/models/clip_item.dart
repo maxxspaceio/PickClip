@@ -57,6 +57,12 @@ class ClipItem {
 
   bool get isDeleted => deletedAt != null;
 
+  /// True while AI summary / tags and embedding are still being produced.
+  bool get enrichmentPending => metadata['enrichmentPending'] == true;
+
+  /// True when background enrichment failed; the clip stays in the library.
+  bool get enrichmentFailed => metadata['enrichmentError'] == true;
+
   factory ClipItem.fromRow(Map<String, dynamic> row) {
     return ClipItem(
       id: row['id'] as String,
@@ -123,6 +129,7 @@ class ClipItem {
     String? categoryPath,
     List<String>? tagIds,
     List<String>? collectionIds,
+    Map<String, dynamic>? metadata,
     int? revision,
     DateTime? deletedAt,
   }) {
@@ -144,7 +151,7 @@ class ClipItem {
       language: language,
       wordCount: wordCount,
       readingMinutes: readingMinutes,
-      metadata: metadata,
+      metadata: metadata ?? this.metadata,
       revision: revision ?? this.revision,
       deviceSource: deviceSource,
       deletedAt: deletedAt ?? this.deletedAt,

@@ -7,7 +7,14 @@ import 'supabase_items_api.dart' show SemanticMatch;
 /// Remote sync surface used by [ItemRepository]. [SupabaseItemsApi] is the
 /// production implementation; tests can supply a fake.
 abstract class RemoteItemStore {
-  Future<List<ClipItem>> fetchItems();
+  /// Pulls non-deleted items. [sinceMs] (UTC epoch ms) enables an incremental
+  /// `updated_at >` cursor; a null value keeps the full pull for first sync.
+  Future<List<ClipItem>> fetchItems({int? sinceMs});
+
+  /// Pulls item metadata only (no `content` body) for list projections. The
+  /// remote implementation drops the body column; fakes may reuse [fetchItems].
+  Future<List<ClipItem>> fetchItemSummaries({int? sinceMs}) =>
+      fetchItems(sinceMs: sinceMs);
 
   Future<void> upsertItem(ClipItem item);
 

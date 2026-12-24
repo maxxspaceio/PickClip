@@ -41,6 +41,12 @@ class ImportResult {
   final int skippedDuplicates;
 }
 
+/// Library list sort order.
+enum SortOrder { newest, oldest, title }
+
+/// Visible sync state shown in the title-bar status badge.
+enum SyncStatus { synced, syncing, pending, failed }
+
 /// Application-level state: item library, search query, auth, AI and IO
 /// services.
 class ClipStore extends ChangeNotifier {
@@ -82,6 +88,7 @@ class ClipStore extends ChangeNotifier {
   List<ClipItem> _items = [];
   String _query = '';
   bool _loading = false;
+  SortOrder _sortOrder = SortOrder.newest;
 
   /// Active tag / collection filters applied on top of the search results.
   String? _activeTag;
@@ -146,7 +153,21 @@ class ClipStore extends ChangeNotifier {
           .where((e) => sourceLabel(e) == activeSource)
           .toList();
     }
-    return result;
+    return _sort(result);
+  }
+
+  List<ClipItem> _sort(List<ClipItem> source) {
+    final list = [...source];
+    switch (_sortOrder) {
+      case SortOrder.newest:
+        list.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      case SortOrder.oldest:
+        list.sort((a, b) => a.updatedAt.compareTo(b.updatedAt));
+      case SortOrder.title:
+        list.sort((a, b) =>
+            a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+    }
+    return list;
   }
 
   /// Human-readable source label for an item: prefers the site name, then
@@ -204,6 +225,26 @@ class ClipStore extends ChangeNotifier {
 
   String get query => _query;
   bool get loading => _loading;
+
+  SortOrder get sortOrder => _sortOrder;
+
+  /// Cycles newest → oldest → title → newest.
+  void cycleSortOrder() {
+    _sortOrder = switch (_sortOrder) {
+      SortOrder.newest => SortOrder.oldest,
+      SortOrder.oldest => SortOrder.title,
+      SortOrder.title => SortOrder.newest,
+    };
+    notifyListeners();
+  }
+
+  /// Visible sync state for the title-bar badge.
+  SyncStatus get syncStatus {
+    if (_loading) return SyncStatus.syncing;
+    if (_repository.lastError != null) return SyncStatus.failed;
+    if (!isSignedIn) return SyncStatus.pending;
+    return SyncStatus.synced;
+  }
 
   /// Similarity score (0..1) for item ids from the last semantic search,
   /// empty when semantic search did not run or returned no matches.
@@ -361,12 +402,10 @@ class ClipStore extends ChangeNotifier {
   }) async {
     final now = DateTime.now().toUtc();
     final canonical = UrlNormalizer.canonicalize(url);
-    final aiResult = await ai.organize(
-      title: title ?? canonical,
-      content: content ?? '',
-      siteName: siteName,
-    );
-
+    // Local-first: persist the raw item immediately so it appears in the list
+    // without waiting on the organizer or embedding. AI enrichment and the
+    // vector run in a detached background queue; failures surface as a
+    // pending-cleanup marker on the card instead of a missing excerpt.
     final item = ClipItem(
       id: _uuid.v4(),
       userId: _auth.userId ?? 'local-user',
@@ -381,38 +420,79 @@ class ClipStore extends ChangeNotifier {
       siteFavicon: siteFavicon,
       wordCount: wordCount,
       readingMinutes: readingMinutes,
-      excerpt: aiResult.summary.isEmpty ? null : aiResult.summary,
-      categoryPath: aiResult.categoryPath,
-      tagIds: aiResult.tags,
+      metadata: const {'enrichmentPending': true},
       clippedAt: now,
       createdAt: now,
       updatedAt: now,
     );
     await _repository.add(item);
-    await _embedAndStore(item);
-    await load();
+    await _refreshLocal();
+    notifyListeners();
+
+    unawaited(_enrichInBackground(item.id));
     return item;
   }
 
-  /// Best-effort embedding write for the newly clipped item. Failures are
-  /// swallowed: semantic search simply falls back to keywords.
-  Future<void> _embedAndStore(ClipItem item) async {
-    if (!isSignedIn) return;
-    final text = [
-      item.title,
-      item.excerpt ?? '',
-      item.content ?? '',
-    ].where((s) => s.trim().isNotEmpty).join('\n');
-    if (text.trim().isEmpty) return;
-    final vector = await embedder.embed(text);
-    if (vector.isEmpty) return;
-    if (vector.length != Env.cloudEmbeddingDims) return; // dimension mismatch
-    await _repository.upsertEmbedding(
-      itemId: item.id,
-      vector: vector,
-      model: Env.cloudEmbeddingModel,
-      dims: Env.cloudEmbeddingDims,
-    );
+  /// Reads the local cache into [_items] without a remote round-trip.
+  Future<void> _refreshLocal() async {
+    _items = await _repository.fetchLocal();
+    _semanticMatches.clear();
+    _ftsResults = [];
+  }
+
+  /// Background enrichment: organize summary/tags, then embedding. Errors
+  /// are recorded on the item's metadata; the item stays in the library.
+  Future<void> _enrichInBackground(String itemId) async {
+    ClipItem? item = await _repository.getById(itemId);
+    if (item == null) return;
+    try {
+      final aiResult = await ai.organize(
+        title: item.title,
+        content: item.content ?? '',
+        siteName: item.siteName ?? '',
+      );
+      item = item.copyWith(
+        excerpt: aiResult.summary.isEmpty ? item.excerpt : aiResult.summary,
+        categoryPath: aiResult.categoryPath,
+        tagIds: aiResult.tags,
+        metadata: const {'enrichmentPending': false},
+      );
+      await _repository.update(item);
+
+      final vector = await embedder.embed(_embeddingText(item));
+      if (vector.isNotEmpty && vector.length == Env.cloudEmbeddingDims) {
+        await _repository.upsertEmbedding(
+          itemId: item.id,
+          vector: vector,
+          model: Env.cloudEmbeddingModel,
+          dims: Env.cloudEmbeddingDims,
+        );
+      }
+    } catch (_) {
+      final current = await _repository.getById(itemId);
+      if (current != null) {
+        await _repository.update(current.copyWith(metadata: {
+          ...current.metadata,
+          'enrichmentPending': false,
+          'enrichmentError': true,
+        }));
+      }
+    } finally {
+      await _refreshLocal();
+      notifyListeners();
+    }
+  }
+
+  /// Compact embedding input: title + excerpt + leading body, capped so the
+  /// embedding call stays cheap on long articles.
+  String _embeddingText(ClipItem item) {
+    final body = (item.content ?? '').trim();
+    const maxBody = 1200;
+    final truncated =
+        body.length > maxBody ? body.substring(0, maxBody) : body;
+    return [item.title, item.excerpt ?? '', truncated]
+        .where((e) => e.trim().isNotEmpty)
+        .join('\n');
   }
 
   Future<ClipItem?> getById(String id) => _repository.getById(id);
@@ -629,12 +709,40 @@ class ClipStore extends ChangeNotifier {
   /// Deletes an attachment locally and soft-deletes it on the remote.
   Future<void> deleteAttachment(String id) => _repository.deleteAttachment(id);
 
-  /// Coalesces a burst of realtime change events into a single library
-  /// reload: events arriving within the debounce window share one [load].
+  /// Coalesces a burst of realtime change events into a single targeted
+  /// refresh: changed rows are patched into the local cache instead of a full
+  /// library reload. A failed patch falls back to a full reconciliation.
   void handleRemoteChange() {
     if (_loading) return;
     _remoteReloadDebounce?.cancel();
-    _remoteReloadDebounce = Timer(_remoteReloadDelay, load);
+    _remoteReloadDebounce = Timer(_remoteReloadDelay, _patchRemoteChanges);
+  }
+
+  Future<void> _patchRemoteChanges() async {
+    // Offline / local-only mode: refresh from the local cache only.
+    if (!isSignedIn || _repository.remote == null) {
+      await _refreshLocal();
+      notifyListeners();
+      return;
+    }
+    try {
+      final changed = await _repository.fetchChangedSinceLocalCursor();
+      for (final item in changed) {
+        final index = _items.indexWhere((e) => e.id == item.id);
+        if (index >= 0) {
+          _items[index] = item;
+        } else if (!item.isDeleted) {
+          _items.add(item);
+        }
+      }
+      _items = _items.where((e) => !e.isDeleted).toList()
+        ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    } catch (_) {
+      // Cursor expired or patch failed: full reconciliation on the next tick.
+      await load();
+      return;
+    }
+    notifyListeners();
   }
 
   void _subscribeRemote() {

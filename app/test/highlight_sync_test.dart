@@ -48,6 +48,48 @@ class _FakeLocalStore implements LocalStore {
   Future<void> deleteRevisions(String itemId) async => _revisions.remove(itemId);
 
   @override
+  Future<List<ClipItem>> loadItemSummaries() => loadItems();
+
+  @override
+  Future<ClipItem?> getItemById(String id) async {
+    final rows = await loadItems();
+    for (final e in rows) {
+      if (e.id == id && !e.isDeleted) return e;
+    }
+    return null;
+  }
+
+  @override
+  Future<Map<String, ClipItem>> loadSyncBases(Iterable<String> itemIds) async {
+    final result = <String, ClipItem>{};
+    for (final id in itemIds) {
+      final base = await loadSyncBase(id);
+      if (base != null) result[id] = base;
+    }
+    return result;
+  }
+
+  @override
+  Future<void> saveSyncBases(List<ClipItem> items) async {
+    for (final item in items) {
+      await saveSyncBase(item);
+    }
+  }
+
+  @override
+  Future<List<ClipItem>> loadItemsChangedSince(int sinceMs) => loadItems();
+
+  @override
+  Future<int> latestUpdatedAtMs() async {
+    var latest = 0;
+    for (final e in await loadItems()) {
+      final ms = e.updatedAt.millisecondsSinceEpoch;
+      if (ms > latest) latest = ms;
+    }
+    return latest;
+  }
+
+  @override
   Future<List<String>> searchFts(String query, {int limit = 50}) async => const [];
 
   @override
@@ -105,7 +147,10 @@ class _FakeRemote implements RemoteItemStore {
   bool failHighlights = false;
 
   @override
-  Future<List<ClipItem>> fetchItems() async => [];
+  Future<List<ClipItem>> fetchItems({int? sinceMs}) async => [];
+
+  @override
+  Future<List<ClipItem>> fetchItemSummaries({int? sinceMs}) async => [];
 
   @override
   Future<void> upsertItem(ClipItem item) async {}

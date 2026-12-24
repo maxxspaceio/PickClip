@@ -31,16 +31,58 @@ class SupabaseItemsApi implements RemoteItemStore {
   String get _userId => _client.auth.currentUser!.id;
 
   /// Pulls non-deleted items, flattening embedded tag / collection links.
+  /// When [sinceMs] is set, only rows updated after that cursor are returned
+  /// (incremental sync); the first sign-in / empty local cache still pulls
+  /// the full library.
   @override
-  Future<List<ClipItem>> fetchItems() async {
-    final rows = await _client
+  Future<List<ClipItem>> fetchItems({int? sinceMs}) async {
+    final base = _client
         .from('items')
         .select(
           '*, item_tags(tags(id, name)), item_collections(collections(id, name))',
         )
-        .isFilter('deleted_at', null)
-        .order('updated_at', ascending: false);
+        .isFilter('deleted_at', null);
+    final query = sinceMs == null
+        ? base.order('updated_at', ascending: false)
+        : base
+            .gt(
+              'updated_at',
+              DateTime.fromMillisecondsSinceEpoch(sinceMs, isUtc: true)
+                  .toIso8601String(),
+            )
+            .order('updated_at', ascending: false);
+    final rows = await query;
+    return _flattenItems(rows);
+  }
 
+  /// List projection: pulls metadata without the `content` body so long
+  /// articles do not ride on every home-screen refresh.
+  @override
+  Future<List<ClipItem>> fetchItemSummaries({int? sinceMs}) async {
+    final base = _client
+        .from('items')
+        .select(
+          'id, user_id, canonical_url, url, content_hash, title, site_name, '
+          'site_favicon, author, published_at, clipped_at, excerpt, '
+          'category_path, language, word_count, reading_minutes, metadata, '
+          'revision, device_source, deleted_at, created_at, updated_at, '
+          'item_tags(tags(id, name)), item_collections(collections(id, name))',
+        )
+        .isFilter('deleted_at', null);
+    final query = sinceMs == null
+        ? base.order('updated_at', ascending: false)
+        : base
+            .gt(
+              'updated_at',
+              DateTime.fromMillisecondsSinceEpoch(sinceMs, isUtc: true)
+                  .toIso8601String(),
+            )
+            .order('updated_at', ascending: false);
+    final rows = await query;
+    return _flattenItems(rows);
+  }
+
+  List<ClipItem> _flattenItems(List<dynamic> rows) {
     final items = <ClipItem>[];
     for (final raw in rows) {
       final row = Map<String, dynamic>.from(raw as Map);

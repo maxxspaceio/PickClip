@@ -34,7 +34,12 @@ class CollectionsPage extends StatelessWidget {
                     title: Text(entry.key),
                     trailing: Text('${entry.value}'),
                     onTap: () {
-                      store.setCollectionFilter(entry.key);
+                      // Tap the active collection again to clear the filter.
+                      if (store.activeCollection == entry.key) {
+                        store.setCollectionFilter(null);
+                      } else {
+                        store.setCollectionFilter(entry.key);
+                      }
                       context.pop();
                     },
                   ),

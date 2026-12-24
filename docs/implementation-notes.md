@@ -1,0 +1,75 @@
+# 落地记录与未完成项（PickClip 优化清单）
+
+本文件记录本轮按建议顺序落地的改造，以及受沙箱条件限制尚未实现的部分。
+沙箱无真机、真实 Supabase 实例、浏览器扩展运行时；以下改动均通过
+`flutter analyze` / `flutter test` 与扩展 `npm test` / `npm run build` 验证，
+未做端到端联调。
+
+## 已落地
+
+### 1. 本地存储拆分 + 增量同步
+
+- **SQLite 元数据 / 正文拆列**（数据库版本 6 → 7）：`items` 只存元数据列，
+  正文单独存 `items_bodies(item_id, content)`；`loadItemSummaries()` 列表投影
+  不取正文，`getItemById(id)` 按单行读取，`loadItemsChangedSince(ms)` 与
+  `latestUpdatedAtMs()` 支持增量游标；`loadSyncBases` / `saveSyncBases` 批量读写
+  合并基准。v6 → v7 迁移把旧 `data` JSON 拆写进新表并重建 FTS。
+- **Repository 增量拉取**：`fetchAll()` 以本地 `updated_at` 游标只拉变更行；
+  基准一次批量读取、事务批量写回；`fetchChangedSinceLocalCursor()` 供 Realtime
+  事件定向补丁；`getById` 按 id 读取；`searchLocal` 命中后逐条取详情，不再全量
+  解码正文。
+- **Realtime 定向补丁**：事件防抖后先打本地缓存补丁；补丁拉取失败才回退全量
+  `fetchAll` 对账。
+- **去掉剪藏后的整库 `load()`**：条目先入本地缓存，后台再做整理。
+- `saveItems()` 仅保留给旧 JSON 缓存迁移；日常写入走单条 `upsert()`。
+
+### 2. 本地先入库 + 后台整理；扩展离线队列
+
+- **Flutter**：`capture()` 先落本地条目并立即出现在列表；摘要/分类/标签与向量
+  在 detached 后台队列完成；失败写入 `metadata.enrichmentError`，卡片显示
+  「待整理 / 整理失败」，不会静默变成无摘要。嵌入文本取标题 + 摘要 + 正文前
+  1200 字，控制 token 与延迟。
+- **扩展**：新增 `queue.ts` 持久化离线队列（`chrome.storage.local`），按
+  `canonical_url + content_hash` 去重；未登录或上传失败时入队，登录后
+  `flushQueue` 回放；`payload.ts` 为后台与弹窗共用的条目构造器；右键菜单采集
+  结果同时进入队列，不再只存单条 `pending`。
+
+### 3. 数据契约 + 版本化迁移
+
+- `docs/row-contract.md` 登记两端共享的 `items` 行字段映射、标签/集合关联规则
+  与新增字段流程；扩展 `ClipPayload` 字段与 Flutter 行对齐。
+- `supabase/migrations/0001_init.sql` 改为幂等（表/索引 `if not exists`、策略与
+  触发器先 `drop if exists` 再重建、Publication 成员先判断再添加）；新增
+  `0002_sync_and_embedding_indexes.sql` 补充游标与向量检索索引。
+
+### 4. 界面接线
+
+- 列表头排序按钮循环「最新优先 / 最早优先 / 标题 A–Z」；筛选按钮弹出来源菜单，
+  选中写入来源过滤。
+- 顶栏状态徽章四态：已同步 / 同步中 / 待上传 / 同步失败。
+- 标签页、集合页再次点击当前项可清除过滤；侧栏同步入口合并到设置页，去除重复
+  入口；搜索页与列表输入框共用同一个 `ClipStore.query` 与结果合并逻辑。
+
+## 未落地（后续阶段）
+
+- **正文可读性引擎**：接入 Readability 一类算法，并为微信、B 站、PDF、代码托管
+  站做站点适配；`extract.ts` 仍是分块打分。
+- **深色主题与字体**：`theme.dart` 目前只有浅色 `ColorScheme`；设计稿中的
+  Red Hat Display / Commissioner / Reddit Mono 字体文件不在 `assets/`，未注册进
+  `pubspec`；等字体资源与深色令牌补齐后再接。
+- **本地向量索引（sqlite-vec）**：离线语义检索尚未落地；断网时仍只有 FTS5。
+- **标签稳定 id**：本地缓存当前仍把展示名称存进历史命名的 `tagIds` 字段；
+  稳定 id 与展示名解析分离需要本地表与服务端关联表一起演进。
+- **标签 / 集合管理 CRUD**：页面目前只做过滤选择，缺少重命名、删除、新建等
+  管理操作。
+- **命令面板合并**：Ctrl+K 独立搜索页与列表内搜索框仍是两个输入面，尚未收成
+  同一命令面板；阅读栏固定元信息布局、高亮按段落 position 回跳未重做。
+- **扩展 API key 存储**：模型 API key 仍在普通本地存储，未改为会话存储并默认
+  遮罩。
+- **分页**：库过千条后的列表分页未做；服务端中文分词（zhparser 等）按建议不超前
+  重做。
+
+## 保留不变的内部标识
+
+Bundle ID、URL scheme、App Group、本地数据库文件名（`pickclip.db`）、扩展
+storage key 均按原样保留；本轮 schema 变更通过 v6 → v7 迁移兼容旧库。

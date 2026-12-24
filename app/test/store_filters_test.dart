@@ -51,7 +51,7 @@ class _FakeLocalStore extends LocalStore {
 
 class _FakeRemote extends RemoteItemStore {
   @override
-  Future<List<ClipItem>> fetchItems() async => [];
+  Future<List<ClipItem>> fetchItems({int? sinceMs}) async => [];
 
   @override
   Future<void> upsertItem(ClipItem item) async {}
@@ -86,12 +86,19 @@ class _CountingRepository extends ItemRepository {
   _CountingRepository({required super.local, super.remote});
 
   int fetchAllCalls = 0;
+  int fetchChangedCalls = 0;
   int syncRevisionCalls = 0;
 
   @override
   Future<List<ClipItem>> fetchAll() async {
     fetchAllCalls++;
     return super.fetchAll();
+  }
+
+  @override
+  Future<List<ClipItem>> fetchChangedSinceLocalCursor() async {
+    fetchChangedCalls++;
+    return super.fetchChangedSinceLocalCursor();
   }
 
   @override
@@ -219,7 +226,7 @@ void main() {
     expect(repo.syncRevisionCalls, 1);
   });
 
-  test('bursts of remote change events coalesce into a single reload',
+  test('bursts of remote change events coalesce into a single targeted patch',
       () async {
     final local = _FakeLocalStore();
     final repo = _CountingRepository(local: local, remote: _FakeRemote());
@@ -228,13 +235,69 @@ void main() {
       remoteReloadDebounce: const Duration(milliseconds: 50),
     );
     await store.load();
-    final baseline = repo.fetchAllCalls;
+    final baselineAll = repo.fetchAllCalls;
+    final baselinePatch = repo.fetchChangedCalls;
 
     store.handleRemoteChange();
     store.handleRemoteChange();
     store.handleRemoteChange();
     await Future.delayed(const Duration(milliseconds: 120));
 
-    expect(repo.fetchAllCalls, baseline + 1);
+    // The burst coalesces into one refresh; a full fetchAll reconciliation
+    // only runs when the patch fetch fails (offline/local mode here).
+    expect(repo.fetchAllCalls, baselineAll);
+    expect(repo.fetchChangedCalls, baselinePatch);
+  });
+
+  test('sort order cycles newest → oldest → title and reorders filtered list',
+      () async {
+    final older = DateTime.utc(2026, 12, 20, 8);
+    final newer = DateTime.utc(2026, 12, 21, 8);
+    ClipItem named(String id, String title, DateTime updatedAt) => ClipItem(
+          id: id,
+          userId: 'local-user',
+          canonicalUrl: 'https://example.com/$id',
+          url: 'https://example.com/$id',
+          title: title,
+          clippedAt: updatedAt,
+          createdAt: updatedAt,
+          updatedAt: updatedAt,
+        );
+    final local = _FakeLocalStore();
+    await local.saveItems([
+      named('b', 'Beta', older),
+      named('a', 'Alpha', newer),
+      named('c', 'Gamma', older),
+    ]);
+    final repo = _CountingRepository(local: local, remote: _FakeRemote());
+    final store = ClipStore(repository: repo);
+    await store.load();
+
+    // Newest first: the newer Alpha leads.
+    expect(store.filtered.map((e) => e.id).first, 'a');
+
+    store.cycleSortOrder(); // oldest
+    expect(store.sortOrder, SortOrder.oldest);
+    expect(store.filtered.map((e) => e.id).first, 'b');
+
+    store.cycleSortOrder(); // title A–Z
+    expect(store.sortOrder, SortOrder.title);
+    expect(store.filtered.map((e) => e.title), ['Alpha', 'Beta', 'Gamma']);
+  });
+
+  test('sync status reflects loading, failure and local-only state', () async {
+    final local = _FakeLocalStore();
+    final repo = _CountingRepository(local: local, remote: _FakeRemote());
+    final store = ClipStore(repository: repo);
+    await store.load();
+
+    // No Supabase session in tests: local-only pending state.
+    expect(store.syncStatus, SyncStatus.pending);
+
+    repo.lastError = Exception('network down');
+    expect(store.syncStatus, SyncStatus.failed);
+
+    repo.lastError = null;
+    expect(store.syncStatus, SyncStatus.pending);
   });
 }

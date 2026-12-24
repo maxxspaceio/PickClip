@@ -16,9 +16,63 @@ import 'sqlite_local_store.dart';
 /// JSON file fallback when SQLite cannot open).
 abstract class LocalStore {
   Future<List<ClipItem>> loadItems();
+
+  /// Lightweight list projection: title, excerpt, site, tags, timestamps and
+  /// other card metadata, without the full body (`content`). Detail screens
+  /// call [getById] to read the body on demand. Stores that cannot split
+  /// columns fall back to [loadItems]; the default implementation keeps the
+  /// full row so existing in-memory fakes keep working.
+  Future<List<ClipItem>> loadItemSummaries() => loadItems();
+
+  /// Reads one item by id without scanning the whole cache; returns null when
+  /// missing or soft-deleted. Default fallback loads everything; SQLite and
+  /// JSON stores override with an indexed / map lookup.
+  Future<ClipItem?> getItemById(String id) async {
+    final rows = await loadItems();
+    for (final e in rows) {
+      if (e.id == id && !e.isDeleted) return e;
+    }
+    return null;
+  }
+
   Future<void> saveItems(List<ClipItem> items);
   Future<void> upsert(ClipItem item);
   Future<void> delete(String id);
+
+  /// Returns the merge-base snapshots for the given ids in one batch, instead
+  /// of one query per item. Missing ids are omitted from the map. Default
+  /// implementation reads bases one by one for stores that do not override.
+  Future<Map<String, ClipItem>> loadSyncBases(Iterable<String> itemIds) async {
+    final result = <String, ClipItem>{};
+    for (final id in itemIds) {
+      final base = await loadSyncBase(id);
+      if (base != null) result[id] = base;
+    }
+    return result;
+  }
+
+  /// Persists several merge-base snapshots in one transactional batch.
+  /// Default implementation writes them one by one.
+  Future<void> saveSyncBases(List<ClipItem> items) async {
+    for (final item in items) {
+      await saveSyncBase(item);
+    }
+  }
+
+  /// Items changed strictly after [since] (UTC ms epoch), newest first. Used
+  /// by incremental sync; stores without a cursor table return the full list.
+  Future<List<ClipItem>> loadItemsChangedSince(int sinceMs) => loadItems();
+
+  /// Highest `updated_at` (UTC ms epoch) currently cached, or 0 when empty.
+  Future<int> latestUpdatedAtMs() async {
+    final rows = await loadItems();
+    var latest = 0;
+    for (final e in rows) {
+      final ms = e.updatedAt.millisecondsSinceEpoch;
+      if (ms > latest) latest = ms;
+    }
+    return latest;
+  }
 
   /// Stores a pre-edit snapshot of an item for version history.
   Future<void> saveRevision(ItemRevision revision);
@@ -375,6 +429,52 @@ class JsonLocalStore implements LocalStore {
 
   @override
   Future<List<String>> searchFts(String query, {int limit = 50}) async => const [];
+
+  @override
+  Future<ClipItem?> getItemById(String id) async {
+    final rows = await loadItems();
+    for (final e in rows) {
+      if (e.id == id && !e.isDeleted) return e;
+    }
+    return null;
+  }
+
+  @override
+  Future<List<ClipItem>> loadItemSummaries() => loadItems();
+
+  @override
+  Future<Map<String, ClipItem>> loadSyncBases(Iterable<String> itemIds) async {
+    final result = <String, ClipItem>{};
+    for (final id in itemIds) {
+      final base = await loadSyncBase(id);
+      if (base != null) result[id] = base;
+    }
+    return result;
+  }
+
+  @override
+  Future<void> saveSyncBases(List<ClipItem> items) async {
+    for (final item in items) {
+      await saveSyncBase(item);
+    }
+  }
+
+  @override
+  Future<int> latestUpdatedAtMs() async {
+    var latest = 0;
+    for (final e in await loadItems()) {
+      final ms = e.updatedAt.millisecondsSinceEpoch;
+      if (ms > latest) latest = ms;
+    }
+    return latest;
+  }
+
+  @override
+  Future<List<ClipItem>> loadItemsChangedSince(int sinceMs) async {
+    return (await loadItems())
+        .where((e) => e.updatedAt.millisecondsSinceEpoch > sinceMs)
+        .toList();
+  }
 }
 
 /// Lazily resolves the real store on first use: SQLite on supported
@@ -409,6 +509,14 @@ class LazyLocalStore implements LocalStore {
   Future<List<ClipItem>> loadItems() async => (await _resolve()).loadItems();
 
   @override
+  Future<List<ClipItem>> loadItemSummaries() =>
+      _resolve().then((store) => store.loadItemSummaries());
+
+  @override
+  Future<ClipItem?> getItemById(String id) =>
+      _resolve().then((store) => store.getItemById(id));
+
+  @override
   Future<void> saveItems(List<ClipItem> items) async =>
       (await _resolve()).saveItems(items);
 
@@ -417,6 +525,22 @@ class LazyLocalStore implements LocalStore {
 
   @override
   Future<void> delete(String id) async => (await _resolve()).delete(id);
+
+  @override
+  Future<Map<String, ClipItem>> loadSyncBases(Iterable<String> itemIds) =>
+      _resolve().then((store) => store.loadSyncBases(itemIds));
+
+  @override
+  Future<void> saveSyncBases(List<ClipItem> items) =>
+      _resolve().then((store) => store.saveSyncBases(items));
+
+  @override
+  Future<List<ClipItem>> loadItemsChangedSince(int sinceMs) =>
+      _resolve().then((store) => store.loadItemsChangedSince(sinceMs));
+
+  @override
+  Future<int> latestUpdatedAtMs() =>
+      _resolve().then((store) => store.latestUpdatedAtMs());
 
   @override
   Future<void> saveRevision(ItemRevision revision) async =>
