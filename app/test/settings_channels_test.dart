@@ -55,21 +55,24 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: SettingsPage(store: store)));
     await tester.pumpAndSettle();
 
-    expect(find.text('WebDAV / 坚果云'), findsOneWidget);
-    expect(find.text('S3 / Cloudflare R2 对象存储'), findsOneWidget);
-    expect(find.text('局域网直连（LAN）'), findsOneWidget);
-    expect(find.textContaining('暂未接入'), findsWidgets);
+    Future<void> reveal(String label) => tester.scrollUntilVisible(
+          find.text(label),
+          120,
+          scrollable: find.byType(Scrollable).first,
+        );
 
     for (final label in [
       'WebDAV / 坚果云',
       'S3 / Cloudflare R2 对象存储',
       '局域网直连（LAN）',
     ]) {
+      await reveal(label);
       final tile = tester.widget<ListTile>(
         find.ancestor(of: find.text(label), matching: find.byType(ListTile)),
       );
       expect(tile.onTap, isNull, reason: '$label must stay disabled');
     }
+    expect(find.textContaining('暂未接入'), findsWidgets);
 
     store.dispose();
   });

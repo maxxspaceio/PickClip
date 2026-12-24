@@ -59,7 +59,12 @@ class _QuickPanelState extends State<QuickPanel> {
       _captured = null;
     });
     try {
-      final item = await store.capture(url: url);
+      // Signed-in clips sync to the remote; offline / local-only captures
+      // persist on device only.
+      final item = await store.capture(
+        url: url,
+        localOnly: !store.isSignedIn,
+      );
       if (!mounted) return;
       setState(() => _captured = item);
     } catch (e) {
@@ -137,7 +142,9 @@ class _QuickPanelState extends State<QuickPanel> {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.check),
-                    label: const Text('保存并同步'),
+                    label: Text(
+                      store.isSignedIn ? '保存并同步' : '仅保存到本地',
+                    ),
                   ),
                 ],
               ),
@@ -212,8 +219,12 @@ class _PreviewCard extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            excerpt.isEmpty ? '离线模式：本次未生成 AI 摘要。' : excerpt,
-            style: theme.textTheme.bodyMedium,
+            excerpt.isEmpty ? '整理中，摘要稍后生成…' : excerpt,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: excerpt.isEmpty
+                  ? theme.colorScheme.onSurfaceVariant
+                  : null,
+            ),
             maxLines: 3,
             overflow: TextOverflow.ellipsis,
           ),

@@ -1,4 +1,5 @@
 import 'package:file_picker/file_picker.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../data/remote/oauth.dart';
 import '../../data/remote/supabase_client.dart';
@@ -167,6 +168,24 @@ class _SettingsPageState extends State<SettingsPage> {
               style: const TextStyle(color: Colors.grey, fontSize: 12),
             ),
           ],
+          const SizedBox(height: 24),
+          Text('库与分类', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          ListTile(
+            leading: const Icon(Icons.label_outline),
+            title: const Text('标签'),
+            onTap: () => context.push('/tags'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.folder_outlined),
+            title: const Text('集合'),
+            onTap: () => context.push('/collections'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.sync_alt_outlined),
+            title: const Text('同步与导入导出'),
+            onTap: () => context.push('/sync-export'),
+          ),
           const SizedBox(height: 24),
           Text('同步渠道', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),

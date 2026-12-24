@@ -9,11 +9,10 @@ import '../../state/clip_store.dart';
 
 /// Floating quick-clipper panel aligned with `docs/stitch_ui/_2/code.html`.
 ///
-/// Visual shell only: category / tag suggestions and the "AI 自动处理结果"
-/// summary are rendered as placeholders. The sandbox has no AI backend or
-/// real Supabase session, so this page does not fabricate classification,
-/// tags, sync status or timing; existing link preview and local capture
-/// behavior are preserved.
+/// The AI summary / category are produced after the item is captured, so this
+/// screen only shows a placeholder before save; tags entered here are attached
+/// to the new item once the capture succeeds. Local-only and synced captures
+/// use two distinct [ClipStore.capture] paths.
 class CapturePage extends StatefulWidget {
   const CapturePage({super.key, required this.store});
 
@@ -35,6 +34,9 @@ class _CapturePageState extends State<CapturePage> {
   String? _status;
   LinkMetadata? _preview;
   String? _previewedUrl;
+
+  /// Tags entered on this screen, attached to the item after capture.
+  List<String> _pendingTags = [];
 
   @override
   void initState() {
@@ -102,7 +104,19 @@ class _CapturePageState extends State<CapturePage> {
     });
   }
 
-  Future<void> _save() async {
+  /// Splits the captured body into blank-line separated paragraphs for the
+  /// readable preview; whitespace-only paragraphs are dropped.
+  List<String> _paragraphs() {
+    final body = _content.text.trim();
+    if (body.isEmpty) return const [];
+    return body
+        .split(RegExp(r'\n\s*\n'))
+        .map((p) => p.trim())
+        .where((p) => p.isNotEmpty)
+        .toList();
+  }
+
+  Future<void> _save({required bool localOnly}) async {
     final url = UrlNormalizer.validateUrl(_url.text.trim());
     if (url == null) {
       setState(() => _urlError = '请输入有效的网址，如 https://example.com/article');
@@ -114,7 +128,7 @@ class _CapturePageState extends State<CapturePage> {
       _saving = true;
     });
     final meta = _preview;
-    await widget.store.capture(
+    final newItem = await widget.store.capture(
       url: url,
       title: _title.text.trim().isEmpty ? null : _title.text.trim(),
       content: _content.text.trim().isEmpty ? null : _content.text.trim(),
@@ -124,12 +138,58 @@ class _CapturePageState extends State<CapturePage> {
       siteFavicon: meta?.favicon,
       wordCount: meta?.wordCount,
       readingMinutes: meta?.readingMinutes,
+      localOnly: localOnly,
     );
+    // Attach pending tags only after the item exists in the store.
+    if (_pendingTags.isNotEmpty) {
+      await widget.store.setItemTags(newItem.id, _pendingTags);
+    }
     if (mounted) context.pop();
+  }
+
+  /// Dialog for entering tags (comma-separated); updates the pending list.
+  Future<void> _editPendingTags() async {
+    final controller =
+        TextEditingController(text: _pendingTags.join(', '));
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('标签'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(
+            hintText: '输入标签，多个用逗号分隔',
+            border: OutlineInputBorder(),
+          ),
+          onSubmitted: (_) => Navigator.pop(dialogContext, true),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final tags = controller.text
+        .split(RegExp(r'[，,、]'))
+        .map((t) => t.trim())
+        .where((t) => t.isNotEmpty)
+        .toSet()
+        .toList();
+    setState(() => _pendingTags = tags);
   }
 
   String get _platformLabel =>
       _site.text.trim().isEmpty ? '网页' : _site.text.trim();
+
+  bool get _signedIn => widget.store.isSignedIn;
 
   @override
   Widget build(BuildContext context) {
@@ -137,7 +197,8 @@ class _CapturePageState extends State<CapturePage> {
       backgroundColor: AppColors.surfaceHigh,
       body: CallbackShortcuts(
         bindings: {
-          const SingleActivator(LogicalKeyboardKey.enter, control: true): _save,
+          const SingleActivator(LogicalKeyboardKey.enter, control: true):
+              () => _save(localOnly: !_signedIn),
         },
         child: Center(
           child: SingleChildScrollView(
@@ -210,14 +271,12 @@ class _CapturePageState extends State<CapturePage> {
           ),
           const SizedBox(width: AppSpacing.sm),
           Text('快捷剪藏', style: AppTextStyles.titleMd),
-          const SizedBox(width: AppSpacing.sm),
-          const _CaptureKbd('Ctrl+Shift+C'),
           const Spacer(),
           StatusBadge(
             label: recognized ? '已识别正文与原网址' : '等待解析',
             icon: recognized
                 ? Icons.check_circle_outline
-                : Icons.cloud_off_outlined,
+                : Icons.hourglass_top_outlined,
             success: recognized,
           ),
           const SizedBox(width: AppSpacing.sm),
@@ -308,12 +367,9 @@ class _CapturePageState extends State<CapturePage> {
     );
   }
 
-  /// Placeholder AI section: category and tag suggestion rows mirror the Stitch
-  /// layout but are not wired to a classifier backend in this version.
+  /// AI section: summary and category are generated after capture, so before
+  /// save this block only shows a placeholder and a non-operable category label.
   Widget _buildAiSection() {
-    final summary = _content.text.trim().isEmpty
-        ? '页面解析结果将显示在这里；当前版本未接入 AI 概要后端。'
-        : _content.text.trim();
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
@@ -332,10 +388,10 @@ class _CapturePageState extends State<CapturePage> {
                 color: AppColors.tertiary,
               ),
               const SizedBox(width: AppSpacing.xs),
-              Text('AI 自动处理结果', style: AppTextStyles.titleSm),
+              Text('AI 自动整理', style: AppTextStyles.titleSm),
               const Spacer(),
               Text(
-                '本地预览',
+                '保存后生成',
                 style: AppTextStyles.monoSm.copyWith(
                   color: AppColors.onSurfaceVariant,
                 ),
@@ -344,12 +400,10 @@ class _CapturePageState extends State<CapturePage> {
           ),
           const SizedBox(height: AppSpacing.sm),
           Text(
-            summary,
+            '保存后由 AI 自动整理摘要与分类；当前不会预先展示定稿摘要。',
             style: AppTextStyles.bodyMd.copyWith(
               color: AppColors.onSurfaceVariant,
             ),
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
           ),
           const SizedBox(height: AppSpacing.md),
           Row(
@@ -372,16 +426,11 @@ class _CapturePageState extends State<CapturePage> {
                     borderRadius: BorderRadius.circular(AppRadius.sm),
                     border: Border.all(color: AppColors.outlineVariant),
                   ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text('未分类', style: AppTextStyles.labelMd),
-                      const Icon(
-                        Icons.expand_more,
-                        size: 16,
-                        color: AppColors.onSurfaceVariant,
-                      ),
-                    ],
+                  child: Text(
+                    '未分类（保存后生成）',
+                    style: AppTextStyles.labelMd.copyWith(
+                      color: AppColors.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ),
@@ -389,22 +438,37 @@ class _CapturePageState extends State<CapturePage> {
           ),
           const SizedBox(height: AppSpacing.sm),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Text(
-                '自动标签',
+                '标签',
                 style: AppTextStyles.labelMd.copyWith(
                   color: AppColors.onSurfaceVariant,
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
-              Text(
-                '暂无自动标签',
-                style: AppTextStyles.bodySm.copyWith(
-                  color: AppColors.onSurfaceVariant,
+              Expanded(
+                child: Wrap(
+                  spacing: AppSpacing.xs,
+                  runSpacing: AppSpacing.xs,
+                  children: [
+                    for (final tag in _pendingTags)
+                      TagChip(
+                        label: '#$tag',
+                        onRemove: () =>
+                            setState(() => _pendingTags.remove(tag)),
+                      ),
+                    if (_pendingTags.isEmpty)
+                      Text(
+                        '暂无标签',
+                        style: AppTextStyles.bodySm.copyWith(
+                          color: AppColors.onSurfaceVariant,
+                        ),
+                      ),
+                  ],
                 ),
               ),
-              const Spacer(),
-              TextButton(onPressed: () {}, child: const Text('+ 添加')),
+              TextButton(onPressed: _editPendingTags, child: const Text('+ 添加')),
             ],
           ),
         ],
@@ -414,9 +478,7 @@ class _CapturePageState extends State<CapturePage> {
 
   Widget _buildPreviewSection() {
     final wordCount = _content.text.trim().length;
-    final body = _content.text.trim().isEmpty
-        ? '正文预览将显示抓取到的页面内容；也可以直接在下方编辑备注。'
-        : _content.text.trim();
+    final paragraphs = _paragraphs();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -461,25 +523,49 @@ class _CapturePageState extends State<CapturePage> {
             borderRadius: BorderRadius.circular(AppRadius.md),
             border: Border.all(color: AppColors.outlineVariant),
           ),
-          child: TextField(
-            controller: _content,
-            minLines: 5,
-            maxLines: 12,
-            onChanged: (_) => setState(() {}),
-            style: (_showSource ? AppTextStyles.monoSm : AppTextStyles.bodySm)
-                .copyWith(color: AppColors.onSurfaceVariant),
-            decoration: InputDecoration(
-              hintText: body,
-              border: InputBorder.none,
-              isDense: true,
-            ),
-          ),
+          child: _showSource
+              ? SelectableText(
+                  _content.text.isEmpty
+                      ? '源码将显示抓取到的页面原始纯文本。'
+                      : _content.text,
+                  style: AppTextStyles.monoSm.copyWith(
+                    color: AppColors.onSurfaceVariant,
+                  ),
+                )
+              : paragraphs.isEmpty
+                  ? Text(
+                      '正文预览将显示抓取到的页面内容；也可以切换到源码查看原始文本。',
+                      style: AppTextStyles.bodySm.copyWith(
+                        color: AppColors.onSurfaceVariant,
+                      ),
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final paragraph in paragraphs)
+                          Padding(
+                            padding: EdgeInsets.only(
+                              bottom: paragraph == paragraphs.last
+                                  ? 0
+                                  : AppSpacing.md,
+                            ),
+                            child: Text(
+                              paragraph,
+                              style: AppTextStyles.bodySm.copyWith(
+                                color: AppColors.onSurfaceVariant,
+                                height: 1.6,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
         ),
       ],
     );
   }
 
   Widget _buildFooter() {
+    final primaryLabel = _signedIn ? '保存并同步' : '仅保存到本地';
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: const BoxDecoration(
@@ -497,12 +583,15 @@ class _CapturePageState extends State<CapturePage> {
             ),
           ),
           const Spacer(),
-          AppSecondaryButton(label: '仅存本地', onPressed: _saving ? null : _save),
+          AppSecondaryButton(
+            label: '仅存本地',
+            onPressed: _saving ? null : () => _save(localOnly: true),
+          ),
           const SizedBox(width: AppSpacing.sm),
           AppPrimaryButton(
-            label: '保存并同步',
+            label: primaryLabel,
             trailing: const _CaptureKbd('Ctrl+↵'),
-            onPressed: _saving ? null : _save,
+            onPressed: _saving ? null : () => _save(localOnly: _signedIn),
           ),
         ],
       ),

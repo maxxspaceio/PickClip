@@ -12,6 +12,8 @@
     <span class="slogan">Pick it, clip it, find it.</span>
   </header>
 
+  <div id="backend-warning" class="backend-warning" hidden></div>
+
   <section id="login-panel" class="panel">
     <label>邮箱</label>
     <input id="login-email" type="email" placeholder="you@example.com" />
@@ -29,6 +31,17 @@
     <input id="manual-url" type="url" placeholder="https://example.com/article" />
     <label>手动标签（逗号分隔，可选）</label>
     <input id="manual-tags" type="text" placeholder="如：AI, 论文" />
+
+    <div id="preview" class="preview" hidden>
+      <div id="preview-title" class="preview-title"></div>
+      <div class="preview-meta">
+        <span id="preview-host" class="preview-host"></span>
+        <span id="preview-count" class="preview-count"></span>
+        <span id="preview-fallback" class="preview-fallback" hidden>仅保存网址</span>
+      </div>
+      <div id="preview-summary" class="preview-summary"></div>
+    </div>
+
     <button id="clip-btn" class="primary big">剪藏当前页</button>
   </section>
 
@@ -49,7 +62,10 @@
     </details>
   </section>
 
-  <div id="status" class="status"></div>
+  <div id="status" class="status">
+    <div id="status-success" class="status-line ok" hidden></div>
+    <div id="status-error" class="status-line err" hidden></div>
+  </div>
   <script src="dist/popup.js"></script>
 </body>
 </html>

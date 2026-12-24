@@ -14,18 +14,21 @@ import '../quick_panel/quick_panel.dart';
 /// list takes the whole screen and detail opens as a pushed route.
 const double _kWideLayoutWidth = 1024;
 
-/// Formats a clip timestamp the way the Stitch list cards show it: HH:mm on
-/// the same day, otherwise MM-dd. Pure function exposed for unit testing.
-String formatClipTime(DateTime value) {
+/// Formats a clip timestamp for list cards: HH:mm today, `昨天 HH:mm`
+/// yesterday, MM-dd earlier this year, otherwise `yyyy-MM-dd HH:mm`. Pure
+/// function exposed for unit testing.
+String formatClipTime(DateTime value, {DateTime? nowValue}) {
   final local = value.toLocal();
-  final now = DateTime.now();
+  final now = nowValue ?? DateTime.now();
   String two(int n) => n.toString().padLeft(2, '0');
-  final sameDay =
-      local.year == now.year &&
-      local.month == now.month &&
-      local.day == now.day;
-  if (sameDay) return '${two(local.hour)}:${two(local.minute)}';
-  return '${two(local.month)}-${two(local.day)}';
+  final today = DateTime(now.year, now.month, now.day);
+  final that = DateTime(local.year, local.month, local.day);
+  final ageDays = today.difference(that).inDays;
+  if (ageDays == 0) return '${two(local.hour)}:${two(local.minute)}';
+  if (ageDays == 1) return '昨天 ${two(local.hour)}:${two(local.minute)}';
+  if (local.year == now.year) return '${two(local.month)}-${two(local.day)}';
+  return '${local.year}-${two(local.month)}-${two(local.day)} '
+      '${two(local.hour)}:${two(local.minute)}';
 }
 
 class HomePage extends StatefulWidget {
@@ -50,6 +53,7 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     final store = widget.store;
     return Scaffold(
+      drawer: _HomeDrawer(store: store),
       body: CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.keyK, control: true): () =>
@@ -81,11 +85,7 @@ class _HomePageState extends State<HomePage> {
                   return Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _HomeRail(
-                        store: store,
-                        onOpenSearch: () => context.push('/search'),
-                        onOpenSync: () => context.push('/settings'),
-                      ),
+                      _HomeRail(store: store),
                       Expanded(
                         flex: 5,
                         child: _LibraryPane(
@@ -110,6 +110,124 @@ class _HomePageState extends State<HomePage> {
           ],
         ),
       ),
+      bottomNavigationBar:
+          MediaQuery.sizeOf(context).width < _kWideLayoutWidth
+          ? _HomeBottomNav(
+              onHome: () => context.go('/'),
+              onSearch: () => context.push('/search'),
+              onNewClip: () => context.push('/capture'),
+              onOpenDrawer: () => Scaffold.of(context).openDrawer(),
+            )
+          : null,
+    );
+  }
+}
+
+/// Primary destinations for the narrow-screen bottom navigation bar.
+class _HomeBottomNav extends StatelessWidget {
+  const _HomeBottomNav({
+    required this.onHome,
+    required this.onSearch,
+    required this.onNewClip,
+    required this.onOpenDrawer,
+  });
+
+  final VoidCallback onHome;
+  final VoidCallback onSearch;
+  final VoidCallback onNewClip;
+  final VoidCallback onOpenDrawer;
+
+  @override
+  Widget build(BuildContext context) {
+    return NavigationBar(
+      selectedIndex: 0,
+      destinations: [
+        const NavigationDestination(
+          icon: Icon(Icons.inbox_outlined),
+          label: '库',
+        ),
+        const NavigationDestination(
+          icon: Icon(Icons.manage_search_outlined),
+          label: '搜索',
+        ),
+        const NavigationDestination(
+          icon: Icon(Icons.add),
+          label: '新建',
+        ),
+        const NavigationDestination(
+          icon: Icon(Icons.menu_outlined),
+          label: '更多',
+        ),
+      ],
+      onDestinationSelected: (index) {
+        switch (index) {
+          case 0:
+            onHome();
+          case 1:
+            onSearch();
+          case 2:
+            onNewClip();
+          case 3:
+            onOpenDrawer();
+        }
+      },
+    );
+  }
+}
+
+/// Full destination list for the narrow-screen drawer: tags, collections,
+/// sync/export and settings live here alongside the primary bottom-bar
+/// entries. Wide-screen users reach the same routes from the rail.
+class _HomeDrawer extends StatelessWidget {
+  const _HomeDrawer({required this.store});
+
+  final ClipStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    return Drawer(
+      child: ListView(
+        padding: EdgeInsets.zero,
+        children: [
+          const DrawerHeader(
+            decoration: BoxDecoration(color: AppColors.surfaceLow),
+            child: Text('PickClip · 拾集', style: AppTextStyles.titleMd),
+          ),
+          ListTile(
+            leading: const Icon(Icons.inbox_outlined),
+            title: const Text('全部剪藏'),
+            onTap: () {
+              store.clearFilters();
+              context.go('/');
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.manage_search_outlined),
+            title: const Text('全局搜索'),
+            onTap: () => context.push('/search'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.label_outline),
+            title: const Text('标签'),
+            onTap: () => context.push('/tags'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.folder_outlined),
+            title: const Text('集合'),
+            onTap: () => context.push('/collections'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.sync_alt_outlined),
+            title: const Text('同步与导入导出'),
+            onTap: () => context.push('/sync-export'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.settings_outlined),
+            title: const Text('设置'),
+            onTap: () => context.push('/settings'),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -133,6 +251,7 @@ class _TitleBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final compact = MediaQuery.sizeOf(context).width < _kWideLayoutWidth;
     return Container(
       height: 48,
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
@@ -157,35 +276,32 @@ class _TitleBar extends StatelessWidget {
           ),
           const SizedBox(width: AppSpacing.sm),
           Text('PickClip · 拾集', style: AppTextStyles.titleMd),
-          const SizedBox(width: AppSpacing.md),
-          Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.sm,
-              vertical: AppSpacing.xs,
+          if (!compact) ...[
+            const SizedBox(width: AppSpacing.md),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm,
+                vertical: AppSpacing.xs,
+              ),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceLowest,
+                borderRadius: BorderRadius.circular(AppRadius.md),
+                border: Border.all(color: AppColors.outlineVariant),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.folder_open,
+                    size: 14,
+                    color: AppColors.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Text('个人知识库', style: AppTextStyles.labelMd),
+                ],
+              ),
             ),
-            decoration: BoxDecoration(
-              color: AppColors.surfaceLowest,
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              border: Border.all(color: AppColors.outlineVariant),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.folder_open,
-                  size: 14,
-                  color: AppColors.onSurfaceVariant,
-                ),
-                const SizedBox(width: AppSpacing.xs),
-                Text('个人知识库', style: AppTextStyles.labelMd),
-                const Icon(
-                  Icons.expand_more,
-                  size: 14,
-                  color: AppColors.onSurfaceVariant,
-                ),
-              ],
-            ),
-          ),
+          ],
           const SizedBox(width: AppSpacing.sm),
           _SyncStatusBadge(store: store),
           const SizedBox(width: AppSpacing.md),
@@ -198,11 +314,29 @@ class _TitleBar extends StatelessWidget {
             ),
           ),
           const SizedBox(width: AppSpacing.md),
-          AppIconButton(
-            icon: Icons.bolt_outlined,
-            tooltip: '快捷剪藏',
-            onPressed: onQuickCapture,
-          ),
+          if (!compact)
+            AppIconButton(
+              icon: Icons.bolt_outlined,
+              tooltip: '快捷剪藏',
+              onPressed: onQuickCapture,
+            )
+          else
+            PopupMenuButton<String>(
+              tooltip: '更多操作',
+              onSelected: (_) => onQuickCapture(),
+              itemBuilder: (context) => const [
+                PopupMenuItem(
+                  value: 'quick',
+                  child: Row(
+                    children: [
+                      Icon(Icons.bolt_outlined, size: 18),
+                      SizedBox(width: AppSpacing.sm),
+                      Text('快捷剪藏'),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           const SizedBox(width: AppSpacing.sm),
           AppPrimaryButton(
             label: '新建剪藏',
@@ -285,15 +419,9 @@ class _KbdHint extends StatelessWidget {
 /// local-storage footer. Counts come from the live store; category/source
 /// rows reuse the same rail item styling as the main navigation.
 class _HomeRail extends StatelessWidget {
-  const _HomeRail({
-    required this.store,
-    required this.onOpenSearch,
-    required this.onOpenSync,
-  });
+  const _HomeRail({required this.store});
 
   final ClipStore store;
-  final VoidCallback onOpenSearch;
-  final VoidCallback onOpenSync;
 
   @override
   Widget build(BuildContext context) {
@@ -312,6 +440,7 @@ class _HomeRail extends StatelessWidget {
           final filtersClear =
               store.activeTag == null &&
               store.activeCollection == null &&
+              store.activeCategory == null &&
               store.activeSource == null;
           return ListView(
             padding: const EdgeInsets.all(AppSpacing.md),
@@ -326,14 +455,32 @@ class _HomeRail extends StatelessWidget {
               const SizedBox(height: AppSpacing.xs),
               RailNavItem(
                 icon: Icons.manage_search_outlined,
-                label: '全局搜索与分类',
-                onTap: onOpenSearch,
+                label: '全局搜索',
+                onTap: () => context.push('/search'),
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              RailNavItem(
+                icon: Icons.label_outlined,
+                label: '标签',
+                onTap: () => context.push('/tags'),
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              RailNavItem(
+                icon: Icons.folder_outlined,
+                label: '集合',
+                onTap: () => context.push('/collections'),
               ),
               const SizedBox(height: AppSpacing.xs),
               RailNavItem(
                 icon: Icons.sync_alt_outlined,
                 label: '同步与导入导出',
-                onTap: onOpenSync,
+                onTap: () => context.push('/sync-export'),
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              RailNavItem(
+                icon: Icons.settings_outlined,
+                label: '设置',
+                onTap: () => context.push('/settings'),
               ),
               const SizedBox(height: AppSpacing.lg),
               RailSectionHeader(
@@ -348,7 +495,8 @@ class _HomeRail extends StatelessWidget {
                 _RailRow(
                   label: path,
                   icon: Icons.category_outlined,
-                  onTap: () => store.setCollectionFilter(path),
+                  active: store.activeCategory == path,
+                  onTap: () => store.setCategoryFilter(path),
                 ),
               const SizedBox(height: AppSpacing.sm),
               const RailSectionHeader(label: '主流平台来源'),
@@ -456,7 +604,7 @@ class _LibraryPaneState extends State<_LibraryPane> {
           child: TextField(
             controller: _searchController,
             decoration: InputDecoration(
-              hintText: '搜索标题、摘要、正文、标签...',
+              hintText: '在当前库内筛选标题、摘要、标签...',
               prefixIcon: const Icon(Icons.search),
               suffixIcon: ValueListenableBuilder<TextEditingValue>(
                 valueListenable: _searchController,
@@ -489,12 +637,29 @@ class _LibraryPaneState extends State<_LibraryPane> {
               }
               if (items.isEmpty) {
                 final query = store.query.trim();
+                final noFilter = store.activeTag == null &&
+                    store.activeCollection == null &&
+                    store.activeCategory == null &&
+                    store.activeSource == null;
                 return Center(
-                  child: Text(
-                    ShareText.emptyStateMessage(
-                      hasQuery: query.isNotEmpty,
-                      query: query,
-                    ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        ShareText.emptyStateMessage(
+                          hasQuery: query.isNotEmpty,
+                          query: query,
+                        ),
+                      ),
+                      if (query.isEmpty && noFilter) ...[
+                        const SizedBox(height: AppSpacing.md),
+                        AppPrimaryButton(
+                          label: '剪藏第一篇',
+                          icon: Icons.add,
+                          onPressed: () => context.push('/capture'),
+                        ),
+                      ],
+                    ],
                   ),
                 );
               }
@@ -525,6 +690,20 @@ class _ListHeader extends StatelessWidget {
 
   final ClipStore store;
 
+  /// Active filter title: category, collection, tag or source; falls back to
+  /// the library-wide label when no filter is active.
+  String get _activeTitle {
+    final category = store.activeCategory;
+    if (category != null) return category;
+    final collection = store.activeCollection;
+    if (collection != null) return collection;
+    final tag = store.activeTag;
+    if (tag != null) return '#$tag';
+    final source = store.activeSource;
+    if (source != null) return source;
+    return '全部剪藏';
+  }
+
   @override
   Widget build(BuildContext context) {
     return Padding(
@@ -536,7 +715,7 @@ class _ListHeader extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Text('全部剪藏', style: AppTextStyles.titleMd),
+          Text(_activeTitle, style: AppTextStyles.titleMd),
           const SizedBox(width: AppSpacing.sm),
           Container(
             padding: const EdgeInsets.symmetric(
@@ -609,6 +788,15 @@ class _FilterChips extends StatelessWidget {
         ),
       );
     }
+    final category = store.activeCategory;
+    if (category != null) {
+      chips.add(
+        TagChip(
+          label: category,
+          onRemove: () => store.setCategoryFilter(null),
+        ),
+      );
+    }
     final source = store.activeSource;
     if (source != null) {
       chips.add(
@@ -654,6 +842,7 @@ class _DetailPane extends StatelessWidget {
       );
     }
     return ItemDetailPage(
+      key: ValueKey<String>(selectedId!),
       store: store,
       itemId: selectedId!,
       embedded: true,
@@ -746,12 +935,22 @@ class _SyncStatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (String label, IconData icon, bool success) = switch (store.syncStatus) {
-      SyncStatus.synced => ('已同步', Icons.cloud_done, true),
-      SyncStatus.syncing => ('同步中', Icons.sync, false),
-      SyncStatus.pending => ('待上传', Icons.cloud_upload_outlined, false),
-      SyncStatus.failed => ('同步失败', Icons.error_outline, false),
+    final (String label, IconData icon, bool success, VoidCallback? onTap) =
+        switch (store.syncStatus) {
+      SyncStatus.synced => ('已同步', Icons.cloud_done, true, null),
+      SyncStatus.syncing => ('同步中', Icons.sync, false, null),
+      SyncStatus.pending => ('仅本地', Icons.cloud_upload_outlined, false, null),
+      SyncStatus.failed => (
+          '失败 · 点击重试',
+          Icons.error_outline,
+          false,
+          () => store.load(),
+        ),
     };
-    return StatusBadge(label: label, icon: icon, success: success);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(AppRadius.sm),
+      child: StatusBadge(label: label, icon: icon, success: success),
+    );
   }
 }

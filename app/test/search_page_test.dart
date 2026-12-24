@@ -87,6 +87,29 @@ void main() {
     expect(groups['未分类']!.map((e) => e.id).toSet(), {'c'});
   });
 
+  test('exactMatch keeps verbatim case-insensitive substring hits', () {
+    final items = [
+      _item('a', title: 'Agent 上下文管理', tags: ['同步']),
+      _item('b', title: '桌面端设计美学', excerpt: '离线队列与冲突合并'),
+      _item('c', title: '无关条目'),
+    ];
+
+    expect(
+      SearchPage.exactMatch(items, 'agent').map((e) => e.id).toSet(),
+      {'a'},
+    );
+    expect(
+      SearchPage.exactMatch(items, '离线队列').map((e) => e.id).toSet(),
+      {'b'},
+    );
+    expect(
+      SearchPage.exactMatch(items, '同步').map((e) => e.id).toSet(),
+      {'a'},
+    );
+    expect(SearchPage.exactMatch(items, '').map((e) => e.id).toSet(),
+        {'a', 'b', 'c'});
+  });
+
   testWidgets('search page renders category groups, AI preview and source chips',
       (tester) async {
     final store = await _makeStore([
@@ -113,6 +136,24 @@ void main() {
     expect(find.text('#Agent架构'), findsNothing); // chip label without # prefix
     expect(find.text('Agent架构'), findsOneWidget);
     store.dispose();
+  });
+
+  testWidgets('opening search keeps existing filters and shows a back button',
+      (tester) async {
+    final store = await _makeStore([
+      _item('a', tags: ['AI'], categoryPath: 'AI/架构'),
+    ]);
+    await store.load();
+    store.setTagFilter('AI');
+    store.setCategoryFilter('AI/架构');
+
+    await tester.pumpWidget(MaterialApp(home: SearchPage(store: store)));
+    await tester.pumpAndSettle();
+
+    // The search screen must not clear the home library filters on open.
+    expect(store.activeTag, 'AI');
+    expect(store.activeCategory, 'AI/架构');
+    expect(find.byIcon(Icons.arrow_back), findsOneWidget);
   });
 
   testWidgets('typing narrows results through the store query', (tester) async {

@@ -21,6 +21,43 @@ button.big { width: 100%; margin-top: 12px; padding: 10px; }
 button.link { border: none; background: none; color: #004AC6; padding: 0; text-decoration: underline; }
 .whoami { font-size: 12px; color: #434655; margin-bottom: 8px; }
 details summary { cursor: pointer; color: #434655; font-weight: 600; }
-.status { margin-top: 8px; font-size: 12px; min-height: 18px; }
-.status.ok { color: #15803D; }
-.status.err { color: #BA1A1A; }
+
+/* 后端未配置提示 */
+.backend-warning {
+  background: #FFF4E5;
+  border: 1px solid #F0A868;
+  color: #9A4B00;
+  border-radius: 10px;
+  padding: 10px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* 剪藏前预览块 */
+.preview {
+  border: 1px solid #C3C6D7;
+  border-radius: 10px;
+  background: #F3F4FB;
+  padding: 10px;
+  margin-top: 10px;
+}
+.preview-title {
+  font-weight: 600;
+  font-size: 13px;
+  color: #191B23;
+  margin-bottom: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.preview-meta { display: flex; gap: 8px; align-items: center; font-size: 11px; color: #737686; margin-bottom: 6px; }
+.preview-count { color: #737686; }
+.preview-fallback { background: #FFF4E5; color: #9A4B00; border-radius: 6px; padding: 1px 6px; }
+.preview-summary { font-size: 12px; color: #434655; line-height: 1.5; }
+
+/* 成功 / 失败分区状态 */
+.status { margin-top: 8px; }
+.status-line { font-size: 12px; min-height: 18px; }
+.status-line.ok { color: #15803D; }
+.status-line.err { color: #BA1A1A; }

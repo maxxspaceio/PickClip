@@ -46,24 +46,30 @@ Future<ClipStore> _makeStore() async {
 }
 
 void main() {
-  testWidgets('capture panel renders Stitch header, AI section and footer actions',
+  testWidgets('capture panel renders placeholder AI section and local save label',
       (tester) async {
     final store = await _makeStore();
     await tester.pumpWidget(MaterialApp(home: CapturePage(store: store)));
     await tester.pumpAndSettle();
 
     expect(find.text('快捷剪藏'), findsOneWidget);
-    expect(find.text('AI 自动处理结果'), findsOneWidget);
+    expect(find.text('AI 自动整理'), findsOneWidget);
+    expect(find.text('未分类（保存后生成）'), findsOneWidget);
     expect(find.text('正文预览'), findsOneWidget);
     expect(find.text('Markdown 源码'), findsOneWidget);
     expect(find.text('仅存本地'), findsOneWidget);
-    expect(find.text('保存并同步'), findsOneWidget);
-    expect(find.byType(TextField), findsNWidgets(3));
+    // Unsigned-in store: primary button reflects a local-only save.
+    expect(find.text('仅保存到本地'), findsOneWidget);
+    expect(find.text('保存并同步'), findsNothing);
+    expect(find.text('+ 添加'), findsOneWidget);
+    // URL and title fields remain editable; body renders as preview/source.
+    expect(find.byType(TextField), findsNWidgets(2));
 
     store.dispose();
   });
 
-  testWidgets('source tab switches to markdown source styling', (tester) async {
+  testWidgets('source tab renders the raw text as a selectable monospace view',
+      (tester) async {
     final store = await _makeStore();
     await tester.pumpWidget(MaterialApp(home: CapturePage(store: store)));
     await tester.pumpAndSettle();
@@ -72,6 +78,30 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Markdown 源码'), findsOneWidget);
+    expect(find.byType(SelectableText), findsOneWidget);
+    store.dispose();
+  });
+
+  testWidgets('tag dialog adds pending tag chips without saving a fake tag',
+      (tester) async {
+    final store = await _makeStore();
+    await tester.pumpWidget(MaterialApp(home: CapturePage(store: store)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('#flutter'), findsNothing);
+    await tester.tap(find.text('+ 添加'));
+    await tester.pumpAndSettle();
+
+    final dialogField = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(dialogField, 'flutter, dart');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('#flutter'), findsOneWidget);
+    expect(find.text('#dart'), findsOneWidget);
     store.dispose();
   });
 }

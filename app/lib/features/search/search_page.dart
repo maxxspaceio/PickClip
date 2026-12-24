@@ -14,6 +14,21 @@ class SearchPage extends StatefulWidget {
 
   final ClipStore store;
 
+  /// Exact-match mode: keeps only items whose title, excerpt, body or a tag
+  /// contains the query verbatim (case-insensitive). Hybrid mode keeps the
+  /// store's merged keyword + semantic results. Exposed for unit testing.
+  static List<ClipItem> exactMatch(List<ClipItem> items, String query) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return items;
+    bool hits(ClipItem item) => [
+      item.title,
+      item.excerpt ?? '',
+      item.content ?? '',
+      ...item.tagIds,
+    ].any((field) => field.toLowerCase().contains(q));
+    return items.where(hits).toList();
+  }
+
   /// Groups active items by their AI category path; uncategorized items go
   /// to [fallbackKey]. Exposed for unit testing.
   static Map<String, List<ClipItem>> groupByCategory(
@@ -37,18 +52,11 @@ class SearchPage extends StatefulWidget {
 class _SearchPageState extends State<SearchPage> {
   final _controller = TextEditingController();
 
-  /// Visual segmented control only: the retrieval backend (semantic vs FTS)
-  /// is not switched in the sandbox; this flag does not change query logic.
+  /// Hybrid mode keeps merged keyword + semantic results; exact-match mode
+  /// narrows to verbatim substring hits via [SearchPage.exactMatch].
   bool _hybrid = true;
 
   ClipStore get store => widget.store;
-
-  @override
-  void initState() {
-    super.initState();
-    // The search screen owns its own filter context; start clean each open.
-    store.clearFilters();
-  }
 
   @override
   void dispose() {
@@ -59,10 +67,19 @@ class _SearchPageState extends State<SearchPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      appBar: AppBar(
+        leading: IconButton(
+          tooltip: '返回',
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => context.pop(),
+        ),
+        title: const Text('全局搜索'),
+      ),
       body: AnimatedBuilder(
         animation: store,
         builder: (context, _) {
-          final items = store.filtered;
+          final raw = store.filtered;
+          final items = _hybrid ? raw : SearchPage.exactMatch(raw, store.query);
           return SafeArea(
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(AppSpacing.pageMargin),

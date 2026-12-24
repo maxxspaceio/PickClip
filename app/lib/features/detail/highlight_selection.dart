@@ -1,9 +1,41 @@
 /// Pure helpers for turning a text selection in the detail body into a
-/// highlight quote + surrounding context.
+/// highlight quote + surrounding context, and for relocating saved quotes
+/// back onto the rendered body (interval matching + text segmentation).
 ///
 /// The [SelectionArea] `onSelectionChanged` callback only exposes the
 /// selected plain text (no offsets), so the context window is derived by
 /// locating the quote inside the full content.
+library;
+
+/// A located highlight interval inside the body text `[start, end)`.
+class HighlightMatch {
+  const HighlightMatch({
+    required this.start,
+    required this.end,
+    required this.quote,
+    this.color,
+  });
+
+  final int start;
+  final int end;
+  final String quote;
+  final String? color;
+
+  @override
+  String toString() => 'HighlightMatch($start, $end, $quote, $color)';
+}
+
+/// A body segment rendered either as plain text or as a highlighted span.
+///
+/// [match] is null for ordinary plain segments; non-null for the substring
+/// that should carry the highlight background.
+class TextSegment {
+  const TextSegment({required this.text, this.match});
+
+  final String text;
+  final HighlightMatch? match;
+}
+
 class HighlightSelection {
   const HighlightSelection._();
 
@@ -36,5 +68,72 @@ class HighlightSelection {
       }
     }
     return (quote: quote, context: context);
+  }
+
+  /// Locates non-overlapping highlight intervals inside [content].
+  ///
+  /// Each entry pairs a saved [quote] with an optional [color]. Quotes that
+  /// are empty, whitespace-only, or not found verbatim in the body are
+  /// skipped: their list entries still render normally, but the body text is
+  /// not marked. Overlapping intervals keep the first accepted match.
+  static List<HighlightMatch> locateMatches(
+    String content,
+    List<({String quote, String? color})> quotes,
+  ) {
+    final matches = <HighlightMatch>[];
+    if (content.isEmpty) return matches;
+
+    bool overlaps(int start, int end) {
+      return matches.any((m) => start < m.end && end > m.start);
+    }
+
+    for (final entry in quotes) {
+      final quote = entry.quote.trim();
+      if (quote.isEmpty) continue;
+      final start = content.indexOf(quote);
+      if (start < 0) continue;
+      final end = (start + quote.length).clamp(0, content.length);
+      if (end <= start) continue;
+      if (overlaps(start, end)) continue;
+      matches.add(HighlightMatch(
+        start: start,
+        end: end,
+        quote: quote,
+        color: entry.color,
+      ));
+    }
+    return matches;
+  }
+
+  /// Splits [content] into ordered plain / highlighted [TextSegment]s ready
+  /// for a `Text.rich` widget. Matches are sorted by start position; any
+  /// interval outside the body bounds is clamped defensively.
+  static List<TextSegment> buildSegments(
+    String content,
+    List<HighlightMatch> matches,
+  ) {
+    final segments = <TextSegment>[];
+    if (content.isEmpty) return segments;
+
+    final ordered = [...matches]..sort((a, b) => a.start.compareTo(b.start));
+    var cursor = 0;
+
+    void addPlain(int from, int to) {
+      if (to > from) segments.add(TextSegment(text: content.substring(from, to)));
+    }
+
+    for (final match in ordered) {
+      final start = match.start.clamp(0, content.length);
+      final end = match.end.clamp(0, content.length);
+      if (end <= start || start < cursor) continue;
+      addPlain(cursor, start);
+      segments.add(TextSegment(
+        text: content.substring(start, end),
+        match: match,
+      ));
+      cursor = end;
+    }
+    addPlain(cursor, content.length);
+    return segments;
   }
 }

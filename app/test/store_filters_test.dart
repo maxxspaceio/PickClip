@@ -82,6 +82,15 @@ class _FakeRemote extends RemoteItemStore {
   Future<List<ItemRevision>> fetchRevisions() async => [];
 }
 
+class _CountingRemote extends _FakeRemote {
+  final List<String> upsertedIds = [];
+
+  @override
+  Future<void> upsertItem(ClipItem item) async {
+    upsertedIds.add(item.id);
+  }
+}
+
 class _CountingRepository extends ItemRepository {
   _CountingRepository({required super.local, super.remote});
 
@@ -114,6 +123,7 @@ ClipItem _item(
   String id, {
   List<String> tags = const [],
   List<String> collections = const [],
+  String? categoryPath,
 }) {
   return ClipItem(
     id: id,
@@ -123,6 +133,7 @@ ClipItem _item(
     title: '文章 $id',
     tagIds: tags,
     collectionIds: collections,
+    categoryPath: categoryPath,
     clippedAt: _now,
     createdAt: _now,
     updatedAt: _now,
@@ -164,6 +175,45 @@ void main() {
     expect(store.activeTag, isNull);
     store.setCollectionFilter('');
     expect(store.activeCollection, isNull);
+    store.setCategoryFilter('   ');
+    expect(store.activeCategory, isNull);
+  });
+
+  test('category filter matches categoryPath; collection filter matches '
+      'collectionIds; the two stay independent and clear together', () async {
+    final local = _FakeLocalStore();
+    await local.saveItems([
+      _item('a', collections: ['阅读'], categoryPath: 'AI/架构'),
+      _item('b', collections: ['工作'], categoryPath: 'AI/架构'),
+      _item('c', collections: ['阅读'], categoryPath: '设计/界面'),
+    ]);
+    final repo = _CountingRepository(local: local, remote: _FakeRemote());
+    final store = ClipStore(repository: repo);
+    await store.load();
+
+    store.setCategoryFilter('AI/架构');
+    expect(store.activeCategory, 'AI/架构');
+    expect(store.filtered.map((e) => e.id).toSet(), {'a', 'b'});
+
+    // Adding a collection filter narrows on top of the category filter.
+    store.setCollectionFilter('阅读');
+    expect(store.filtered.map((e) => e.id).toSet(), {'a'});
+
+    // Clearing the category keeps the collection filter active.
+    store.setCategoryFilter(null);
+    expect(store.filtered.map((e) => e.id).toSet(), {'a', 'c'});
+
+    // A collection name must never match a category path and vice versa.
+    store.setCollectionFilter(null);
+    store.setCategoryFilter('阅读');
+    expect(store.filtered, isEmpty);
+
+    store.clearFilters();
+    expect(store.activeTag, isNull);
+    expect(store.activeCollection, isNull);
+    expect(store.activeCategory, isNull);
+    expect(store.activeSource, isNull);
+    expect(store.filtered.map((e) => e.id).toSet(), {'a', 'b', 'c'});
   });
 
   ClipItem sourceItem(
@@ -283,6 +333,68 @@ void main() {
     store.cycleSortOrder(); // title A–Z
     expect(store.sortOrder, SortOrder.title);
     expect(store.filtered.map((e) => e.title), ['Alpha', 'Beta', 'Gamma']);
+  });
+
+  test('local-only items are kept off the remote push path', () async {
+    final local = _FakeLocalStore();
+    final countingRemote = _CountingRemote();
+    final repo = _CountingRepository(local: local, remote: countingRemote);
+    await local.saveItems([
+      ClipItem(
+        id: 'normal',
+        userId: 'local-user',
+        canonicalUrl: 'https://example.com/normal',
+        url: 'https://example.com/normal',
+        title: '普通剪藏',
+        metadata: const {},
+        clippedAt: _now,
+        createdAt: _now,
+        updatedAt: _now,
+      ),
+      ClipItem(
+        id: 'local-only',
+        userId: 'local-user',
+        canonicalUrl: 'https://example.com/local-only',
+        url: 'https://example.com/local-only',
+        title: '仅本地剪藏',
+        metadata: const {'localOnly': true},
+        clippedAt: _now,
+        createdAt: _now,
+        updatedAt: _now,
+      ),
+    ]);
+
+    final pushed = await repo.pushLocalToRemote('user-1');
+    expect(pushed, 1);
+    expect(countingRemote.upsertedIds, ['normal']);
+  });
+
+  test('updateItemMeta persists title and excerpt and refreshes the list',
+      () async {
+    final local = _FakeLocalStore();
+    final repo = _CountingRepository(local: local, remote: _FakeRemote());
+    final store = ClipStore(repository: repo);
+    await store.load();
+    final item = ClipItem(
+      id: 'meta-item',
+      userId: 'local-user',
+      canonicalUrl: 'https://example.com/meta',
+      url: 'https://example.com/meta',
+      title: '原始标题',
+      clippedAt: _now,
+      createdAt: _now,
+      updatedAt: _now,
+    );
+    await repo.add(item);
+    await store.load();
+
+    await store.updateItemMeta(item.id, title: '修改后标题', excerpt: '一段摘要');
+
+    final refreshed = await repo.getById(item.id);
+    expect(refreshed?.title, '修改后标题');
+    expect(refreshed?.excerpt, '一段摘要');
+    expect(store.filtered.firstWhere((e) => e.id == item.id).title,
+        '修改后标题');
   });
 
   test('sync status reflects loading, failure and local-only state', () async {

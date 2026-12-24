@@ -9,6 +9,7 @@ import type { PageExtract } from './content';
 import { PENDING_KEY } from './background';
 import { buildClipPayload } from './payload';
 import { chromeQueueStore, enqueue, flushQueue } from './queue';
+import { isBackendConfigured, clipButtonLabel, buildPreviewModel } from './popup-core';
 
 interface ExtensionConfig {
   supabaseUrl: string;
@@ -34,6 +35,7 @@ class ChromeStorage implements StorageAdapter {
 }
 
 const $ = (id: string) => document.getElementById(id) as HTMLInputElement | HTMLButtonElement | HTMLTextAreaElement;
+const $el = (id: string) => document.getElementById(id) as HTMLElement;
 
 async function loadConfig(): Promise<ExtensionConfig> {
   const data = await chrome.storage.local.get(CONFIG_KEY);
@@ -51,10 +53,43 @@ async function saveConfig(cfg: ExtensionConfig): Promise<void> {
   await chrome.storage.local.set({ [CONFIG_KEY]: cfg });
 }
 
+/**
+ * 成功 / 失败分区展示：消息分别写入独立节点，成功不覆盖错误提示，
+ * 错误信息也保留可见，直到被同类新消息替换。
+ */
 function setStatus(msg: string, ok = true): void {
-  const el = $('status') as HTMLDivElement;
+  const el = $el(ok ? 'status-success' : 'status-error');
   el.textContent = msg;
-  el.className = ok ? 'status ok' : 'status err';
+  el.hidden = msg.trim() === '';
+}
+
+/** 后端未配置时在登录/剪藏面板上方显示引导提示；已填写则隐藏。 */
+function refreshBackendWarning(cfg: ExtensionConfig): void {
+  const warn = $el('backend-warning');
+  if (isBackendConfigured(cfg)) {
+    warn.hidden = true;
+    warn.textContent = '';
+  } else {
+    warn.hidden = false;
+    warn.textContent = '尚未配置后端：请展开下方「设置（Supabase / AI）」，填写 Supabase URL 与 Anon Key 后再登录。';
+  }
+}
+
+/** 根据手动链接是否合法同步剪藏按钮文案。 */
+function refreshButtonLabel(): void {
+  const manualUrl = ($('manual-url') as HTMLInputElement).value;
+  ($('clip-btn') as HTMLButtonElement).textContent = clipButtonLabel(manualUrl);
+}
+
+/** 在按钮上方渲染剪藏前预览（标题、站点、摘要/字数、仅网址回退标记）。 */
+function renderPreview(page: PageExtract, fallbackOnly: boolean): void {
+  const model = buildPreviewModel(page, fallbackOnly);
+  $el('preview').hidden = false;
+  $el('preview-title').textContent = model.title;
+  $el('preview-host').textContent = model.host;
+  $el('preview-summary').textContent = model.summary;
+  $el('preview-count').textContent = model.wordCount > 0 ? `${model.wordCount} 字` : '';
+  $el('preview-fallback').hidden = !model.fallbackOnly;
 }
 
 async function getActiveTab(): Promise<any> {
@@ -140,6 +175,10 @@ async function main(): Promise<void> {
   ($('cfg-ai-base') as HTMLInputElement).value = cfg.aiBaseUrl;
   ($('cfg-ai-model') as HTMLInputElement).value = cfg.aiModel;
 
+  refreshBackendWarning(cfg);
+  refreshButtonLabel();
+  ($('manual-url') as HTMLInputElement).addEventListener('input', refreshButtonLabel);
+
   const session = client.getSession();
   if (session) {
     // Replay any clips captured while signed out / offline.
@@ -164,6 +203,7 @@ async function main(): Promise<void> {
       aiModel: ($('cfg-ai-model') as HTMLInputElement).value.trim() || 'deepseek-chat',
     };
     await saveConfig(next);
+    refreshBackendWarning(next);
     setStatus('配置已保存', true);
   });
 
@@ -223,7 +263,10 @@ async function main(): Promise<void> {
         // Some hosts still block cross-origin fetch or render only via JS;
         // keep the URL itself rather than dropping the clip.
         page = urlOnlyPage(url);
+        renderPreview(page, true);
         setStatus('未能抓取页面正文（可能受跨域或页面脚本限制），已仅保存网址', false);
+      } else {
+        renderPreview(page, false);
       }
     } else {
       page = await extractFromTab();
@@ -231,6 +274,7 @@ async function main(): Promise<void> {
         setStatus('未能采集当前页面（可能是浏览器内部页面）', false);
         return;
       }
+      renderPreview(page, false);
     }
     setStatus('正在整理…', true);
 

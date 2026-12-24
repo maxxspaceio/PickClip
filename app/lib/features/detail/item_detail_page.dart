@@ -65,12 +65,53 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
   @override
   void initState() {
     super.initState();
+    // Prefill from the in-memory cache so a cached item renders immediately
+    // without a full-screen spinner; highlights / attachments still load
+    // asynchronously below.
+    _prefillFromCache();
     _load();
   }
 
+  @override
+  void didUpdateWidget(ItemDetailPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Wide-list selection can swap the item id while this State is reused;
+    // reload the new entry instead of showing the previous one's data.
+    if (widget.itemId != oldWidget.itemId) {
+      _highlights = [];
+      _attachments = [];
+      _selectedContent = null;
+      _showSource = false;
+      _prefillFromCache();
+      _load();
+    }
+  }
+
+  /// Finds the cached entry in the store list, if present.
+  ClipItem? _cachedItem() {
+    for (final e in widget.store.items) {
+      if (e.id == widget.itemId) return e;
+    }
+    return null;
+  }
+
+  void _prefillFromCache() {
+    final cached = _cachedItem();
+    if (cached != null) {
+      setState(() {
+        _item = cached;
+        _loading = false;
+        _loadFailed = false;
+      });
+    }
+  }
+
   Future<void> _load() async {
+    final cached = _cachedItem();
     setState(() {
-      _loading = true;
+      // Only show the full-screen spinner when the item is absent from the
+      // cache; a cache hit keeps the already-rendered content on screen.
+      _loading = cached == null;
       _loadFailed = false;
     });
     try {
@@ -195,7 +236,12 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
     );
   }
 
-  Future<void> _deleteHighlight(Highlight h) async {
+  Future<void> _confirmDeleteHighlight(Highlight h) async {
+    final confirmed = await _confirm(
+      title: '删除此高亮？',
+      content: '删除后该高亮标记将从正文与高亮列表中移除，本地与云端记录会同步生效。',
+    );
+    if (confirmed != true) return;
     await widget.store.deleteHighlight(h.id);
     await _load();
   }
@@ -216,9 +262,39 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
     }
   }
 
-  Future<void> _deleteAttachment(Attachment a) async {
+  Future<void> _confirmDeleteAttachment(Attachment a) async {
+    final confirmed = await _confirm(
+      title: '删除此附件？',
+      content: '删除后该附件记录将从附件列表移除，本地与云端记录会同步生效。',
+    );
+    if (confirmed != true) return;
     await widget.store.deleteAttachment(a.id);
     await _load();
+  }
+
+  /// Shared confirmation dialog used by the main item, highlight and
+  /// attachment delete actions so the interaction is consistent.
+  Future<bool?> _confirm({
+    required String title,
+    required String content,
+  }) {
+    return showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: Text(content),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
   }
 
   /// Bottom sheet to toggle existing collections or create a new one.
@@ -484,11 +560,37 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
   }
 
   Future<void> _confirmDelete(ClipItem target) async {
+    final confirmed = await _confirm(
+      title: '删除此剪藏？',
+      content: '删除后该条目将被标记为已删除并从当前列表移除（软删除）；本地与云端记录会同步标记。',
+    );
+    if (confirmed != true) return;
+    await widget.store.delete(target.id);
+    if (!mounted) return;
+    if (widget.embedded) {
+      // Embedded in the workspace: stay on the pane and show the missing state;
+      // do not pop the host route.
+      await _load();
+    } else {
+      context.pop();
+    }
+  }
+
+  /// Opens a dialog to edit the item title; persists via [ClipStore.updateItemMeta].
+  Future<void> _editTitle(ClipItem item) async {
+    final controller = TextEditingController(text: item.title);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('删除此剪藏？'),
-        content: const Text('删除后将从本机与云端库中移除，此操作不可撤销。'),
+        title: const Text('编辑标题'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(
+            hintText: '剪藏标题',
+            border: OutlineInputBorder(),
+          ),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -496,20 +598,85 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('删除'),
+            child: const Text('保存'),
           ),
         ],
       ),
     );
     if (confirmed != true) return;
-    await widget.store.delete(target.id);
-    if (!mounted) return;
-    if (widget.embedded) {
-      // Embedded in the workspace: stay on the pane and show the missing state.
-      await _load();
-    } else {
-      context.pop();
-    }
+    final title = controller.text.trim();
+    if (title.isEmpty) return;
+    await widget.store.updateItemMeta(item.id, title: title);
+    await _load();
+  }
+
+  /// Opens a dialog to edit the AI excerpt; an empty input leaves the
+  /// existing excerpt untouched rather than overwriting it with blank.
+  Future<void> _editExcerpt(ClipItem item) async {
+    final controller = TextEditingController(text: item.excerpt ?? '');
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('编辑概要'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLines: 5,
+          decoration: const InputDecoration(
+            hintText: 'AI 概要或手动备注',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final excerpt = controller.text.trim();
+    if (excerpt.isEmpty) return;
+    await widget.store.updateItemMeta(item.id, excerpt: excerpt);
+    await _load();
+  }
+
+  /// Highlight intervals located inside the current body text, for back-marking
+  /// the rendered article. Quotes absent from the body are ignored here but
+  /// still listed in the highlight reference panel below.
+  List<HighlightMatch> _bodyMatches() {
+    return HighlightSelection.locateMatches(
+      _item?.content ?? '',
+      [for (final h in _highlights) (quote: h.quote, color: h.color)],
+    );
+  }
+
+  /// Renders the body as rich text, applying the saved highlight background
+  /// to the located substrings; unmatched quotes are only listed below.
+  Widget _buildBodyRich(String content) {
+    final segments = HighlightSelection.buildSegments(content, _bodyMatches());
+    return Text.rich(
+      TextSpan(
+        children: [
+          for (final seg in segments)
+            TextSpan(
+              text: seg.text,
+              style: seg.match == null
+                  ? AppTextStyles.bodyLg
+                  : AppTextStyles.bodyLg.copyWith(
+                      background: Paint()
+                        ..color = _colors[seg.match!.color] ?? _colors['yellow']!,
+                    ),
+            ),
+        ],
+      ),
+      style: AppTextStyles.bodyLg,
+    );
   }
 
   /// Word count: prefer stored value, otherwise count non-whitespace chars.
@@ -605,11 +772,19 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
           const Icon(Icons.link, size: 18, color: AppColors.primary),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
-            child: Text(
-              item.url,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTextStyles.monoSm.copyWith(color: AppColors.primary),
+            child: InkWell(
+              onTap: () => _openOriginal(item),
+              borderRadius: BorderRadius.circular(AppRadius.sm),
+              child: Text(
+                item.url,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTextStyles.monoSm.copyWith(
+                  color: AppColors.primary,
+                  decoration: TextDecoration.underline,
+                  decorationColor: AppColors.primary,
+                ),
+              ),
             ),
           ),
           AppIconButton(
@@ -649,7 +824,6 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
 
   Widget _buildSummaryCard(ClipItem item) {
     final excerpt = item.excerpt?.trim() ?? '';
-    if (excerpt.isEmpty) return const SizedBox.shrink();
     final lines = excerpt
         .split('\n')
         .map((l) => l.trim())
@@ -670,10 +844,23 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
               const Icon(Icons.auto_awesome, size: 18, color: AppColors.tertiary),
               const SizedBox(width: AppSpacing.sm),
               Text('AI 自动概要', style: AppTextStyles.titleSm),
+              const Spacer(),
+              AppIconButton(
+                icon: Icons.edit_outlined,
+                tooltip: '编辑概要',
+                onPressed: () => _editExcerpt(item),
+              ),
             ],
           ),
           const SizedBox(height: AppSpacing.sm),
-          if (lines.length > 1)
+          if (lines.isEmpty)
+            Text(
+              '保存后由 AI 自动整理概要；点击右上角可手动编辑。',
+              style: AppTextStyles.bodyMd.copyWith(
+                color: AppColors.onSurfaceVariant,
+              ),
+            )
+          else if (lines.length > 1)
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -790,7 +977,7 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                                       tertiary: true,
                                     ),
                                   Text(
-                                    '剪藏于 ${_fullDate(item.clippedAt)} · '
+                                    '剪藏于 ${formatClipTime(item.clippedAt)} · '
                                     '${_wordCount(item)} 字 · '
                                     '约 ${_readingMinutes(item)} 分钟',
                                     style: AppTextStyles.monoSm.copyWith(
@@ -800,7 +987,22 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                                 ],
                               ),
                               const SizedBox(height: AppSpacing.md),
-                              Text(item.title, style: AppTextStyles.headlineLg),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      item.title,
+                                      style: AppTextStyles.headlineLg,
+                                    ),
+                                  ),
+                                  AppIconButton(
+                                    icon: Icons.edit_outlined,
+                                    tooltip: '编辑标题',
+                                    onPressed: () => _editTitle(item),
+                                  ),
+                                ],
+                              ),
                               const SizedBox(height: AppSpacing.md),
                               _buildTagsRow(item),
                               const SizedBox(height: AppSpacing.xl),
@@ -847,10 +1049,7 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                                       buttonItems: items,
                                     );
                                   },
-                                  child: Text(
-                                    item.content ?? '',
-                                    style: AppTextStyles.bodyLg,
-                                  ),
+                                  child: _buildBodyRich(item.content ?? ''),
                                 ),
                               const SizedBox(height: AppSpacing.xl),
                               // Frontmatter block
@@ -954,7 +1153,7 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                                           icon: const Icon(Icons.close, size: 18),
                                           tooltip: '删除高亮',
                                           onPressed: () =>
-                                              _deleteHighlight(h),
+                                              _confirmDeleteHighlight(h),
                                         ),
                                       ],
                                     ),
@@ -1004,7 +1203,7 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                                     trailing: IconButton(
                                       icon: const Icon(Icons.close, size: 18),
                                       tooltip: '删除附件',
-                                      onPressed: () => _deleteAttachment(a),
+                                      onPressed: () => _confirmDeleteAttachment(a),
                                     ),
                                   ),
                             ],
@@ -1038,6 +1237,30 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
       body: body,
     );
   }
+}
+
+/// Human-readable clip timestamp:
+/// - today: `HH:mm`
+/// - yesterday: `昨天 HH:mm`
+/// - this year: `MM-dd`
+/// - earlier: `yyyy-MM-dd HH:mm`
+///
+/// Pure function so the four branches can be unit-tested without a widget.
+String formatClipTime(DateTime value, {DateTime? nowValue}) {
+  final local = value.toLocal();
+  final now = (nowValue ?? DateTime.now()).toLocal();
+  String two(int n) => n.toString().padLeft(2, '0');
+  final hm = '${two(local.hour)}:${two(local.minute)}';
+
+  bool sameDay(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
+
+  if (sameDay(local, now)) return hm;
+  final yesterday = DateTime(now.year, now.month, now.day)
+      .subtract(const Duration(days: 1));
+  if (sameDay(local, yesterday)) return '昨天 $hm';
+  if (local.year == now.year) return '${two(local.month)}-${two(local.day)}';
+  return '${local.year}-${two(local.month)}-${two(local.day)} $hm';
 }
 
 /// Compact toolbar button used in the reader toolbar (Stitch surface chip).

@@ -54,6 +54,15 @@ class CollectionsPage extends StatelessWidget {
                   ListTile(
                     leading: const Icon(Icons.category_outlined),
                     title: Text(path),
+                    onTap: () {
+                      // Tap the active category again to clear the filter.
+                      if (store.activeCategory == path) {
+                        store.setCategoryFilter(null);
+                      } else {
+                        store.setCategoryFilter(path);
+                      }
+                      context.pop();
+                    },
                   ),
               ],
             ],

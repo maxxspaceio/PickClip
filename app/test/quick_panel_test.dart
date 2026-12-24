@@ -98,11 +98,13 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField), 'https://example.com/notes');
-    await tester.tap(find.text('保存并同步'));
+    await tester.tap(find.text('仅保存到本地'));
     await tester.pumpAndSettle();
 
     expect(store.items.length, greaterThan(before));
     expect(find.text('AI 处理结果'), findsOneWidget);
+    // Empty excerpt is rendered as a pending state, not a finished summary.
+    expect(find.text('整理中，摘要稍后生成…'), findsOneWidget);
     store.dispose();
   });
 
@@ -116,7 +118,7 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('保存并同步'));
+    await tester.tap(find.text('仅保存到本地'));
     await tester.pumpAndSettle();
 
     expect(find.text('请粘贴要剪藏的链接'), findsOneWidget);

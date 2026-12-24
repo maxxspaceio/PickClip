@@ -120,6 +120,37 @@ void main() {
     store.dispose();
   });
 
+  testWidgets('narrow screen shows bottom navigation and drawer destinations',
+      (tester) async {
+    final store = _makeStore();
+    tester.view.physicalSize = const Size(800, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(MaterialApp(home: HomePage(store: store)));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.text('库'), findsOneWidget);
+    expect(find.text('搜索'), findsOneWidget);
+    expect(find.text('新建'), findsOneWidget);
+    expect(find.text('更多'), findsOneWidget);
+
+    // The drawer exposes tags, collections, sync/export and settings.
+    final scaffold = tester.state<ScaffoldState>(find.byType(Scaffold).first);
+    scaffold.openDrawer();
+    await tester.pumpAndSettle();
+    expect(find.byType(Drawer), findsOneWidget);
+    expect(find.text('标签'), findsOneWidget);
+    expect(find.text('集合'), findsOneWidget);
+    expect(find.text('同步与导入导出'), findsOneWidget);
+    expect(find.text('设置'), findsOneWidget);
+    store.dispose();
+  });
+
   testWidgets('clipped items render as tiles', (tester) async {
     final local = _FakeLocalStore();
     final repo = ItemRepository(local: local);
@@ -133,5 +164,37 @@ void main() {
     expect(find.text('第一篇剪藏'), findsOneWidget);
     expect(find.text('第二篇剪藏'), findsOneWidget);
     store.dispose();
+  });
+
+  group('formatClipTime', () {
+    final now = DateTime(2026, 12, 24, 12, 0);
+
+    test('today shows HH:mm', () {
+      expect(
+        formatClipTime(DateTime(2026, 12, 24, 9, 5), nowValue: now),
+        '09:05',
+      );
+    });
+
+    test('yesterday shows 昨天 HH:mm', () {
+      expect(
+        formatClipTime(DateTime(2026, 12, 23, 18, 20), nowValue: now),
+        '昨天 18:20',
+      );
+    });
+
+    test('earlier this year shows MM-dd', () {
+      expect(
+        formatClipTime(DateTime(2026, 3, 10, 11, 0), nowValue: now),
+        '03-10',
+      );
+    });
+
+    test('older than this year shows year and time', () {
+      expect(
+        formatClipTime(DateTime(2025, 11, 2, 8, 40), nowValue: now),
+        '2025-11-02 08:40',
+      );
+    });
   });
 }

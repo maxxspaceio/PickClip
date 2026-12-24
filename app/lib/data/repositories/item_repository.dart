@@ -155,6 +155,8 @@ class ItemRepository {
 
   Future<void> add(ClipItem item) async {
     await _local.upsert(item);
+    // Local-only clips stay on-device: skip the initial remote upsert.
+    if (isLocalOnly(item)) return;
     await _runRemote(() => _remote!.upsertItem(item));
   }
 
@@ -165,6 +167,14 @@ class ItemRepository {
   Future<void> update(ClipItem item) async {
     final existing = await getById(item.id);
     ClipItem toSave = item;
+    // Preserve the local-only marker when an enrichment / detail edit writes
+    // back the row; the guard below keeps it off the remote upsert path.
+    if (existing != null && isLocalOnly(existing) && !isLocalOnly(item)) {
+      toSave = item.copyWith(metadata: {
+        ...item.metadata,
+        'localOnly': true,
+      });
+    }
     ItemRevision? snapshot;
     if (existing != null && _contentChanged(existing, item)) {
       snapshot = ItemRevision(
@@ -179,7 +189,9 @@ class ItemRepository {
       toSave = item.copyWith(revision: existing.revision + 1);
     }
     await _local.upsert(toSave);
-    await _runRemote(() => _remote!.upsertItem(toSave));
+    if (!isLocalOnly(toSave)) {
+      await _runRemote(() => _remote!.upsertItem(toSave));
+    }
     // Push the pre-edit snapshot best-effort; a failure is backfilled by
     // [syncRevisions] on the next sync.
     if (snapshot != null) {
@@ -257,7 +269,9 @@ class ItemRepository {
     if (item == null) return;
     final tombstoned = item.copyWith(deletedAt: DateTime.now().toUtc());
     await _local.upsert(tombstoned);
-    await _runRemote(() => _remote!.tombstone(id));
+    if (!isLocalOnly(item)) {
+      await _runRemote(() => _remote!.tombstone(id));
+    }
   }
 
   /// Best-effort write of an item's embedding to the remote `embeddings`
@@ -287,7 +301,9 @@ class ItemRepository {
     final remote = _remote;
     if (remote == null) return 0;
     final local = await _local.loadItems();
-    final pending = local.where((e) => e.userId != userId).toList();
+    final pending = local
+        .where((e) => e.userId != userId && !isLocalOnly(e))
+        .toList();
     var pushed = 0;
     var hadFailure = false;
     for (final item in pending) {
@@ -531,6 +547,10 @@ class ItemRepository {
       return 0;
     }
   }
+
+  /// True when the item was captured local-only and must stay on-device.
+  static bool isLocalOnly(ClipItem item) =>
+      item.metadata['localOnly'] == true;
 
   /// Semantic search via the `match_items` RPC. Returns an empty list when
   /// offline, unsigned in, or the RPC fails; keyword search still works.

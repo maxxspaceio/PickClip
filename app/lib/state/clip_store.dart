@@ -90,9 +90,12 @@ class ClipStore extends ChangeNotifier {
   bool _loading = false;
   SortOrder _sortOrder = SortOrder.newest;
 
-  /// Active tag / collection filters applied on top of the search results.
+  /// Active tag / collection / category filters applied on top of the search
+  /// results. Category matches `ClipItem.categoryPath`; collection matches
+  /// `ClipItem.collectionIds`; the two are kept independent.
   String? _activeTag;
   String? _activeCollection;
+  String? _activeCategory;
 
   /// Active source filter (site name or capture device source), applied on
   /// top of the tag / collection filters.
@@ -118,6 +121,7 @@ class ClipStore extends ChangeNotifier {
 
   String? get activeTag => _activeTag;
   String? get activeCollection => _activeCollection;
+  String? get activeCategory => _activeCategory;
   String? get activeSource => _activeSource;
 
   List<ClipItem> get filtered {
@@ -146,6 +150,10 @@ class ClipStore extends ChangeNotifier {
     final collection = _activeCollection;
     if (collection != null) {
       result = result.where((e) => e.collectionIds.contains(collection)).toList();
+    }
+    final category = _activeCategory;
+    if (category != null) {
+      result = result.where((e) => e.categoryPath == category).toList();
     }
     final activeSource = _activeSource;
     if (activeSource != null) {
@@ -196,6 +204,16 @@ class ClipStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Selects the AI category path used to narrow the home list; null clears
+  /// it. Category filtering matches `ClipItem.categoryPath` only and does
+  /// not touch the active collection filter.
+  void setCategoryFilter(String? path) {
+    final next = _normalizeFilter(path);
+    if (_activeCategory == next) return;
+    _activeCategory = next;
+    notifyListeners();
+  }
+
   /// Selects the source (site name / device source) used to narrow the
   /// home list; null clears the source filter.
   void setSourceFilter(String? source) {
@@ -205,15 +223,17 @@ class ClipStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Clears tag, collection and source filters.
+  /// Clears tag, collection, category and source filters.
   void clearFilters() {
     if (_activeTag == null &&
         _activeCollection == null &&
+        _activeCategory == null &&
         _activeSource == null) {
       return;
     }
     _activeTag = null;
     _activeCollection = null;
+    _activeCategory = null;
     _activeSource = null;
     notifyListeners();
   }
@@ -399,6 +419,7 @@ class ClipStore extends ChangeNotifier {
     String? siteFavicon,
     int? wordCount,
     int? readingMinutes,
+    bool localOnly = false,
   }) async {
     final now = DateTime.now().toUtc();
     final canonical = UrlNormalizer.canonicalize(url);
@@ -406,6 +427,10 @@ class ClipStore extends ChangeNotifier {
     // without waiting on the organizer or embedding. AI enrichment and the
     // vector run in a detached background queue; failures surface as a
     // pending-cleanup marker on the card instead of a missing excerpt.
+    final metadata = <String, dynamic>{
+      'enrichmentPending': true,
+      if (localOnly) 'localOnly': true,
+    };
     final item = ClipItem(
       id: _uuid.v4(),
       userId: _auth.userId ?? 'local-user',
@@ -420,7 +445,7 @@ class ClipStore extends ChangeNotifier {
       siteFavicon: siteFavicon,
       wordCount: wordCount,
       readingMinutes: readingMinutes,
-      metadata: const {'enrichmentPending': true},
+      metadata: metadata,
       clippedAt: now,
       createdAt: now,
       updatedAt: now,
@@ -431,6 +456,20 @@ class ClipStore extends ChangeNotifier {
 
     unawaited(_enrichInBackground(item.id));
     return item;
+  }
+
+  /// Reads an item, updates its title and/or excerpt through the repository,
+  /// and refreshes the local list. Used by the detail screen for inline edits.
+  Future<void> updateItemMeta(String id, {String? title, String? excerpt}) async {
+    final current = await _repository.getById(id);
+    if (current == null) return;
+    final updated = current.copyWith(
+      title: title ?? current.title,
+      excerpt: excerpt ?? current.excerpt,
+    );
+    await _repository.update(updated);
+    await _refreshLocal();
+    notifyListeners();
   }
 
   /// Reads the local cache into [_items] without a remote round-trip.
@@ -507,6 +546,11 @@ class ClipStore extends ChangeNotifier {
     if (restored != null) await load();
     return restored;
   }
+
+  /// True when the item was captured as local-only and must never be pushed
+  /// to the remote by `pushLocalToRemote`.
+  static bool isLocalOnly(ClipItem item) =>
+      item.metadata['localOnly'] == true;
 
   Future<void> delete(String id) async {
     await _repository.softDelete(id);
