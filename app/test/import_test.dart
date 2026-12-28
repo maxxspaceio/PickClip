@@ -3,7 +3,7 @@ import 'package:pickclip/data/local/local_store.dart';
 import 'package:pickclip/data/models/clip_item.dart';
 import 'package:pickclip/data/models/item_revision.dart';
 import 'package:pickclip/data/repositories/item_repository.dart';
-import 'package:pickclip/services/import_export/importer.dart';
+import 'package:pickclip/services/import_export/bookmark_importer.dart';
 import 'package:pickclip/state/clip_store.dart';
 
 /// In-memory local store for unit tests.
@@ -49,15 +49,15 @@ class _FakeLocalStore extends LocalStore {
 }
 
 void main() {
-  final importer = Importer();
+  final importer = BookmarkImporter();
 
-  group('Importer CSV', () {
+  group('BookmarkImporter CSV', () {
     test('parses header row with url/title/site columns and quoted commas', () {
       const csv = '''url,title,site
 https://example.com/a,文章 A,Example
 "https://example.com/b","标题, 带逗号",站点 B
 https://example.com/c,文章 C,''';
-      final items = importer.importCsv(csv);
+      final items = importer.parse(csv, fileName: 'data.csv');
       expect(items.length, 3);
       expect(items[0].url, 'https://example.com/a');
       expect(items[0].title, '文章 A');
@@ -70,7 +70,7 @@ https://example.com/c,文章 C,''';
     test('falls back to first column url, second title without header', () {
       const csv = '''https://example.com/x,链接 X
 https://example.com/y,链接 Y''';
-      final items = importer.importCsv(csv);
+      final items = importer.parse(csv, fileName: 'data.csv');
       expect(items.length, 2);
       expect(items[0].title, '链接 X');
       expect(items[1].canonicalUrl, 'https://example.com/y');
@@ -79,26 +79,26 @@ https://example.com/y,链接 Y''';
     test('recognizes Chinese header columns', () {
       const csv = '''网址,标题,来源
 https://example.com/z,中文标题,某站''';
-      final items = importer.importCsv(csv);
+      final items = importer.parse(csv, fileName: 'data.csv');
       expect(items.length, 1);
       expect(items[0].title, '中文标题');
       expect(items[0].siteName, '某站');
     });
 
-    test('importText dispatches by extension', () {
-      final html = importer.importText(
+    test('parse dispatches by extension', () {
+      final html = importer.parse(
         '<a href="https://example.com/h">H</a>',
         fileName: 'bookmarks.html',
       );
       expect(html.single.url, 'https://example.com/h');
 
-      final csv = importer.importText(
+      final csv = importer.parse(
         'url,title\nhttps://example.com/c,C',
         fileName: 'data.csv',
       );
       expect(csv.single.title, 'C');
 
-      final txt = importer.importText(
+      final txt = importer.parse(
         'https://example.com/t\n',
         fileName: 'links.txt',
       );

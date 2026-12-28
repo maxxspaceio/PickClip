@@ -19,6 +19,7 @@ function makePage(overrides: Partial<PageExtract> = {}): PageExtract {
     content: '这是正文第一段。这是正文第二段。',
     wordCount: 12,
     readingMinutes: 1,
+    platform: '',
     ...overrides,
   };
 }

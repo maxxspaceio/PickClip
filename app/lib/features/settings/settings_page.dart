@@ -252,8 +252,8 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           const SizedBox(height: 8),
           const Text(
-            '支持浏览器书签 HTML、CSV（含 url/title 列）和一行一个链接的文本；'
-            '重复网址自动跳过。',
+            '支持浏览器书签 HTML、Raindrop / Pinboard JSON、Instapaper / Pinboard CSV、'
+            '以及一行一个链接的文本；文件夹映射为集合，标签映射为标签，重复网址自动跳过。',
             style: TextStyle(color: Colors.grey, fontSize: 12),
           ),
         ],
@@ -269,7 +269,7 @@ class _SettingsPageState extends State<SettingsPage> {
     try {
       final files = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['html', 'htm', 'csv', 'txt', 'md'],
+        allowedExtensions: ['html', 'htm', 'json', 'csv', 'txt', 'md'],
       );
       if (files.isEmpty) return;
       final path = files.first.path;

@@ -4,6 +4,7 @@
 import { SupabaseClient, type StorageAdapter } from './supabase';
 import { siteNameFromUrl, validateHttpUrl } from './url';
 import { parseHtmlPreview } from './html';
+import { matchAdapter } from './site_adapters';
 import { callChat, buildClipPrompt, parseAiResult, type AiConfig } from './ai';
 import type { PageExtract } from './content';
 import { PENDING_KEY } from './background';
@@ -127,9 +128,10 @@ async function extractFromUrl(url: string): Promise<PageExtract | null> {
     if (!res.ok) return null;
     const html = await res.text();
     const preview = parseHtmlPreview(html, url);
+    const adapter = matchAdapter(url);
     return {
       title: preview.title,
-      siteName: preview.siteName,
+      siteName: preview.siteName || adapter?.label || '',
       author: preview.author,
       publishedAt: preview.publishedAt,
       favicon: preview.favicon,
@@ -137,6 +139,7 @@ async function extractFromUrl(url: string): Promise<PageExtract | null> {
       content: preview.content,
       wordCount: preview.wordCount,
       readingMinutes: preview.readingMinutes,
+      platform: adapter?.id ?? '',
     };
   } catch {
     return null;
@@ -146,9 +149,10 @@ async function extractFromUrl(url: string): Promise<PageExtract | null> {
 /** URL-only fallback used when a pasted link cannot be fetched or parsed. */
 function urlOnlyPage(url: string): PageExtract {
   const host = siteNameFromUrl(url);
+  const adapter = matchAdapter(url);
   return {
     title: host,
-    siteName: host,
+    siteName: adapter?.label || host,
     author: '',
     publishedAt: '',
     favicon: '',
@@ -156,6 +160,7 @@ function urlOnlyPage(url: string): PageExtract {
     content: '',
     wordCount: 0,
     readingMinutes: 0,
+    platform: adapter?.id ?? '',
   };
 }
 

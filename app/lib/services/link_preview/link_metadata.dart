@@ -6,6 +6,7 @@
 library;
 
 import '../../core/utils/url_normalizer.dart';
+import 'site_adapters.dart';
 
 /// Metadata extracted from a fetched web page.
 class LinkMetadata {
@@ -16,6 +17,7 @@ class LinkMetadata {
     this.description,
     this.publishedAt,
     this.favicon,
+    this.platform,
     this.content,
     this.wordCount = 0,
     this.readingMinutes = 0,
@@ -33,6 +35,8 @@ class LinkMetadata {
   final String? publishedAt;
   /// Absolute favicon URL when a `<link rel=icon>` was found.
   final String? favicon;
+  /// Stable adapter id matched from the URL host; null when generic fallback.
+  final String? platform;
   /// Extracted main body text, trimmed and whitespace-collapsed.
   final String? content;
   final int wordCount;
@@ -44,7 +48,8 @@ class LinkMetadata {
   /// used to resolve relative favicon / link targets.
   factory LinkMetadata.parseHtml(String html, {required String baseUrl}) {
     final parser = _HtmlParser(html, baseUrl);
-    return parser.parse();
+    final adapter = matchSiteAdapter(baseUrl);
+    return parser.parse(adapter: adapter);
   }
 }
 
@@ -71,9 +76,9 @@ class _HtmlParser {
     caseSensitive: false,
   );
 
-  LinkMetadata parse() {
+  LinkMetadata parse({SiteAdapter? adapter}) {
     final title = _firstMeta(['og:title', 'twitter:title']).ifEmpty(_titleFromTag());
-    final siteName = _firstMeta(['og:site_name']).ifEmpty(_hostSiteName());
+    final siteName = _firstMeta(['og:site_name']).ifEmpty(adapter?.label ?? _hostSiteName());
     final author = _firstMeta(['article:author', 'og:author', 'author', 'twitter:creator']);
     final description = _firstMeta(['og:description', 'description']);
     final publishedAt = _firstMeta(['article:published_time', 'og:article:published_time', 'date', 'publishdate']);
@@ -89,6 +94,7 @@ class _HtmlParser {
       description: description.trim().isEmpty ? null : description.trim(),
       publishedAt: publishedAt.trim().isEmpty ? null : publishedAt.trim(),
       favicon: favicon,
+      platform: adapter?.id,
       content: content,
       wordCount: wordCount,
       readingMinutes: readingMinutes,

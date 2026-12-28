@@ -42,10 +42,21 @@ void main() {
       expect(ids.toSet().length, ids.length);
     });
 
-    test('only local bookmark HTML import is available', () {
-      expect(ExternalImporter.available.map((i) => i.id), ['chrome-bookmarks']);
-      expect(ExternalImporter.blocked.map((i) => i.id),
-          ['obsidian', 'notion', 'readwise', 'pocket']);
+    test('local-file exporters are available; service-backed ones blocked', () {
+      expect(ExternalImporter.available.map((i) => i.id), [
+        'chrome-bookmarks',
+        'raindrop',
+        'instapaper',
+        'pinboard',
+      ]);
+      expect(ExternalImporter.blocked.map((i) => i.id), [
+        'twitter-favorites',
+        'bilibili-favorites',
+        'obsidian',
+        'notion',
+        'readwise',
+        'pocket',
+      ]);
     });
 
     test('blocked importers carry a non-empty blocker note', () {

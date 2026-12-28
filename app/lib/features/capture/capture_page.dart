@@ -136,6 +136,7 @@ class _CapturePageState extends State<CapturePage> {
       author: meta?.author,
       publishedAt: meta?.publishedAt,
       siteFavicon: meta?.favicon,
+      platform: meta?.platform,
       wordCount: meta?.wordCount,
       readingMinutes: meta?.readingMinutes,
       localOnly: localOnly,

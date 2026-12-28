@@ -44,7 +44,11 @@ export async function buildClipPayload(
     category_path: enrichment?.category || undefined,
     word_count: page.wordCount,
     reading_minutes: page.readingMinutes,
-    metadata: { source: 'extension', hostname: siteNameFromUrl(canonical) },
+    metadata: {
+      source: 'extension',
+      hostname: siteNameFromUrl(canonical),
+      ...(page.platform ? { sourcePlatform: page.platform } : {}),
+    },
     revision: 1,
     device_source: 'extension',
   };

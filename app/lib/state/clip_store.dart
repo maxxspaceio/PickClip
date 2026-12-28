@@ -20,8 +20,8 @@ import '../data/repositories/item_repository.dart';
 import '../data/sync/attachment_paths.dart';
 import '../services/ai/ai_service.dart';
 import '../services/ai/embedding_provider.dart';
+import '../services/import_export/bookmark_importer.dart';
 import '../services/import_export/exporter.dart';
-import '../services/import_export/importer.dart';
 import '../services/link_preview/link_fetcher.dart';
 import '../services/link_preview/link_metadata.dart';
 import '../services/share/share_bridge.dart';
@@ -56,7 +56,7 @@ class ClipStore extends ChangeNotifier {
     AiService? aiService,
     EmbeddingProvider? embedder,
     Exporter? exporter,
-    Importer? importer,
+    BookmarkImporter? bookmarkImporter,
     LinkFetcher? fetcher,
     Duration? remoteReloadDebounce,
   })  : _auth = auth ?? AuthService(),
@@ -65,7 +65,7 @@ class ClipStore extends ChangeNotifier {
         ai = aiService ?? AiService(),
         embedder = embedder ?? const CloudEmbeddingProvider(),
         exporter = exporter ?? Exporter(),
-        importer = importer ?? Importer(),
+        bookmarkImporter = bookmarkImporter ?? BookmarkImporter(),
         // ignore: prefer_initializing_formals
         _fetcher = fetcher,
         _remoteReloadDelay = remoteReloadDebounce ??
@@ -81,7 +81,7 @@ class ClipStore extends ChangeNotifier {
   final AiService ai;
   final EmbeddingProvider embedder;
   final Exporter exporter;
-  final Importer importer;
+  final BookmarkImporter bookmarkImporter;
   final Duration _remoteReloadDelay;
 
   final _uuid = const Uuid();
@@ -417,6 +417,7 @@ class ClipStore extends ChangeNotifier {
     String? author,
     String? publishedAt,
     String? siteFavicon,
+    String? platform,
     int? wordCount,
     int? readingMinutes,
     bool localOnly = false,
@@ -430,6 +431,7 @@ class ClipStore extends ChangeNotifier {
     final metadata = <String, dynamic>{
       'enrichmentPending': true,
       if (localOnly) 'localOnly': true,
+      if (platform != null && platform.isNotEmpty) 'sourcePlatform': platform,
     };
     final item = ClipItem(
       id: _uuid.v4(),
@@ -562,7 +564,7 @@ class ClipStore extends ChangeNotifier {
   /// are skipped. Imported items are written through the repository (local
   /// cache + best-effort remote upsert) but do not trigger AI embedding.
   Future<ImportResult> importFromText(String text, {String? fileName}) async {
-    final parsed = importer.importText(
+    final parsed = bookmarkImporter.parse(
       text,
       fileName: fileName,
       userId: _auth.userId ?? 'local-user',
