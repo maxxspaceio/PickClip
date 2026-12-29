@@ -80,6 +80,68 @@ void main() {
     });
   });
 
+  group('HighlightSelection occurrence matching', () {
+    const content = '重复出现的词 中段 重复出现的词 尾段 重复出现的词';
+
+    HighlightMatch match(String quote, int occurrence) =>
+        HighlightSelection.locateMatches(content, [
+          (quote: quote, color: 'yellow', occurrence: occurrence),
+        ]).single;
+
+    test('default occurrence marks the first repeated match', () {
+      final matches = HighlightSelection.locateMatches(content, const [
+        (quote: '重复出现的词', color: 'yellow', occurrence: null),
+      ]);
+      expect(matches.length, 1);
+      expect(matches.first.start, content.indexOf('重复出现的词'));
+    });
+
+    test('selects the second occurrence when occurrence = 2', () {
+      final m = match('重复出现的词', 2);
+      final second = content.indexOf('重复出现的词',
+          content.indexOf('重复出现的词') + '重复出现的词'.length);
+      expect(m.start, second);
+    });
+
+    test('selects the third occurrence when occurrence = 3', () {
+      final m = match('重复出现的词', 3);
+      expect(m.start, content.lastIndexOf('重复出现的词'));
+    });
+
+    test('occurrence beyond the available count skips the quote', () {
+      final matches = HighlightSelection.locateMatches(content, const [
+        (quote: '重复出现的词', color: 'blue', occurrence: 9),
+      ]);
+      expect(matches, isEmpty);
+    });
+
+    test('two highlights on the same repeated quote keep both occurrences',
+        () {
+      final matches = HighlightSelection.locateMatches(content, const [
+        (quote: '重复出现的词', color: 'yellow', occurrence: 2),
+        (quote: '重复出现的词', color: 'blue', occurrence: 3),
+      ]);
+      expect(matches.length, 2);
+      expect(matches.first.start < matches.last.start, isTrue);
+    });
+
+    test('countOccurrences counts non-overlapping repeated matches', () {
+      expect(
+        HighlightSelection.countOccurrences(content, '重复出现的词'),
+        3,
+      );
+      expect(HighlightSelection.countOccurrences(content, '缺失'), 0);
+      expect(HighlightSelection.countOccurrences('', '词'), 0);
+    });
+
+    test('occurrenceOf returns the 1-based index of the selection', () {
+      const content = '猫 狗 猫 鸟 猫';
+      expect(HighlightSelection.occurrenceOf(content, '猫'), 3);
+      expect(HighlightSelection.occurrenceOf(content, '狗'), 1);
+      expect(HighlightSelection.occurrenceOf(content, '缺失'), 1);
+    });
+  });
+
   group('HighlightSelection.scrollFraction', () {
     HighlightMatch matchAt(int start) =>
         HighlightMatch(start: start, end: start + 3, quote: 'abc');

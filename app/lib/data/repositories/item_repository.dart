@@ -360,21 +360,29 @@ class ItemRepository {
   }
 
   /// Adds a highlight locally and pushes it to the remote best-effort.
-  /// Returns the created highlight.
+  /// Returns the created highlight. When the same [quote] repeats in the body,
+  /// [occurrence] (1-based) records which occurrence was selected; it is kept
+  /// in the highlight's `position` map so no schema change is required.
   Future<Highlight> addHighlight({
     required String itemId,
     required String quote,
     String? context,
     String? color,
     String? userId,
+    int? occurrence,
   }) async {
     final now = DateTime.now().toUtc();
+    final trimmedQuote = quote.trim();
+    final position = (occurrence != null && occurrence > 1)
+        ? <String, dynamic>{'occurrence': occurrence}
+        : null;
     final highlight = Highlight(
       id: const Uuid().v4(),
       userId: userId ?? 'local-user',
       itemId: itemId,
-      quote: quote.trim(),
+      quote: trimmedQuote,
       context: context?.trim().isEmpty == true ? null : context?.trim(),
+      position: position,
       color: color,
       createdAt: now,
       updatedAt: now,

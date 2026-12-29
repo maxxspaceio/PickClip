@@ -27,6 +27,16 @@ class Highlight {
   final DateTime? updatedAt;
   final DateTime? deletedAt;
 
+  /// 1-based occurrence of [quote] inside the body when the same text repeats;
+  /// null means the first occurrence. Stored in [position] so it survives
+  /// local storage and sync without a schema change.
+  int? get occurrence {
+    final value = position?['occurrence'];
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    return null;
+  }
+
   factory Highlight.fromRow(Map<String, dynamic> row) => Highlight(
         id: row['id'] as String,
         userId: row['user_id'] as String? ?? 'local-user',

@@ -72,16 +72,21 @@ class HighlightSelection {
 
   /// Locates non-overlapping highlight intervals inside [content].
   ///
-  /// Each entry pairs a saved [quote] with an optional [color]. Quotes that
-  /// are empty, whitespace-only, or not found verbatim in the body are
-  /// skipped: their list entries still render normally, but the body text is
-  /// not marked. Overlapping intervals keep the first accepted match.
+  /// Each entry pairs a saved [quote] with an optional [color] and an optional
+  /// [occurrence] (1-based) selecting which repeated match to keep. Quotes
+  /// that are empty, whitespace-only, not found verbatim in the body, or whose
+  /// requested occurrence does not exist are skipped: their list entries still
+  /// render normally, but the body text is not marked. Overlapping intervals
+  /// keep the first accepted match; an interval lying before the current
+  /// cursor (already covered by an earlier match) is skipped defensively.
   static List<HighlightMatch> locateMatches(
     String content,
-    List<({String quote, String? color})> quotes,
+    List<({String quote, String? color, int? occurrence})> quotes,
   ) {
     final matches = <HighlightMatch>[];
     if (content.isEmpty) return matches;
+
+    var cursor = 0;
 
     bool overlaps(int start, int end) {
       return matches.any((m) => start < m.end && end > m.start);
@@ -89,18 +94,37 @@ class HighlightSelection {
 
     for (final entry in quotes) {
       final quote = entry.quote.trim();
-      if (quote.isEmpty) continue;
-      final start = content.indexOf(quote);
-      if (start < 0) continue;
+      if (quote.isEmpty || quote.length > content.length) continue;
+      final trimmedQuote = quote;
+
+      // Resolve the requested occurrence (1-based). Defaults to the first
+      // match when [occurrence] is null, <= 0, or beyond the available count.
+      final occurrence = entry.occurrence ?? 1;
+      var start = -1;
+      var scanned = 0;
+      while (true) {
+        final hit = content.indexOf(trimmedQuote, start + 1);
+        if (hit < 0) break;
+        scanned++;
+        if (scanned == occurrence) {
+          start = hit;
+          break;
+        }
+        start = hit;
+      }
+      // Requested occurrence does not exist in the body: skip this quote.
+      if (scanned < occurrence || start < 0) continue;
+
       final end = (start + quote.length).clamp(0, content.length);
       if (end <= start) continue;
-      if (overlaps(start, end)) continue;
+      if (start < cursor || overlaps(start, end)) continue;
       matches.add(HighlightMatch(
         start: start,
         end: end,
         quote: quote,
         color: entry.color,
       ));
+      cursor = end;
     }
     return matches;
   }
@@ -113,6 +137,44 @@ class HighlightSelection {
     if (length == 0) return null;
     final fraction = match.start / length;
     return fraction.clamp(0.0, 1.0).toDouble();
+  }
+
+  /// Number of non-overlapping occurrences of [quote] inside [content].
+  /// Empty or whitespace-only quotes return 0; matches advance past the prior
+  /// hit so a repeated pattern that overlaps itself still counts each use.
+  static int countOccurrences(String content, String quote) {
+    final trimmed = quote.trim();
+    if (content.isEmpty || trimmed.isEmpty || trimmed.length > content.length) {
+      return 0;
+    }
+    var count = 0;
+    var cursor = 0;
+    while (true) {
+      final hit = content.indexOf(trimmed, cursor);
+      if (hit < 0) break;
+      count++;
+      cursor = hit + trimmed.length;
+    }
+    return count;
+  }
+
+  /// 1-based occurrence of the selected [selectedText] in [content], computed
+  /// from the first verbatim position. Returns 1 when the quote appears once,
+  /// cannot be located, or would map to the first occurrence.
+  static int occurrenceOf(String content, String selectedText) {
+    final quote = selectedText.trim();
+    if (content.isEmpty || quote.isEmpty) return 1;
+    final first = content.indexOf(quote);
+    if (first < 0) return 1;
+    var occurrence = 1;
+    var cursor = first + quote.length;
+    while (true) {
+      final hit = content.indexOf(quote, cursor);
+      if (hit < 0) break;
+      occurrence++;
+      cursor = hit + quote.length;
+    }
+    return occurrence;
   }
 
   /// Splits [content] into ordered plain / highlighted [TextSegment]s ready

@@ -1027,12 +1027,14 @@ class ClipStore extends ChangeNotifier {
     required String quote,
     String? context,
     String? color,
+    int? occurrence,
   }) async {
     final h = await _repository.addHighlight(
       itemId: itemId,
       quote: quote,
       context: context,
       color: color,
+      occurrence: occurrence,
       userId: _auth.userId ?? 'local-user',
     );
     return h;

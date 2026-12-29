@@ -151,15 +151,18 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
 
   /// Dialog to add a highlight: quote (required), optional context, color.
   /// [initialQuote] / [initialContext] prefill the fields when opened from a
-  /// body selection.
+  /// body selection; [initialOccurrence] preserves the selected occurrence
+  /// for a repeated quote.
   Future<void> _addHighlight({
     String? initialQuote,
     String? initialContext,
+    int? initialOccurrence,
   }) async {
     final quoteController = TextEditingController(text: initialQuote ?? '');
     final contextController =
         TextEditingController(text: initialContext ?? '');
     String color = 'yellow';
+    final occurrence = initialOccurrence;
     await showDialog<void>(
       context: context,
       builder: (dialogContext) {
@@ -221,6 +224,7 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                       quote: quote,
                       context: contextController.text.trim(),
                       color: color,
+                      occurrence: occurrence,
                     );
                     if (dialogContext.mounted) Navigator.pop(dialogContext);
                     await _load();
@@ -236,7 +240,9 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
   }
 
   /// Called from the body selection context menu: extract the selected text
-  /// and open the highlight dialog prefilled with quote + context.
+  /// and open the highlight dialog prefilled with quote + context. Repeated
+  /// quotes record their 1-based occurrence so the saved highlight can later
+  /// relocate the same match instead of always the first one.
   Future<void> _highlightSelected() async {
     final content = _item?.content ?? '';
     final selected = _selectedContent?.plainText ?? '';
@@ -245,9 +251,11 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
       selectedText: selected,
     );
     if (extracted == null) return;
+    final occurrence = HighlightSelection.occurrenceOf(content, selected);
     await _addHighlight(
       initialQuote: extracted.quote,
       initialContext: extracted.context,
+      initialOccurrence: occurrence,
     );
   }
 
@@ -268,7 +276,11 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
   Future<void> _scrollToHighlight(Highlight highlight) async {
     final content = _item?.content ?? '';
     final matches = HighlightSelection.locateMatches(content, [
-      (quote: highlight.quote, color: highlight.color),
+      (
+        quote: highlight.quote,
+        color: highlight.color,
+        occurrence: highlight.occurrence,
+      ),
     ]);
     if (matches.isEmpty) {
       if (!mounted) return;
@@ -706,11 +718,15 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
 
   /// Highlight intervals located inside the current body text, for back-marking
   /// the rendered article. Quotes absent from the body are ignored here but
-  /// still listed in the highlight reference panel below.
+  /// still listed in the highlight reference panel below. When the same quote
+  /// repeats, the saved [Highlight.occurrence] selects which match to mark.
   List<HighlightMatch> _bodyMatches() {
     return HighlightSelection.locateMatches(
       _item?.content ?? '',
-      [for (final h in _highlights) (quote: h.quote, color: h.color)],
+      [
+        for (final h in _highlights)
+          (quote: h.quote, color: h.color, occurrence: h.occurrence),
+      ],
     );
   }
 
@@ -880,6 +896,22 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
     );
   }
 
+  /// Builds the provenance line: author / source, publish date, clipped
+  /// time, word count and reading time. Missing optional fields are omitted
+  /// so the line never shows empty segments.
+  List<String> _provenanceParts(ClipItem item) {
+    final parts = <String>[];
+    final author = item.author?.trim();
+    if (author != null && author.isNotEmpty) parts.add(author);
+    if (item.publishedAt != null) {
+      parts.add('发布于 ${_fullDate(item.publishedAt!)}');
+    }
+    parts.add('剪藏于 ${formatClipTime(item.clippedAt)}');
+    parts.add('${_wordCount(item)} 字');
+    parts.add('约 ${_readingMinutes(item)} 分钟');
+    return parts;
+  }
+
   Widget _buildSummaryCard(ClipItem item) {
     final excerpt = item.excerpt?.trim() ?? '';
     final lines = excerpt
@@ -1037,9 +1069,7 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                                       tertiary: true,
                                     ),
                                   Text(
-                                    '剪藏于 ${formatClipTime(item.clippedAt)} · '
-                                    '${_wordCount(item)} 字 · '
-                                    '约 ${_readingMinutes(item)} 分钟',
+                                    _provenanceParts(item).join(' · '),
                                     style: AppTextStyles.monoSm.copyWith(
                                       color: AppColors.onSurfaceVariant,
                                     ),

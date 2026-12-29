@@ -77,6 +77,7 @@ ClipItem _item() {
     title: '测试文章标题',
     siteName: 'Example',
     author: '作者',
+    publishedAt: DateTime(2026, 12, 20, 8, 30).toUtc(),
     clippedAt: now,
     createdAt: now,
     updatedAt: now,
@@ -110,6 +111,8 @@ void main() {
     expect(find.text('查看源码'), findsOneWidget);
     // Category badge + provenance
     expect(find.text('分类：AI 工程与架构'), findsOneWidget);
+    expect(find.textContaining('发布于 2026-12-20 08:30'), findsOneWidget);
+    expect(find.textContaining('作者 · 发布于'), findsOneWidget);
     expect(find.textContaining('1200 字'), findsOneWidget);
     expect(find.textContaining('约 3 分钟'), findsOneWidget);
     // Title and removable tags
@@ -221,8 +224,8 @@ void main() {
 
     test('locates a verbatim quote and ignores missing quotes', () {
       final matches = HighlightSelection.locateMatches(content, const [
-        (quote: '需要高亮的句子', color: 'yellow'),
-        (quote: '不存在的句子', color: 'blue'),
+        (quote: '需要高亮的句子', color: 'yellow', occurrence: null),
+        (quote: '不存在的句子', color: 'blue', occurrence: null),
       ]);
       expect(matches.length, 1);
       expect(matches.first.start, content.indexOf('需要高亮的句子'));
@@ -231,7 +234,7 @@ void main() {
 
     test('builds plain and highlighted segments in order', () {
       final matches = HighlightSelection.locateMatches(content, const [
-        (quote: '需要高亮的句子', color: 'yellow'),
+        (quote: '需要高亮的句子', color: 'yellow', occurrence: null),
       ]);
       final segments = HighlightSelection.buildSegments(content, matches);
 
@@ -249,7 +252,7 @@ void main() {
 
     test('missing quote leaves the body unmarked but still segments text', () {
       final matches = HighlightSelection.locateMatches(content, const [
-        (quote: '不在正文中', color: 'pink'),
+        (quote: '不在正文中', color: 'pink', occurrence: null),
       ]);
       expect(matches, isEmpty);
       final segments = HighlightSelection.buildSegments(content, matches);
