@@ -1,0 +1,110 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/utils/clip_format.dart';
+import '../../data/models/clip_item.dart';
+
+/// One provenance / reading-metadata entry shown in the reader meta row.
+///
+/// [label] and [value] are split so the layout can render a labeled segment
+/// (icon + `label：value`) while unit tests assert the structured fields
+/// directly instead of parsing a joined display string.
+class ReaderMetaEntry {
+  const ReaderMetaEntry({
+    required this.label,
+    required this.value,
+    this.icon,
+  });
+
+  final String label;
+  final String value;
+  final IconData? icon;
+
+  /// Joined display text used by the reader row; exposed for convenience.
+  String get display => '$label：$value';
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ReaderMetaEntry &&
+          label == other.label &&
+          value == other.value &&
+          icon == other.icon;
+
+  @override
+  int get hashCode => Object.hash(label, value, icon);
+}
+
+/// Pure helpers for the reader's provenance metadata: word count, reading
+/// minutes and the ordered list of meta entries. Kept free of widget state so
+/// the rules can be unit tested independently of the detail page.
+class ReaderMeta {
+  const ReaderMeta._();
+
+  /// Word count: prefer the stored value; otherwise count non-whitespace chars
+  /// in the body content.
+  static int wordCountOf(ClipItem item) {
+    if (item.wordCount != null && item.wordCount! > 0) return item.wordCount!;
+    final text = item.content ?? '';
+    return text.replaceAll(RegExp(r'\s'), '').length;
+  }
+
+  /// Reading minutes: prefer the stored value; otherwise estimate ~400 CJK
+  /// chars per minute, clamped to a 1–999 minute range.
+  static int readingMinutesOf(ClipItem item) {
+    if (item.readingMinutes != null && item.readingMinutes! > 0) {
+      return item.readingMinutes!;
+    }
+    final count = wordCountOf(item);
+    return (count / 400).ceil().clamp(1, 999);
+  }
+
+  /// Local `yyyy-MM-dd HH:mm` timestamp for the publish-date meta entry.
+  static String fullDate(DateTime value) {
+    final local = value.toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${local.year}-${two(local.month)}-${two(local.day)} '
+        '${two(local.hour)}:${two(local.minute)}';
+  }
+
+  /// Ordered provenance entries for the reader meta row. Optional fields
+  /// (author, publish date) are omitted when blank; clipped time, word count
+  /// and reading minutes are always present.
+  static List<ReaderMetaEntry> provenanceEntries(ClipItem item) {
+    final entries = <ReaderMetaEntry>[];
+
+    final author = item.author?.trim();
+    if (author != null && author.isNotEmpty) {
+      entries.add(ReaderMetaEntry(
+        label: '作者',
+        value: author,
+        icon: Icons.person_outline,
+      ));
+    }
+
+    final published = item.publishedAt;
+    if (published != null) {
+      entries.add(ReaderMetaEntry(
+        label: '发布于',
+        value: fullDate(published),
+        icon: Icons.calendar_today_outlined,
+      ));
+    }
+
+    entries.add(ReaderMetaEntry(
+      label: '剪藏于',
+      value: formatClipTime(item.clippedAt),
+      icon: Icons.history,
+    ));
+    entries.add(ReaderMetaEntry(
+      label: '字数',
+      value: '${wordCountOf(item)} 字',
+      icon: Icons.short_text_outlined,
+    ));
+    entries.add(ReaderMetaEntry(
+      label: '阅读时长',
+      value: '约 ${readingMinutesOf(item)} 分钟',
+      icon: Icons.timer_outlined,
+    ));
+    return entries;
+  }
+}

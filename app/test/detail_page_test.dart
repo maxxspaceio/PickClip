@@ -8,6 +8,7 @@ import 'package:pickclip/data/models/item_revision.dart';
 import 'package:pickclip/data/repositories/item_repository.dart';
 import 'package:pickclip/features/detail/highlight_selection.dart';
 import 'package:pickclip/features/detail/item_detail_page.dart';
+import 'package:pickclip/features/detail/reader_meta.dart';
 import 'package:pickclip/state/clip_store.dart';
 
 /// In-memory local store for widget tests.
@@ -109,10 +110,10 @@ void main() {
     // Reader toolbar
     expect(find.text('打开原网页'), findsOneWidget);
     expect(find.text('查看源码'), findsOneWidget);
-    // Category badge + provenance
+    // Category badge + provenance meta row
     expect(find.text('分类：AI 工程与架构'), findsOneWidget);
-    expect(find.textContaining('发布于 2026-12-20 08:30'), findsOneWidget);
-    expect(find.textContaining('作者 · 发布于'), findsOneWidget);
+    expect(find.text('作者：作者'), findsOneWidget);
+    expect(find.textContaining('2026-12-20 08:30'), findsOneWidget);
     expect(find.textContaining('1200 字'), findsOneWidget);
     expect(find.textContaining('约 3 分钟'), findsOneWidget);
     // Title and removable tags
@@ -259,6 +260,62 @@ void main() {
       expect(segments.length, 1);
       expect(segments.single.text, content);
       expect(segments.single.match, isNull);
+    });
+  });
+
+  group('ReaderMeta provenance entries', () {
+    ClipItem metaItem({
+      String? author,
+      DateTime? publishedAt,
+      String? content,
+      int? wordCount,
+      int? readingMinutes,
+    }) {
+      final now = DateTime.utc(2026, 12, 21, 10);
+      return ClipItem(
+        id: 'm',
+        userId: 'user-1',
+        canonicalUrl: 'https://example.com/m',
+        url: 'https://example.com/m',
+        title: '标题',
+        author: author,
+        publishedAt: publishedAt,
+        clippedAt: now,
+        createdAt: now,
+        updatedAt: now,
+        content: content,
+        wordCount: wordCount,
+        readingMinutes: readingMinutes,
+      );
+    }
+
+    test('wordCountOf prefers stored count, else counts non-whitespace', () {
+      expect(ReaderMeta.wordCountOf(metaItem(wordCount: 1200)), 1200);
+      expect(ReaderMeta.wordCountOf(metaItem(content: 'abc  de f')), 6);
+      expect(ReaderMeta.wordCountOf(metaItem()), 0);
+    });
+
+    test('readingMinutesOf prefers stored minutes, estimates and clamps minimum',
+        () {
+      expect(ReaderMeta.readingMinutesOf(metaItem(readingMinutes: 3)), 3);
+      expect(ReaderMeta.readingMinutesOf(metaItem(content: 'a' * 500)), 2);
+      expect(ReaderMeta.readingMinutesOf(metaItem()), 1);
+    });
+
+    test('entries omit blank author and publish date, keep required entries',
+        () {
+      final full = ReaderMeta.provenanceEntries(metaItem(
+        author: '张三',
+        publishedAt: DateTime.utc(2026, 12, 20, 8, 30),
+      ));
+      expect(full.map((e) => e.label).toList(),
+          ['作者', '发布于', '剪藏于', '字数', '阅读时长']);
+      expect(full.first.value, '张三');
+
+      final bare = ReaderMeta.provenanceEntries(metaItem());
+      expect(bare.map((e) => e.label).toList(),
+          ['剪藏于', '字数', '阅读时长']);
+      expect(bare.first.display, startsWith('剪藏于：'));
     });
   });
 

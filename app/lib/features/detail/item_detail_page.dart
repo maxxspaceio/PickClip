@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../app/ui/pick_components.dart';
-import '../../core/utils/clip_format.dart';
 import '../../core/utils/share_text.dart';
 import '../../data/models/attachment.dart';
 import '../../data/models/clip_item.dart';
@@ -12,6 +11,7 @@ import '../../data/models/highlight.dart';
 import '../../data/sync/attachment_paths.dart';
 import '../../state/clip_store.dart';
 import 'highlight_selection.dart';
+import 'reader_meta.dart';
 
 class ItemDetailPage extends StatefulWidget {
   const ItemDetailPage({
@@ -753,27 +753,12 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
     );
   }
 
-  /// Word count: prefer stored value, otherwise count non-whitespace chars.
-  int _wordCount(ClipItem item) {
-    if (item.wordCount != null && item.wordCount! > 0) return item.wordCount!;
-    final text = item.content ?? '';
-    return text.replaceAll(RegExp(r'\s'), '').length;
-  }
+  String _fullDate(DateTime value) => ReaderMeta.fullDate(value);
 
-  /// Reading minutes: prefer stored value, otherwise ~400 CJK chars/min.
-  int _readingMinutes(ClipItem item) {
-    if (item.readingMinutes != null && item.readingMinutes! > 0) {
-      return item.readingMinutes!;
-    }
-    final count = _wordCount(item);
-    return (count / 400).ceil().clamp(1, 999);
-  }
-
-  String _fullDate(DateTime value) {
-    final l = value.toLocal();
-    String two(int n) => n.toString().padLeft(2, '0');
-    return '${l.year}-${two(l.month)}-${two(l.day)} ${two(l.hour)}:${two(l.minute)}';
-  }
+  /// Ordered provenance entries for the dedicated reader meta row; kept as a
+  /// delegate so the page renders the structured [ReaderMetaEntry] list.
+  List<ReaderMetaEntry> _provenanceEntries(ClipItem item) =>
+      ReaderMeta.provenanceEntries(item);
 
   /// Builds the YAML Frontmatter block shown at the end of the article.
   String _frontmatter(ClipItem item) {
@@ -894,22 +879,6 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
         ],
       ),
     );
-  }
-
-  /// Builds the provenance line: author / source, publish date, clipped
-  /// time, word count and reading time. Missing optional fields are omitted
-  /// so the line never shows empty segments.
-  List<String> _provenanceParts(ClipItem item) {
-    final parts = <String>[];
-    final author = item.author?.trim();
-    if (author != null && author.isNotEmpty) parts.add(author);
-    if (item.publishedAt != null) {
-      parts.add('发布于 ${_fullDate(item.publishedAt!)}');
-    }
-    parts.add('剪藏于 ${formatClipTime(item.clippedAt)}');
-    parts.add('${_wordCount(item)} 字');
-    parts.add('约 ${_readingMinutes(item)} 分钟');
-    return parts;
   }
 
   Widget _buildSummaryCard(ClipItem item) {
@@ -1055,25 +1024,41 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              // Category badge + provenance line
+                              // Category badge row
+                              if (item.categoryPath != null &&
+                                  item.categoryPath!.isNotEmpty)
+                                SourceBadge(
+                                  label: '分类：${item.categoryPath}',
+                                  icon: Icons.auto_awesome,
+                                  tertiary: true,
+                                ),
+                              const SizedBox(height: AppSpacing.xs),
+                              // Structured provenance / reading-metadata row
                               Wrap(
-                                spacing: AppSpacing.sm,
+                                spacing: AppSpacing.md,
                                 runSpacing: AppSpacing.xs,
                                 crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
-                                  if (item.categoryPath != null &&
-                                      item.categoryPath!.isNotEmpty)
-                                    SourceBadge(
-                                      label: '分类：${item.categoryPath}',
-                                      icon: Icons.auto_awesome,
-                                      tertiary: true,
+                                  for (final entry
+                                      in _provenanceEntries(item))
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          entry.icon,
+                                          size: 13,
+                                          color: AppColors.onSurfaceVariant,
+                                        ),
+                                        const SizedBox(width: AppSpacing.xs),
+                                        Text(
+                                          entry.display,
+                                          style: AppTextStyles.monoSm
+                                              .copyWith(
+                                            color: AppColors.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                  Text(
-                                    _provenanceParts(item).join(' · '),
-                                    style: AppTextStyles.monoSm.copyWith(
-                                      color: AppColors.onSurfaceVariant,
-                                    ),
-                                  ),
                                 ],
                               ),
                               const SizedBox(height: AppSpacing.md),
