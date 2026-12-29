@@ -62,6 +62,15 @@ class SearchPage extends StatefulWidget {
 
 class _SearchPageState extends State<SearchPage> {
   final _controller = TextEditingController();
+  final _scrollController = ScrollController();
+
+  /// Rows disclosed per page; the rest appear when the list nears the
+  /// bottom or the footer button is tapped. Kept local to this screen so the
+  /// home library's own disclosure state is unaffected.
+  static const int _pageSize = 50;
+  static const double _loadMoreThreshold = 240;
+  int _visibleCount = _pageSize;
+  int _totalCount = 0;
 
   /// Hybrid mode keeps merged keyword + semantic results; exact-match mode
   /// narrows to verbatim substring hits via [SearchPage.exactMatch].
@@ -69,8 +78,39 @@ class _SearchPageState extends State<SearchPage> {
 
   ClipStore get store => widget.store;
 
+  bool get _hasMore => _visibleCount < _totalCount;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    if (position.pixels >= position.maxScrollExtent - _loadMoreThreshold) {
+      _loadMore();
+    }
+  }
+
+  void _loadMore() {
+    if (!_hasMore || !mounted) return;
+    setState(() => _visibleCount += _pageSize);
+  }
+
+  /// Returns disclosure to the first page after query, mode or source filter
+  /// changes; the visible subset is recomputed from the new result list.
+  void _resetPaging() {
+    if (_visibleCount != _pageSize) {
+      setState(() => _visibleCount = _pageSize);
+    }
+  }
+
   @override
   void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -91,6 +131,8 @@ class _SearchPageState extends State<SearchPage> {
         builder: (context, _) {
           final raw = store.filtered;
           final items = _hybrid ? raw : SearchPage.exactMatch(raw, store.query);
+          _totalCount = items.length;
+          final visibleItems = items.take(_visibleCount).toList();
           return SafeArea(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -102,20 +144,30 @@ class _SearchPageState extends State<SearchPage> {
                     children: [
                       _SearchHeader(
                         hybrid: _hybrid,
-                        onMode: (value) => setState(() => _hybrid = value),
+                        onMode: (value) => setState(() {
+                          _hybrid = value;
+                          _visibleCount = _pageSize;
+                        }),
                       ),
                       const SizedBox(height: AppSpacing.lg),
                       _SearchField(
                         controller: _controller,
                         resultCount: items.length,
-                        onChanged: store.setQuery,
+                        onChanged: (query) {
+                          store.setQuery(query);
+                          _resetPaging();
+                        },
                         onClear: () {
                           _controller.clear();
                           store.setQuery('');
+                          _resetPaging();
                         },
                       ),
                       const SizedBox(height: AppSpacing.md),
-                      _SourceFilterRow(store: store),
+                      _SourceFilterRow(
+                        store: store,
+                        onFilterChanged: _resetPaging,
+                      ),
                     ],
                   ),
                 ),
@@ -130,9 +182,12 @@ class _SearchPageState extends State<SearchPage> {
                               ),
                             )
                           : _ResultList(
-                              items: items,
+                              items: visibleItems,
+                              totalCount: items.length,
                               store: store,
                               query: store.query,
+                              controller: _scrollController,
+                              onLoadMore: _loadMore,
                             ),
                 ),
               ],
@@ -291,9 +346,13 @@ class _SearchField extends StatelessWidget {
 
 /// Source-platform filter pills: "全部" plus every source with a clip count.
 class _SourceFilterRow extends StatelessWidget {
-  const _SourceFilterRow({required this.store});
+  const _SourceFilterRow({
+    required this.store,
+    required this.onFilterChanged,
+  });
 
   final ClipStore store;
+  final VoidCallback onFilterChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -305,13 +364,19 @@ class _SourceFilterRow extends StatelessWidget {
         FilterPill(
           label: '全部',
           active: store.activeSource == null,
-          onTap: () => store.setSourceFilter(null),
+          onTap: () {
+            store.setSourceFilter(null);
+            onFilterChanged();
+          },
         ),
         for (final source in sources)
           FilterPill(
             label: source,
             active: store.activeSource == source,
-            onTap: () => store.setSourceFilter(source),
+            onTap: () {
+              store.setSourceFilter(source);
+              onFilterChanged();
+            },
           ),
       ],
     );
@@ -321,13 +386,21 @@ class _SourceFilterRow extends StatelessWidget {
 class _ResultList extends StatelessWidget {
   const _ResultList({
     required this.items,
+    required this.totalCount,
     required this.store,
     required this.query,
+    required this.controller,
+    required this.onLoadMore,
   });
 
+  /// Visible subset for the current page; [totalCount] is the full match
+  /// count used to decide whether a load-more footer remains.
   final List<ClipItem> items;
+  final int totalCount;
   final ClipStore store;
   final String query;
+  final ScrollController controller;
+  final VoidCallback onLoadMore;
 
   @override
   Widget build(BuildContext context) {
@@ -340,16 +413,22 @@ class _ResultList extends StatelessWidget {
         rows.add(_ResultRow.card(item));
       }
     }
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.pageMargin,
-        0,
-        AppSpacing.pageMargin,
-        AppSpacing.pageMargin,
-      ),
-      itemCount: rows.length,
-      itemBuilder: (context, index) {
-        final row = rows[index];
+    final hasMore = items.length < totalCount;
+    final remaining = totalCount - items.length;
+    return Column(
+      children: [
+        Expanded(
+          child: ListView.builder(
+            controller: controller,
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.pageMargin,
+              0,
+              AppSpacing.pageMargin,
+              AppSpacing.pageMargin,
+            ),
+            itemCount: rows.length,
+            itemBuilder: (context, index) {
+              final row = rows[index];
         final item = row.item;
         if (item == null) {
           return Padding(
@@ -374,16 +453,30 @@ class _ResultList extends StatelessWidget {
             ),
           );
         }
-        return Padding(
-          padding: const EdgeInsets.only(bottom: AppSpacing.md),
-          child: _ResultCard(
-            item: item,
-            score: store.semanticScore[item.id],
-            query: query,
-            onTap: () => context.push('/item/${item.id}'),
+              return Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                child: _ResultCard(
+                  item: item,
+                  score: store.semanticScore[item.id],
+                  query: query,
+                  onTap: () => context.push('/item/${item.id}'),
+                ),
+              );
+            },
           ),
-        );
-      },
+        ),
+        if (hasMore)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.sm),
+            child: Center(
+              child: TextButton.icon(
+                onPressed: onLoadMore,
+                icon: const Icon(Icons.expand_more, size: 18),
+                label: Text('加载更多（剩余 $remaining 条）'),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

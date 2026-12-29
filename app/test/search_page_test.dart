@@ -170,6 +170,28 @@ void main() {
     expect(find.byIcon(Icons.arrow_back), findsOneWidget);
   });
 
+  testWidgets('first page shows a load-more footer; tapping exhausts it',
+      (tester) async {
+    final items = [
+      for (var i = 0; i < 51; i++) _item('n$i', title: '条目 $i'),
+    ];
+    final store = await _makeStore(items);
+    await store.load();
+
+    await tester.pumpWidget(MaterialApp(home: SearchPage(store: store)));
+    await tester.pumpAndSettle();
+
+    // 50 per page: 51 matches leave one row for the footer disclosure.
+    expect(find.text('加载更多（剩余 1 条）'), findsOneWidget);
+
+    await tester.tap(find.text('加载更多（剩余 1 条）'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('加载更多'), findsNothing);
+    expect(find.text('51 条结果'), findsOneWidget);
+    store.dispose();
+  });
+
   testWidgets('typing narrows results through the store query', (tester) async {
     final store = await _makeStore([
       _item('a', title: 'Agent 上下文管理'),
