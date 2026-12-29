@@ -510,4 +510,32 @@ void main() {
 
     store.dispose();
   });
+
+  testWidgets('cached reader renders content without a full-screen spinner '
+      'and keys its scroll view for per-item offset retention', (tester) async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    await repo.add(_item());
+    await store.load();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ItemDetailPage(store: store, itemId: 'item-1', embedded: true),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('测试文章标题'), findsOneWidget);
+
+    // The scroll view carries a per-item PageStorage key so the reader offset
+    // persists across a pane switch or back navigation and restores on return.
+    final scrollView = tester.widget<SingleChildScrollView>(
+      find.byType(SingleChildScrollView),
+    );
+    expect(scrollView.key, isA<PageStorageKey<String>>());
+    expect((scrollView.key as PageStorageKey<String>).value, 'reader-scroll-item-1');
+    store.dispose();
+  });
 }

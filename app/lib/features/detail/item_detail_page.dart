@@ -126,9 +126,11 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
   Future<void> _load() async {
     final cached = _cachedItem();
     setState(() {
-      // Only show the full-screen spinner when the item is absent from the
-      // cache; a cache hit keeps the already-rendered content on screen.
-      _loading = cached == null;
+      // Only show the full-screen spinner on the first load with nothing
+      // rendered yet; once content is on screen, a refresh or item switch
+      // keeps the existing reader visible instead of collapsing the whole
+      // page to a spinner.
+      _loading = cached == null && _item == null;
       _loadFailed = false;
     });
     try {
@@ -1061,13 +1063,18 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                 children: [
                   _buildReaderToolbar(item),
                   Expanded(
-                    child: SingleChildScrollView(
+                    child: KeyedSubtree(
                       key: _scrollKey,
-                      controller: _scrollController,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.section,
-                        vertical: AppSpacing.xl,
-                      ),
+                      child: SingleChildScrollView(
+                        // Per-item PageStorage key so the reader scroll offset
+                        // persists and restores when the clip's detail pane or
+                        // route is shown again after a switch or back navigation.
+                        key: PageStorageKey<String>('reader-scroll-${widget.itemId}'),
+                        controller: _scrollController,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.section,
+                          vertical: AppSpacing.xl,
+                        ),
                       child: Center(
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 720),
@@ -1351,6 +1358,7 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                             ],
                           ),
                         ),
+                      ),
                       ),
                     ),
                   ),
