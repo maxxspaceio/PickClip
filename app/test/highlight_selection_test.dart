@@ -160,4 +160,34 @@ void main() {
       expect(HighlightSelection.scrollFraction('', matchAt(0)), isNull);
     });
   });
+
+  group('HighlightSelection paragraph positioning', () {
+    HighlightMatch m(int start, int end) =>
+        HighlightMatch(start: start, end: end, quote: 'x');
+
+    test('paragraphIndexOf locates the paragraph holding the match', () {
+      const content = 'aaa\nbbbbbb\ncccccc';
+      expect(HighlightSelection.paragraphIndexOf(content, m(0, 3)), 0);
+      expect(HighlightSelection.paragraphIndexOf(content, m(4, 7)), 1);
+      expect(HighlightSelection.paragraphIndexOf(content, m(14, 17)), 2);
+    });
+
+    test('paragraphFraction is the midpoint share within the paragraph', () {
+      const content = 'abcdefghij';
+      expect(HighlightSelection.paragraphFraction(content, m(3, 6)),
+          closeTo(0.45, 1e-9));
+      expect(HighlightSelection.paragraphFraction('', m(0, 3)), isNull);
+    });
+
+    test('paragraphScrollFraction spreads position across paragraphs', () {
+      const content = 'para0\npara1\npara2';
+      // Match centered in paragraph 1: within ≈ 0.5 → (1 + 0.5) / 3 = 0.5.
+      final match = m(7, 10);
+      final fraction =
+          HighlightSelection.paragraphScrollFraction(content, match);
+      expect(fraction, isNotNull);
+      expect(fraction, closeTo(0.5, 1e-9));
+      expect(HighlightSelection.paragraphScrollFraction('', match), isNull);
+    });
+  });
 }

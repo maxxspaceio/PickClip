@@ -139,6 +139,63 @@ class HighlightSelection {
     return fraction.clamp(0.0, 1.0).toDouble();
   }
 
+  /// Splits [content] into paragraphs on line breaks (`\r\n`, `\r`, `\n`);
+  /// blank lines are retained so paragraph indices stay aligned with the
+  /// source layout.
+  static List<String> _paragraphs(String content) =>
+      content.split(RegExp(r'\r\n|\r|\n'));
+
+  /// 0-based index of the paragraph containing [match.start]. Returns 0 for
+  /// empty content; a match past the end clamps to the last paragraph.
+  static int paragraphIndexOf(String content, HighlightMatch match) {
+    final paragraphs = _paragraphs(content);
+    if (paragraphs.isEmpty) return 0;
+    var offset = 0;
+    for (var i = 0; i < paragraphs.length; i++) {
+      final para = paragraphs[i];
+      final paraEnd = offset + para.length;
+      if (match.start <= paraEnd) return i;
+      offset = paraEnd + 1; // one newline separator between paragraphs
+    }
+    return paragraphs.length - 1;
+  }
+
+  /// Fraction of the match's midpoint inside its own paragraph, in `[0, 1]`.
+  /// Returns null when [content] is empty or the containing paragraph has
+  /// zero length, so callers can fall back to a whole-body fraction.
+  static double? paragraphFraction(String content, HighlightMatch match) {
+    final paragraphs = _paragraphs(content);
+    if (content.isEmpty || paragraphs.isEmpty) return null;
+    final index = paragraphIndexOf(content, match);
+    final para = paragraphs[index];
+    if (para.isEmpty) return null;
+
+    var offset = 0;
+    for (var i = 0; i < index; i++) {
+      offset += paragraphs[i].length + 1;
+    }
+    final localStart = (match.start - offset).clamp(0, para.length);
+    final localEnd = (match.end - offset).clamp(0, para.length);
+    final midpoint = (localStart + localEnd) / 2;
+    return (midpoint / para.length).clamp(0.0, 1.0).toDouble();
+  }
+
+  /// Paragraph-proportional scroll fraction in `[0, 1]`: the highlight's
+  /// paragraph index plus its within-paragraph midpoint position, divided by
+  /// the total paragraph count. Unlike [scrollFraction] (character position
+  /// over the whole body), this anchors the jump to the paragraph the
+  /// highlight belongs to. Returns null when [content] is empty.
+  static double? paragraphScrollFraction(
+      String content, HighlightMatch match) {
+    final paragraphs = _paragraphs(content);
+    if (content.isEmpty || paragraphs.isEmpty) return null;
+    final index = paragraphIndexOf(content, match);
+    final within = paragraphFraction(content, match) ?? 0.0;
+    return ((index + within) / paragraphs.length)
+        .clamp(0.0, 1.0)
+        .toDouble();
+  }
+
   /// Number of non-overlapping occurrences of [quote] inside [content].
   /// Empty or whitespace-only quotes return 0; matches advance past the prior
   /// hit so a repeated pattern that overlaps itself still counts each use.

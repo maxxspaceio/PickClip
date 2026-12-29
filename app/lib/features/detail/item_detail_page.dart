@@ -290,7 +290,10 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
       return;
     }
     final match = matches.first;
-    final fraction = HighlightSelection.scrollFraction(content, match);
+    // Anchor the jump to the paragraph containing the highlight rather than
+    // a raw character fraction over the whole body; fall back to no scroll
+    // when the paragraph target cannot be derived.
+    final fraction = HighlightSelection.paragraphScrollFraction(content, match);
     final bodyContext = _bodyKey.currentContext;
     final scrollContext = _scrollKey.currentContext;
     if (fraction == null ||
