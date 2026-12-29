@@ -12,15 +12,8 @@ class CollectionsPage extends StatefulWidget {
   /// Every whitespace-separated query token must appear as a substring; an
   /// empty query returns the input unchanged. Exposed for unit testing
   /// alongside the page's list rendering.
-  static Map<String, int> filterByName(Map<String, int> counts, String query) {
-    final filtered = <String, int>{};
-    for (final entry in counts.entries) {
-      if (matchesAllTokens(entry.key, query)) {
-        filtered[entry.key] = entry.value;
-      }
-    }
-    return filtered;
-  }
+  static Map<String, int> filterByName(Map<String, int> counts, String query) =>
+      filterLabelCounts(counts, query);
 
   /// Keeps AI category paths matching the trimmed query case-insensitively;
   /// all query tokens must match. Empty query returns the input unchanged.
@@ -108,16 +101,9 @@ class _CollectionsPageState extends State<CollectionsPage> {
       body: AnimatedBuilder(
         animation: store,
         builder: (context, _) {
-          final collections = CollectionsPage.filterByName(
-            store.collectionCounts,
-            _query,
-          ).entries.toList()
-            ..sort((a, b) {
-              final byCount = b.value.compareTo(a.value);
-              return byCount != 0
-                  ? byCount
-                  : a.key.toLowerCase().compareTo(b.key.toLowerCase());
-            });
+          final collections = sortLabelCounts(
+            CollectionsPage.filterByName(store.collectionCounts, _query).entries,
+          );
           final paths = CollectionsPage.sortPaths(
             CollectionsPage.filterPaths(store.categoryPaths, _query),
           );

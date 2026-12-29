@@ -5,6 +5,7 @@ import 'package:pickclip/data/models/clip_item.dart';
 import 'package:pickclip/data/models/item_revision.dart';
 import 'package:pickclip/data/repositories/item_repository.dart';
 import 'package:pickclip/features/collections/collections_page.dart';
+import 'package:pickclip/features/labels/label_filter.dart';
 import 'package:pickclip/features/tags/tags_page.dart';
 import 'package:pickclip/state/clip_store.dart';
 
@@ -125,6 +126,63 @@ void main() {
           ['AI/架构', '产品/交互', '设计/视觉']);
       expect(CollectionsPage.sortPaths(const []), isEmpty);
     });
+  });
+
+  group('shared label filter invariants', () {
+    const counts = {'Gamma': 3, 'Alpha': 2, 'Beta': 1, '阅读笔记': 2};
+
+    test('retained counts match the source; unmatched labels are dropped', () {
+      final filtered = filterLabelCounts(counts, 'alpha');
+      expect(filtered, {'Alpha': 2});
+      for (final entry in filtered.entries) {
+        expect(entry.value, counts[entry.key]);
+      }
+    });
+
+    test('filtered order follows count desc then name case-insensitive asc', () {
+      final ordered = sortLabelCounts(counts.entries);
+      expect(ordered.map((e) => e.key).toList(),
+          ['Gamma', 'Alpha', '阅读笔记', 'Beta']);
+    });
+
+    test('sortLabelCounts tie-breaks equal counts by name ignoring case', () {
+      final ordered = sortLabelCounts(const {
+        'Beta': 2,
+        'Alpha': 2,
+        'gamma': 3,
+      }.entries);
+      expect(ordered.map((e) => e.key).toList(), ['gamma', 'Alpha', 'Beta']);
+    });
+  });
+
+  test('store tag and collection filtered counts preserve source and shared order',
+      () async {
+    final store = await _makeStore([
+      _item('i1', tags: ['Alpha'], collections: ['Alpha']),
+      _item('i2', tags: ['Alpha'], collections: ['Beta']),
+      _item('i3', tags: ['Beta'], collections: ['Beta']),
+    ]);
+    await store.load();
+
+    final tagFiltered = TagsPage.filterByName(store.tagCounts, 'a');
+    expect(tagFiltered['Alpha'], store.tagCounts['Alpha']);
+    expect(tagFiltered['Beta'], store.tagCounts['Beta']);
+    final expectedTagOrder = sortLabelCounts(
+      store.tagCounts.entries
+          .where((e) => matchesAllTokens(e.key, 'a')),
+    ).map((e) => e.key);
+    expect(sortLabelCounts(tagFiltered.entries).map((e) => e.key),
+        expectedTagOrder);
+
+    final colFiltered = CollectionsPage.filterByName(store.collectionCounts, 'a');
+    expect(colFiltered['Alpha'], store.collectionCounts['Alpha']);
+    expect(colFiltered['Beta'], store.collectionCounts['Beta']);
+    final expectedColOrder = sortLabelCounts(
+      store.collectionCounts.entries
+          .where((e) => matchesAllTokens(e.key, 'a')),
+    ).map((e) => e.key);
+    expect(sortLabelCounts(colFiltered.entries).map((e) => e.key),
+        expectedColOrder);
   });
 
   testWidgets('tags page search narrows the visible labels', (tester) async {

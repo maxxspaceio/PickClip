@@ -12,15 +12,8 @@ class TagsPage extends StatefulWidget {
   /// Every whitespace-separated query token must appear as a substring; an
   /// empty query returns the input unchanged. Exposed for unit testing
   /// alongside the page's list rendering.
-  static Map<String, int> filterByName(Map<String, int> counts, String query) {
-    final filtered = <String, int>{};
-    for (final entry in counts.entries) {
-      if (matchesAllTokens(entry.key, query)) {
-        filtered[entry.key] = entry.value;
-      }
-    }
-    return filtered;
-  }
+  static Map<String, int> filterByName(Map<String, int> counts, String query) =>
+      filterLabelCounts(counts, query);
 
   @override
   State<TagsPage> createState() => _TagsPageState();
@@ -95,15 +88,9 @@ class _TagsPageState extends State<TagsPage> {
       body: AnimatedBuilder(
         animation: store,
         builder: (context, _) {
-          final entries = TagsPage.filterByName(store.tagCounts, _query)
-              .entries
-              .toList()
-            ..sort((a, b) {
-              final byCount = b.value.compareTo(a.value);
-              return byCount != 0
-                  ? byCount
-                  : a.key.toLowerCase().compareTo(b.key.toLowerCase());
-            });
+          final entries = sortLabelCounts(
+            TagsPage.filterByName(store.tagCounts, _query).entries,
+          );
           return Column(
             children: [
               Padding(
