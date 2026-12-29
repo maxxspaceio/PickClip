@@ -187,6 +187,30 @@ class ClipStore extends ChangeNotifier {
     return _applyFilters(merged);
   }
 
+  /// Rows disclosed per page in paginated lists; the rest load on scroll.
+  static const int pageSize = 50;
+  int _visibleCount = pageSize;
+
+  /// Filtered + sorted list capped at the disclosed page, for paginated lists.
+  List<ClipItem> get pagedItems => filtered.take(_visibleCount).toList();
+
+  /// Whether more filtered rows remain beyond the disclosed page.
+  bool get hasMore => _visibleCount < filtered.length;
+
+  /// Reveals the next page of filtered rows; no-op when exhausted.
+  void showMore() {
+    if (!hasMore) return;
+    final next = _visibleCount + pageSize;
+    _visibleCount = next > filtered.length ? filtered.length : next;
+    notifyListeners();
+  }
+
+  /// Returns disclosure to the first page; call whenever filters, query, sort
+  /// or the underlying data reloads.
+  void resetPaging() {
+    if (_visibleCount != pageSize) _visibleCount = pageSize;
+  }
+
   List<ClipItem> _applyFilters(List<ClipItem> source) {
     var result = source;
     final tag = _activeTag;
@@ -258,6 +282,7 @@ class ClipStore extends ChangeNotifier {
     final next = _normalizeFilter(tag);
     if (_activeTag == next) return;
     _activeTag = next;
+    resetPaging();
     notifyListeners();
   }
 
@@ -266,6 +291,7 @@ class ClipStore extends ChangeNotifier {
     final next = _normalizeFilter(collection);
     if (_activeCollection == next) return;
     _activeCollection = next;
+    resetPaging();
     notifyListeners();
   }
 
@@ -276,6 +302,7 @@ class ClipStore extends ChangeNotifier {
     final next = _normalizeFilter(path);
     if (_activeCategory == next) return;
     _activeCategory = next;
+    resetPaging();
     notifyListeners();
   }
 
@@ -285,6 +312,7 @@ class ClipStore extends ChangeNotifier {
     final next = _normalizeFilter(source);
     if (_activeSource == next) return;
     _activeSource = next;
+    resetPaging();
     notifyListeners();
   }
 
@@ -300,6 +328,7 @@ class ClipStore extends ChangeNotifier {
     _activeCollection = null;
     _activeCategory = null;
     _activeSource = null;
+    resetPaging();
     notifyListeners();
   }
 
@@ -320,6 +349,7 @@ class ClipStore extends ChangeNotifier {
       SortOrder.oldest => SortOrder.title,
       SortOrder.title => SortOrder.newest,
     };
+    resetPaging();
     notifyListeners();
   }
 
@@ -389,6 +419,7 @@ class ClipStore extends ChangeNotifier {
     }
     _semanticMatches.clear();
     _ftsResults = [];
+    resetPaging();
     _loading = false;
     _subscribeRemote();
     notifyListeners();
@@ -400,6 +431,7 @@ class ClipStore extends ChangeNotifier {
 
   void setQuery(String value) {
     _query = value;
+    resetPaging();
     notifyListeners();
     _scheduleSemanticSearch();
     _scheduleFtsSearch();

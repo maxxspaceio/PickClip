@@ -508,4 +508,58 @@ void main() {
     repo.lastError = null;
     expect(store.syncStatus, SyncStatus.pending);
   });
+
+  test('pagedItems discloses the first page and showMore reveals the rest',
+      () async {
+    final local = _FakeLocalStore();
+    await local.saveItems([
+      for (var i = 0; i < 55; i++) _item('n$i'),
+    ]);
+    final repo = _CountingRepository(local: local, remote: _FakeRemote());
+    final store = ClipStore(repository: repo);
+    await store.load();
+
+    expect(store.filtered.length, 55);
+    expect(store.pagedItems.length, ClipStore.pageSize);
+    expect(store.hasMore, isTrue);
+
+    store.showMore();
+    expect(store.pagedItems.length, 55);
+    expect(store.hasMore, isFalse);
+
+    store.showMore(); // exhausted: no-op
+    expect(store.pagedItems.length, 55);
+  });
+
+  test('filter, query, sort and reload reset disclosure to the first page',
+      () async {
+    final local = _FakeLocalStore();
+    await local.saveItems([
+      for (var i = 0; i < 55; i++)
+        _item('n$i', tags: i < 5 ? ['AI'] : const []),
+    ]);
+    final repo = _CountingRepository(local: local, remote: _FakeRemote());
+    final store = ClipStore(repository: repo);
+    await store.load();
+
+    store.showMore();
+    expect(store.pagedItems.length, 55);
+
+    store.setTagFilter('AI');
+    expect(store.filtered.length, 5);
+    expect(store.pagedItems.length, 5);
+
+    store.clearFilters();
+    expect(store.pagedItems.length, ClipStore.pageSize);
+
+    store.setQuery('n1');
+    expect(store.pagedItems.length, store.filtered.length);
+    store.setQuery('');
+
+    store.cycleSortOrder();
+    expect(store.pagedItems.length, ClipStore.pageSize);
+
+    await store.load();
+    expect(store.pagedItems.length, ClipStore.pageSize);
+  });
 }

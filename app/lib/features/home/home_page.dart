@@ -15,6 +15,9 @@ import '../quick_panel/quick_panel.dart';
 /// list takes the whole screen and detail opens as a pushed route.
 const double _kWideLayoutWidth = 1024;
 
+/// Remaining scroll distance below which the next page is disclosed.
+const double _loadMoreThreshold = 240;
+
 class HomePage extends StatefulWidget {
   const HomePage({super.key, required this.store});
 
@@ -565,9 +568,26 @@ class _LibraryPane extends StatefulWidget {
 
 class _LibraryPaneState extends State<_LibraryPane> {
   final _searchController = TextEditingController();
+  final _scrollController = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+  }
+
+  void _onScroll() {
+    final position = _scrollController.position;
+    if (position.pixels >= position.maxScrollExtent - _loadMoreThreshold &&
+        widget.store.hasMore) {
+      widget.store.showMore();
+    }
+  }
 
   @override
   void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -615,7 +635,7 @@ class _LibraryPaneState extends State<_LibraryPane> {
           child: AnimatedBuilder(
             animation: store,
             builder: (context, _) {
-              final items = store.filtered;
+              final items = store.pagedItems;
               if (store.loading) {
                 return const Center(child: CircularProgressIndicator());
               }
@@ -650,6 +670,7 @@ class _LibraryPaneState extends State<_LibraryPane> {
               return RefreshIndicator(
                 onRefresh: store.load,
                 child: ListView.separated(
+                  controller: _scrollController,
                   padding: const EdgeInsets.all(AppSpacing.md),
                   itemCount: items.length,
                   separatorBuilder: (_, _) =>
