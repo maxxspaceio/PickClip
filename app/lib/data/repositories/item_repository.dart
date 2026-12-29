@@ -339,10 +339,12 @@ class ItemRepository {
           await _local.saveRevision(r);
         }
       }
-      // Backfill local snapshots missing on the remote.
+      // Backfill local snapshots missing on the remote. Revisions of a
+      // soft-deleted item stay local so no orphan history rows are pushed.
       var pushed = 0;
       final localItems = await _local.loadItems();
       for (final item in localItems) {
+        if (item.isDeleted) continue;
         final revs = await _local.loadRevisions(item.id);
         for (final r in revs) {
           if (!remoteIds.contains(r.id)) {

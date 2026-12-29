@@ -191,5 +191,21 @@ void main() {
 
       expect(await repo.syncRevisions(), 0);
     });
+
+    test('revisions of soft-deleted items are not backfilled to the remote',
+        () async {
+      final local = _FakeLocalStore();
+      final remote = _FakeRemote();
+      final deleted =
+          _item('gone', '已删除').copyWith(deletedAt: DateTime.now().toUtc());
+      await local.saveItems([deleted]);
+      await local.saveRevision(_rev('gone-rev-1', 'gone', 1, '旧标题'));
+      final repo = ItemRepository(local: local, remote: remote);
+
+      final pushed = await repo.syncRevisions();
+
+      expect(pushed, 0);
+      expect(remote.pushed, isEmpty);
+    });
   });
 }
