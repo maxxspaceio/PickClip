@@ -90,6 +90,35 @@ void main() {
     expect(merged.map((e) => e.id), ['b', 'a', 'c']);
   });
 
+  test('mergeFtsResults drops duplicates inside either list and keeps FTS order',
+      () {
+    final fts = [
+      _item('b', '乙'),
+      _item('a', '甲'),
+      _item('b', '乙'), // repeated inside FTS batch
+    ];
+    final keyword = [
+      _item('a', '甲'), // overlap with FTS
+      _item('c', '丙'),
+      _item('c', '丙'), // repeated inside keyword batch
+    ];
+
+    final merged = ItemRepository.mergeFtsResults(fts, keyword);
+
+    expect(merged.map((e) => e.id), ['b', 'a', 'c']);
+  });
+
+  test('mergeFtsResults replay on its own output keeps ids and length', () {
+    final fts = [_item('b', '乙'), _item('a', '甲')];
+    final keyword = [_item('a', '甲'), _item('c', '丙')];
+    final first = ItemRepository.mergeFtsResults(fts, keyword);
+
+    final replay = ItemRepository.mergeFtsResults(first, first);
+
+    expect(replay.map((e) => e.id), first.map((e) => e.id));
+    expect(replay.length, first.length);
+  });
+
   ClipItem searchItem(
     String id,
     String title, {
