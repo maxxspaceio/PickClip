@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pickclip/data/local/local_store.dart';
 import 'package:pickclip/data/models/clip_item.dart';
@@ -157,6 +159,26 @@ class _LimitedThrowingAiProvider implements AiProvider {
       tags: ['测试'],
     );
   }
+}
+
+/// Holds its organizer future on a gate so submitted enrichment jobs stay
+/// active and any overflow jobs stay pending; a test can verify that dispose
+/// releases the waiting queue without interrupting the active jobs.
+class _HangingAiProvider implements AiProvider {
+  _HangingAiProvider(this.gate);
+
+  final Completer<AiOrganizeResult> gate;
+
+  @override
+  String get id => 'hanging';
+
+  @override
+  Future<AiOrganizeResult> organize({
+    required String title,
+    required String content,
+    String? siteName,
+  }) =>
+      gate.future;
 }
 
 ClipItem _seed(
@@ -484,5 +506,40 @@ void main() {
     expect(settled.enrichmentFailed, isFalse);
     expect(settled.excerpt, '测试摘要');
     store.dispose();
+  });
+
+  test('dispose releases waiting enrichment jobs while active jobs finish',
+      () async {
+    final local = _FakeLocalStore();
+    await local.saveItems([
+      _seed('hang-1', metadata: const {'enrichmentPending': true}),
+      _seed('hang-2', metadata: const {'enrichmentPending': true}),
+      _seed('hang-3', metadata: const {'enrichmentPending': true}),
+    ]);
+    final gate = Completer<AiOrganizeResult>();
+    final remote = _FakeRemote();
+    final store = ClipStore(
+      repository: ItemRepository(local: local, remote: remote),
+      aiService: AiService(provider: _HangingAiProvider(gate)),
+      embedder: _FakeEmbeddingProvider(),
+    );
+    await store.load();
+
+    // Two worker slots are active; the third job waits in the pending queue.
+    expect(store.enrichmentActiveCount, 2);
+    expect(store.enrichmentPendingCount, greaterThan(0));
+
+    // Dispose must cancel waiting jobs so the detached queue does not keep
+    // overflow work alive after the store has been released.
+    store.dispose();
+    expect(store.enrichmentPendingCount, 0);
+
+    // Release the active jobs; their detached completion must not throw.
+    gate.complete(const AiOrganizeResult(
+      summary: '摘要',
+      categoryPath: 'AI/测试',
+      tags: ['测试'],
+    ));
+    await Future.delayed(const Duration(milliseconds: 30));
   });
 }
