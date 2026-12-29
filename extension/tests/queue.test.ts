@@ -1,11 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DEFAULT_MAX_RETRIES,
   MemoryQueueStore,
   dedupeKey,
   enqueue,
   flushQueue,
   queueCount,
+  retryDelayMs,
   type QueueClient,
 } from '../src/queue';
 import type { ClipPayload } from '../src/supabase';
@@ -69,13 +71,14 @@ test('flushQueue uploads successful entries and keeps failures queued', async ()
   client.failIds.add('bad-1');
 
   const result = await flushQueue(store, client);
-  assert.deepEqual(result, { uploaded: 2, failed: 1 });
+  assert.deepEqual(result, { uploaded: 2, failed: 1, abandoned: 0 });
   assert.deepEqual(client.upserted, ['ok-1', 'ok-2']);
   assert.deepEqual(client.syncedTags['ok-1'], ['科技']);
 
   const remaining = await store.read();
   assert.equal(remaining.length, 1);
   assert.equal(remaining[0].id, 'bad-1');
+  assert.equal(remaining[0].attempts, 1);
 });
 
 test('flushQueue collapses duplicate persisted entries for the same key', async () => {
@@ -91,10 +94,55 @@ test('flushQueue collapses duplicate persisted entries for the same key', async 
   const client = new FakeClient();
   const result = await flushQueue(store, client);
 
-  assert.deepEqual(result, { uploaded: 1, failed: 0 });
+  assert.deepEqual(result, { uploaded: 1, failed: 0, abandoned: 0 });
   assert.deepEqual(client.upserted, ['dup-2']);
   assert.deepEqual(client.syncedTags['dup-2'], ['新']);
   assert.equal(await queueCount(store), 0);
+});
+
+test('failed entry keeps incrementing attempts within the retry budget', async () => {
+  const store = new MemoryQueueStore();
+  await enqueue(store, makeItem('bad-1', 'https://example.com/2', 'h2'), ['设计']);
+  const client = new FakeClient();
+  client.failIds.add('bad-1');
+
+  const first = await flushQueue(store, client, { maxRetries: 2 });
+  assert.deepEqual(first, { uploaded: 0, failed: 1, abandoned: 0 });
+  let remaining = await store.read();
+  assert.equal(remaining[0].attempts, 1);
+
+  const second = await flushQueue(store, client, { maxRetries: 2 });
+  assert.deepEqual(second, { uploaded: 0, failed: 1, abandoned: 0 });
+  remaining = await store.read();
+  assert.equal(remaining[0].attempts, 2);
+});
+
+test('entry past the retry budget is abandoned and removed from the queue', async () => {
+  const store = new MemoryQueueStore();
+  await enqueue(store, makeItem('bad-1', 'https://example.com/2', 'h2'), ['设计']);
+  const client = new FakeClient();
+  client.failIds.add('bad-1');
+
+  // First failure retained within budget (maxRetries = 1).
+  const first = await flushQueue(store, client, { maxRetries: 1 });
+  assert.deepEqual(first, { uploaded: 0, failed: 1, abandoned: 0 });
+  assert.equal(await queueCount(store), 1);
+
+  // Second failure exhausts the budget: dropped permanently, not retried.
+  const second = await flushQueue(store, client, { maxRetries: 1 });
+  assert.deepEqual(second, { uploaded: 0, failed: 0, abandoned: 1 });
+  assert.equal(await queueCount(store), 0);
+});
+
+test('default retry budget matches DEFAULT_MAX_RETRIES', () => {
+  assert.equal(DEFAULT_MAX_RETRIES, 3);
+});
+
+test('retryDelayMs scales exponentially and respects the cap', () => {
+  assert.equal(retryDelayMs(1, { baseMs: 1000 }), 1000);
+  assert.equal(retryDelayMs(2, { baseMs: 1000 }), 2000);
+  assert.equal(retryDelayMs(3, { baseMs: 1000, capMs: 1500 }), 1500);
+  assert.equal(retryDelayMs(0, { baseMs: 1000 }), 1000);
 });
 
 test('dedupeKey combines canonical url and body hash', () => {

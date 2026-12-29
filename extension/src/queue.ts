@@ -18,6 +18,8 @@ export interface QueuedEntry {
   tags: string[];
   queuedAt: string;
   dedupeKey: string;
+  /** Number of failed flush attempts so far; absent or 0 before the first failure. */
+  attempts?: number;
 }
 
 export interface QueueStore {
@@ -31,6 +33,26 @@ export const QUEUE_KEY = 'pickclip.queue';
 /** Stable dedupe key: canonical URL + body hash (hash may be empty). */
 export function dedupeKey(item: Pick<ClipPayload, 'canonical_url' | 'content_hash'>): string {
   return `${item.canonical_url}::${item.content_hash ?? ''}`;
+}
+
+/** Default number of failed attempts an entry may have before it is dropped. */
+export const DEFAULT_MAX_RETRIES = 3;
+
+/**
+ * Exponential backoff delay before a retry of [attempt] (1-based), capped at
+ * [options.capMs]. Pure calculation; the actual scheduled retry lives in the
+ * flush caller. Scaling mirrors the Dart background queue's retry policy.
+ */
+export function retryDelayMs(
+  attempt: number,
+  options: { baseMs?: number; factor?: number; capMs?: number } = {},
+): number {
+  const base = options.baseMs ?? 1000;
+  const factor = options.factor ?? 2;
+  const scaled = base * Math.pow(factor, Math.max(0, attempt - 1));
+  const cap = options.capMs;
+  const value = cap != null && scaled > cap ? cap : scaled;
+  return Math.round(value);
 }
 
 /** Adds an item to the queue, replacing any earlier entry with the same key. */
@@ -63,15 +85,32 @@ export interface QueueClient {
   syncTags(itemId: string, names: string[]): Promise<void>;
 }
 
+export interface FlushResult {
+  /** Entries uploaded this round. */
+  uploaded: number;
+  /** Failed entries retained for a later flush within the retry budget. */
+  failed: number;
+  /** Failed entries dropped permanently after exhausting the retry budget. */
+  abandoned: number;
+}
+
+export interface FlushQueueOptions {
+  /** Max failed attempts before an entry is permanently dropped. */
+  maxRetries?: number;
+}
+
 /**
  * Replays the queue against a signed-in client. Successful entries are
- * removed; failures stay queued for the next flush. Returns counts so the
- * popup can report how many clips were recovered.
+ * removed; failures stay queued until [options.maxRetries] failures, after
+ * which the entry is abandoned so a permanently broken clip does not block
+ * the queue forever. Returns counts so the popup can report recovered clips.
  */
 export async function flushQueue(
   store: QueueStore,
   client: QueueClient,
-): Promise<{ uploaded: number; failed: number }> {
+  options: FlushQueueOptions = {},
+): Promise<FlushResult> {
+  const maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
   const stored = await store.read();
   // Defensive collapse: storage written by an older build, or by concurrent
   // extension contexts reading/writing the same array, may hold more than
@@ -85,6 +124,7 @@ export async function flushQueue(
   const remaining: QueuedEntry[] = [];
   let uploaded = 0;
   let failed = 0;
+  let abandoned = 0;
 
   for (const entry of entries) {
     try {
@@ -92,13 +132,18 @@ export async function flushQueue(
       await client.syncTags(entry.item.id, entry.tags);
       uploaded += 1;
     } catch {
-      remaining.push(entry);
-      failed += 1;
+      const attempts = (entry.attempts ?? 0) + 1;
+      if (attempts <= maxRetries) {
+        remaining.push({ ...entry, attempts });
+        failed += 1;
+      } else {
+        abandoned += 1;
+      }
     }
   }
 
   await store.write(remaining);
-  return { uploaded, failed };
+  return { uploaded, failed, abandoned };
 }
 
 /** In-memory queue store for tests and non-chrome fallback. */
