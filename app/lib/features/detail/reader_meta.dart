@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/utils/clip_format.dart';
+import '../../core/utils/url_normalizer.dart';
 import '../../data/models/clip_item.dart';
 
 /// One provenance / reading-metadata entry shown in the reader meta row.
@@ -64,6 +65,26 @@ class ReaderMeta {
     return (count / 400).ceil().clamp(1, 999);
   }
 
+  /// Display name for the source provenance entry: the trimmed stored site
+  /// name when present, otherwise the URL host with any `www.` prefix
+  /// removed. Returns an empty string when neither can provide a value.
+  static String sourceLabel(ClipItem item) {
+    final site = item.siteName?.trim() ?? '';
+    if (site.isNotEmpty) return site;
+    return UrlNormalizer.hostOf(item.url);
+  }
+
+  /// Non-empty trimmed lines of the AI excerpt/description, split on line
+  /// breaks. Used by the summary card so multi-line excerpts render as clean
+  /// wrapped bullets and blank lines collapse instead of showing gaps.
+  static List<String> excerptLines(String? excerpt) {
+    return (excerpt ?? '')
+        .split('\n')
+        .map((line) => line.trim())
+        .where((line) => line.isNotEmpty)
+        .toList();
+  }
+
   /// Local `yyyy-MM-dd HH:mm` timestamp for the publish-date meta entry.
   static String fullDate(DateTime value) {
     final local = value.toLocal();
@@ -77,6 +98,15 @@ class ReaderMeta {
   /// and reading minutes are always present.
   static List<ReaderMetaEntry> provenanceEntries(ClipItem item) {
     final entries = <ReaderMetaEntry>[];
+
+    final source = sourceLabel(item);
+    if (source.isNotEmpty) {
+      entries.add(ReaderMetaEntry(
+        label: '来源',
+        value: source,
+        icon: Icons.public,
+      ));
+    }
 
     final author = item.author?.trim();
     if (author != null && author.isNotEmpty) {

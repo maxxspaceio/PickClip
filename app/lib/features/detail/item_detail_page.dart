@@ -928,12 +928,7 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
   }
 
   Widget _buildSummaryCard(ClipItem item) {
-    final excerpt = item.excerpt?.trim() ?? '';
-    final lines = excerpt
-        .split('\n')
-        .map((l) => l.trim())
-        .where((l) => l.isNotEmpty)
-        .toList();
+    final lines = ReaderMeta.excerptLines(item.excerpt);
     return Container(
       padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
@@ -980,7 +975,11 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                           child: Text('• ', style: AppTextStyles.bodyMd),
                         ),
                         Expanded(
-                          child: Text(line, style: AppTextStyles.bodyMd),
+                          child: Text(
+                            line,
+                            style: AppTextStyles.bodyMd,
+                            softWrap: true,
+                          ),
                         ),
                       ],
                     ),
@@ -988,7 +987,11 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
               ],
             )
           else
-            Text(lines.first, style: AppTextStyles.bodyMd),
+            Text(
+              lines.first,
+              style: AppTextStyles.bodyMd,
+              softWrap: true,
+            ),
         ],
       ),
     );

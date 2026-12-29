@@ -328,6 +328,8 @@ void main() {
   group('ReaderMeta provenance entries', () {
     ClipItem metaItem({
       String? author,
+      String? siteName,
+      String? url,
       DateTime? publishedAt,
       String? content,
       int? wordCount,
@@ -337,9 +339,10 @@ void main() {
       return ClipItem(
         id: 'm',
         userId: 'user-1',
-        canonicalUrl: 'https://example.com/m',
-        url: 'https://example.com/m',
+        canonicalUrl: url ?? 'https://example.com/m',
+        url: url ?? 'https://example.com/m',
         title: '标题',
+        siteName: siteName,
         author: author,
         publishedAt: publishedAt,
         clippedAt: now,
@@ -370,21 +373,38 @@ void main() {
       expect(ReaderMeta.hasBodyContent(metaItem()), isFalse);
     });
 
-    test('entries omit blank author and publish date, keep required entries',
+    test('sourceLabel prefers site name, falls back to host, blank when absent',
         () {
+      expect(ReaderMeta.sourceLabel(metaItem(siteName: '掘金', url: 'https://juejin.cn/a')),
+          '掘金');
+      expect(ReaderMeta.sourceLabel(metaItem(url: 'https://www.example.com/a')),
+          'example.com');
+      expect(ReaderMeta.sourceLabel(metaItem(url: 'mailto:a@example.com')), '');
+    });
+
+    test('entries place source first, omit blank author and publish date', () {
       final full = ReaderMeta.provenanceEntries(metaItem(
+        siteName: '掘金',
         author: '张三',
         publishedAt: DateTime.utc(2026, 12, 20, 8, 30),
         readingMinutes: 3,
       ));
       expect(full.map((e) => e.label).toList(),
-          ['作者', '发布于', '剪藏于', '字数', '阅读时长']);
-      expect(full.first.value, '张三');
+          ['来源', '作者', '发布于', '剪藏于', '字数', '阅读时长']);
+      expect(full.first.value, '掘金');
+      expect(full[1].value, '张三');
 
       final bare = ReaderMeta.provenanceEntries(metaItem());
-      expect(bare.map((e) => e.label).toList(),
-          ['剪藏于', '字数']);
-      expect(bare.first.display, startsWith('剪藏于：'));
+      expect(bare.map((e) => e.label).toList(), ['来源', '剪藏于', '字数']);
+      expect(bare.first.value, 'example.com');
+    });
+
+    test('excerptLines trims, drops blank lines and preserves order', () {
+      expect(ReaderMeta.excerptLines('  第一条要点。\n\n  第二条要点。\n   '),
+          ['第一条要点。', '第二条要点。']);
+      expect(ReaderMeta.excerptLines(null), isEmpty);
+      expect(ReaderMeta.excerptLines('   \n\t '), isEmpty);
+      expect(ReaderMeta.excerptLines('单行摘要'), ['单行摘要']);
     });
   });
 
