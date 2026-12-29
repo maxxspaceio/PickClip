@@ -99,7 +99,8 @@ void main() {
     expect(reloaded?.tagIds, ['设计']);
   });
 
-  ClipItem tagItem(String id, List<String> tags, {bool deleted = false}) {
+  ClipItem tagItem(String id, List<String> tags,
+      {List<String> collections = const [], bool deleted = false}) {
     final now = DateTime.now().toUtc();
     return ClipItem(
       id: id,
@@ -108,6 +109,7 @@ void main() {
       url: 'https://example.com/$id',
       title: 'Sample $id',
       tagIds: tags,
+      collectionIds: collections,
       clippedAt: now,
       createdAt: now,
       updatedAt: now,
@@ -185,6 +187,45 @@ void main() {
     await store.renameTag('  ', '设计');
     await store.renameTag('AI', 'AI');
 
+    expect(store.tagCounts, {'AI': 1});
+    expect((await repo.getById('i1'))?.tagIds, ['AI']);
+  });
+
+  test('renameTag keeps an unrelated active collection filter and narrows on the new tag',
+      () async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    await local.saveItems([
+      tagItem('i1', ['AI'], collections: ['阅读']),
+      tagItem('i2', ['设计'], collections: ['阅读']),
+    ]);
+    await store.load();
+    store.setTagFilter('AI');
+    store.setCollectionFilter('阅读');
+
+    await store.renameTag('AI', '智能');
+
+    expect(store.activeTag, '智能');
+    // The unrelated collection filter survives the tag rename.
+    expect(store.activeCollection, '阅读');
+    expect(store.tagCounts, {'智能': 1, '设计': 1});
+    expect(store.collectionCounts, {'阅读': 2});
+    expect(store.filtered.map((e) => e.id).toList(), ['i1']);
+  });
+
+  test('deleteTag on an absent label leaves counts and the active filter intact',
+      () async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    await local.saveItems([tagItem('i1', ['AI'])]);
+    await store.load();
+    store.setTagFilter('AI');
+
+    await store.deleteTag('不存在');
+
+    expect(store.activeTag, 'AI');
     expect(store.tagCounts, {'AI': 1});
     expect((await repo.getById('i1'))?.tagIds, ['AI']);
   });

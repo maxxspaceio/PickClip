@@ -108,7 +108,8 @@ void main() {
     expect(reloaded?.collectionIds, ['工作']);
   });
 
-  ClipItem colItem(String id, List<String> collections, {bool deleted = false}) {
+  ClipItem colItem(String id, List<String> collections,
+      {List<String> tags = const [], bool deleted = false}) {
     final now = DateTime.now().toUtc();
     return ClipItem(
       id: id,
@@ -117,6 +118,7 @@ void main() {
       url: 'https://example.com/$id',
       title: 'Sample $id',
       collectionIds: collections,
+      tagIds: tags,
       clippedAt: now,
       createdAt: now,
       updatedAt: now,
@@ -197,6 +199,45 @@ void main() {
     await store.renameCollection('  ', '工作');
     await store.renameCollection('读书', '读书');
 
+    expect(store.collectionCounts, {'读书': 1});
+    expect((await repo.getById('i1'))?.collectionIds, ['读书']);
+  });
+
+  test('renameCollection keeps an unrelated active tag filter and narrows on the new collection',
+      () async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    await local.saveItems([
+      colItem('i1', ['读书'], tags: ['AI']),
+      colItem('i2', ['工作'], tags: ['AI']),
+    ]);
+    await store.load();
+    store.setCollectionFilter('读书');
+    store.setTagFilter('AI');
+
+    await store.renameCollection('读书', '阅读');
+
+    expect(store.activeCollection, '阅读');
+    // The unrelated tag filter survives the collection rename.
+    expect(store.activeTag, 'AI');
+    expect(store.collectionCounts, {'阅读': 1, '工作': 1});
+    expect(store.tagCounts, {'AI': 2});
+    expect(store.filtered.map((e) => e.id).toList(), ['i1']);
+  });
+
+  test('deleteCollection on an absent label leaves counts and the active filter intact',
+      () async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    await local.saveItems([colItem('i1', ['读书'])]);
+    await store.load();
+    store.setCollectionFilter('读书');
+
+    await store.deleteCollection('不存在');
+
+    expect(store.activeCollection, '读书');
     expect(store.collectionCounts, {'读书': 1});
     expect((await repo.getById('i1'))?.collectionIds, ['读书']);
   });
