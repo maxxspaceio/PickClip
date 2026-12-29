@@ -442,4 +442,47 @@ void main() {
     expect(remote.embeddingUpserts, 0);
     store.dispose();
   });
+
+  test('capture persists the item locally first and keeps a pending marker '
+      'while the enrichment job is queued', () async {
+    final local = _FakeLocalStore();
+    final remote = _FakeRemote();
+    final store = ClipStore(
+      repository: ItemRepository(local: local, remote: remote),
+      aiService: AiService(provider: _FakeAiProvider()),
+      embedder: _FakeEmbeddingProvider(),
+    );
+    await store.load();
+
+    final item = await store.capture(
+      url: 'https://example.com/local-first',
+      title: '本地先入库条目',
+      content: '待整理正文',
+      platform: 'web',
+    );
+
+    // Local-first: the row is already persisted and listed before enrichment
+    // settles, and the pending marker marks it as awaiting organization.
+    final persisted =
+        (await local.loadItems()).firstWhere((e) => e.id == item.id);
+    expect(store.items.any((e) => e.id == item.id), isTrue);
+    expect(persisted.enrichmentPending, isTrue);
+    expect(persisted.enrichmentFailed, isFalse);
+    expect(persisted.enrichmentErrorDetail, isEmpty);
+    // The background queue holds the job, either running or waiting to run.
+    expect(
+      store.enrichmentPendingCount + store.enrichmentActiveCount,
+      greaterThan(0),
+    );
+
+    // Let the detached enrichment finish; the pending marker clears and the
+    // organizer summary lands on the item.
+    await Future.delayed(const Duration(milliseconds: 30));
+    final settled =
+        (await local.loadItems()).firstWhere((e) => e.id == item.id);
+    expect(settled.enrichmentPending, isFalse);
+    expect(settled.enrichmentFailed, isFalse);
+    expect(settled.excerpt, '测试摘要');
+    store.dispose();
+  });
 }
