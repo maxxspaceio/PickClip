@@ -155,6 +155,35 @@ void main() {
       expect(item.title, '中文标题');
       expect(item.excerpt, '一条备注');
     });
+
+    test('maps author column from English and Chinese headers', () {
+      final english = importer.parse(
+        'url,title,author\nhttps://example.com/a,文章 A,张三',
+        fileName: 'data.csv',
+      );
+      expect(english.single.author, '张三');
+
+      final chinese = importer.parse(
+        '网址,标题,作者\nhttps://example.com/b,文章 B,李四',
+        fileName: 'data.csv',
+      );
+      expect(chinese.single.author, '李四');
+    });
+
+    test('decodes 10-digit epoch seconds and 13-digit epoch milliseconds', () {
+      final seconds = importer.parse(
+        'url,title,time\nhttps://example.com/a,文章 A,1733049000',
+        fileName: 'data.csv',
+      );
+      expect(seconds.single.clippedAt.year, 2024);
+
+      final millis = importer.parse(
+        'url,title,time\nhttps://example.com/b,文章 B,1733049000000',
+        fileName: 'data.csv',
+      );
+      expect(millis.single.clippedAt.year, 2024);
+      expect(millis.single.clippedAt.millisecondsSinceEpoch, 1733049000000);
+    });
   });
 
   test('canonical URL strips tracking parameters for de-duplication', () {

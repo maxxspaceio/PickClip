@@ -245,6 +245,7 @@ class BookmarkImporter {
     var folderCol = -1;
     var tagsCol = -1;
     var siteCol = -1;
+    var authorCol = -1;
     var dateCol = -1;
     var hasHeader = false;
 
@@ -272,6 +273,8 @@ class BookmarkImporter {
         } else if (h.contains('site') || h.contains('站点') ||
             h.contains('来源') || h.contains('domain')) {
           siteCol = i;
+        } else if (h.contains('author') || h.contains('作者')) {
+          authorCol = i;
         } else if (h.contains('time') || h.contains('date') || h.contains('saved')) {
           dateCol = i;
         }
@@ -294,6 +297,7 @@ class BookmarkImporter {
             ? null
             : cell(excerptCol),
         siteName: siteCol >= 0 && cell(siteCol).isEmpty ? null : cell(siteCol),
+        author: authorCol >= 0 && cell(authorCol).isEmpty ? null : cell(authorCol),
         tags: _splitTags(cell(tagsCol)),
         collections: folder.isEmpty ? const [] : [folder],
         savedAt: _parseDate(cell(dateCol)),
@@ -396,17 +400,25 @@ class BookmarkImporter {
     final text = value.toString().trim();
     if (text.isEmpty) return null;
     final numeric = int.tryParse(text);
-    if (numeric != null) return _parseUnixSeconds(text);
+    if (numeric != null) return _parseEpoch(text);
     return DateTime.tryParse(text);
   }
 
-  static DateTime? _parseUnixSeconds(String? raw) {
+  /// Netscape `ADD_DATE` and most CSV exports store Unix seconds; some newer
+  /// exports carry 13-digit epoch milliseconds. A 13-or-more-digit number is
+  /// treated as milliseconds, everything else as seconds.
+  static DateTime? _parseUnixSeconds(String? raw) => _parseEpoch(raw);
+
+  static DateTime? _parseEpoch(String? raw) {
     if (raw == null || raw.trim().isEmpty) return null;
-    final seconds = int.tryParse(raw.trim());
-    if (seconds == null) return null;
-    // Legacy Netscape add_date uses seconds; older entries may already be ISO.
-    final epoch = DateTime(1970, 1, 1);
-    return epoch.add(Duration(seconds: seconds)).toUtc();
+    final digits = raw.trim();
+    final number = int.tryParse(digits);
+    if (number == null) return null;
+    final isMillis = digits.length >= 13;
+    final epoch = DateTime.utc(1970, 1, 1);
+    return epoch
+        .add(isMillis ? Duration(milliseconds: number) : Duration(seconds: number))
+        .toUtc();
   }
 
   static String _decode(String input) {
