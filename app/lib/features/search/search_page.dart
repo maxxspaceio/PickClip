@@ -92,41 +92,50 @@ class _SearchPageState extends State<SearchPage> {
           final raw = store.filtered;
           final items = _hybrid ? raw : SearchPage.exactMatch(raw, store.query);
           return SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(AppSpacing.pageMargin),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _SearchHeader(
-                    hybrid: _hybrid,
-                    onMode: (value) => setState(() => _hybrid = value),
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                  _SearchField(
-                    controller: _controller,
-                    resultCount: items.length,
-                    onChanged: store.setQuery,
-                    onClear: () {
-                      _controller.clear();
-                      store.setQuery('');
-                    },
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  _SourceFilterRow(store: store),
-                  const SizedBox(height: AppSpacing.xl),
-                  if (store.loading)
-                    const Center(child: CircularProgressIndicator())
-                  else if (items.isEmpty)
-                    const Center(
-                      child: Text(
-                        '没有找到匹配的剪藏',
-                        style: TextStyle(color: AppColors.onSurfaceVariant),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(AppSpacing.pageMargin),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _SearchHeader(
+                        hybrid: _hybrid,
+                        onMode: (value) => setState(() => _hybrid = value),
                       ),
-                    )
-                  else
-                    _ResultList(items: items, store: store, query: store.query),
-                ],
-              ),
+                      const SizedBox(height: AppSpacing.lg),
+                      _SearchField(
+                        controller: _controller,
+                        resultCount: items.length,
+                        onChanged: store.setQuery,
+                        onClear: () {
+                          _controller.clear();
+                          store.setQuery('');
+                        },
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      _SourceFilterRow(store: store),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: store.loading
+                      ? const Center(child: CircularProgressIndicator())
+                      : items.isEmpty
+                          ? const Center(
+                              child: Text(
+                                '没有找到匹配的剪藏',
+                                style: TextStyle(color: AppColors.onSurfaceVariant),
+                              ),
+                            )
+                          : _ResultList(
+                              items: items,
+                              store: store,
+                              query: store.query,
+                            ),
+                ),
+              ],
             ),
           );
         },
@@ -324,11 +333,26 @@ class _ResultList extends StatelessWidget {
   Widget build(BuildContext context) {
     final groups = SearchPage.groupByCategory(items);
     final entries = groups.entries.toList();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (final entry in entries) ...[
-          Padding(
+    final rows = <_ResultRow>[];
+    for (final entry in entries) {
+      rows.add(_ResultRow.header(entry.key, entry.value.length));
+      for (final item in entry.value) {
+        rows.add(_ResultRow.card(item));
+      }
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.pageMargin,
+        0,
+        AppSpacing.pageMargin,
+        AppSpacing.pageMargin,
+      ),
+      itemCount: rows.length,
+      itemBuilder: (context, index) {
+        final row = rows[index];
+        final item = row.item;
+        if (item == null) {
+          return Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.sm),
             child: Row(
               children: [
@@ -338,31 +362,41 @@ class _ResultList extends StatelessWidget {
                   color: AppColors.tertiary,
                 ),
                 const SizedBox(width: AppSpacing.sm),
-                Text(entry.key, style: AppTextStyles.titleSm),
+                Text(row.title!, style: AppTextStyles.titleSm),
                 const SizedBox(width: AppSpacing.sm),
                 Text(
-                  '${entry.value.length}',
+                  '${row.count}',
                   style: AppTextStyles.monoSm.copyWith(
                     color: AppColors.onSurfaceVariant,
                   ),
                 ),
               ],
             ),
+          );
+        }
+        return Padding(
+          padding: const EdgeInsets.only(bottom: AppSpacing.md),
+          child: _ResultCard(
+            item: item,
+            score: store.semanticScore[item.id],
+            query: query,
+            onTap: () => context.push('/item/${item.id}'),
           ),
-          for (final item in entry.value)
-            Padding(
-              padding: const EdgeInsets.only(bottom: AppSpacing.md),
-              child: _ResultCard(
-                item: item,
-                score: store.semanticScore[item.id],
-                query: query,
-                onTap: () => context.push('/item/${item.id}'),
-              ),
-            ),
-        ],
-      ],
+        );
+      },
     );
   }
+}
+
+/// Flattened row for [_ResultList]: either a category group header or a clip
+/// card, so the list can build lazily through [ListView.builder].
+class _ResultRow {
+  _ResultRow.header(this.title, this.count) : item = null;
+  _ResultRow.card(this.item) : title = null, count = 0;
+
+  final String? title;
+  final int count;
+  final ClipItem? item;
 }
 
 class _ResultCard extends StatelessWidget {
