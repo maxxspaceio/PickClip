@@ -289,6 +289,34 @@ void main() {
     store.dispose();
   });
 
+  testWidgets('excerpt edit dialog persists the new excerpt via updateItemMeta',
+      (tester) async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    await repo.add(_item());
+    await store.load();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ItemDetailPage(store: store, itemId: 'item-1', embedded: true),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // The summary card's edit entry opens the excerpt dialog.
+    await tester.tap(find.byTooltip('编辑概要'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), '手动更新后的概要备注。');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('手动更新后的概要备注。'), findsOneWidget);
+    expect(store.items.first.excerpt, '手动更新后的概要备注。');
+    store.dispose();
+  });
+
   group('formatClipTime', () {
     final now = DateTime(2026, 12, 24, 15, 30);
 
