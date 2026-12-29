@@ -184,6 +184,8 @@ class ClipStore extends ChangeNotifier {
       _activeSource != null;
 
   List<ClipItem> get filtered {
+    final cached = _filteredCache;
+    if (cached != null) return cached;
     final keyword = _repository.search(_items, _query);
     final base = _ftsResults.isEmpty
         ? keyword
@@ -197,12 +199,21 @@ class ClipStore extends ChangeNotifier {
                 .toList(),
             _items,
           );
-    return _applyFilters(merged);
+    final computed = _applyFilters(merged);
+    _filteredCache = computed;
+    return computed;
   }
 
   /// Rows disclosed per page in paginated lists; the rest load on scroll.
   static const int pageSize = 50;
   int _visibleCount = pageSize;
+
+  /// Cached filtered + sorted snapshot for the current notification cycle.
+  /// Rebuilt on the next state mutation; repeated [filtered], [pagedItems]
+  /// and [hasMore] reads share one list, so the disclosed page is always a
+  /// prefix of the same snapshot and the filter/sort scan runs once per build
+  /// instead of once per getter access.
+  List<ClipItem>? _filteredCache;
 
   /// Filtered + sorted list capped at the disclosed page, for paginated lists.
   List<ClipItem> get pagedItems => filtered.take(_visibleCount).toList();
@@ -1238,6 +1249,9 @@ class ClipStore extends ChangeNotifier {
     // notifications on a released store instead of notifying a disposed
     // ChangeNotifier.
     if (_disposed) return;
+    // Drop the filtered snapshot so the next getter rebuilds against the
+    // latest items, query, filters, sort and search results.
+    _filteredCache = null;
     super.notifyListeners();
   }
 

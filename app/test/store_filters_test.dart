@@ -570,6 +570,37 @@ void main() {
     expect(store.pagedItems.length, 55);
   });
 
+  test('filtered snapshot is shared by filtered, pagedItems and hasMore per cycle',
+      () async {
+    final local = _FakeLocalStore();
+    await local.saveItems([
+      for (var i = 0; i < 55; i++)
+        _item('n$i', tags: i < 5 ? ['AI'] : const []),
+    ]);
+    final repo = _CountingRepository(local: local, remote: _FakeRemote());
+    final store = ClipStore(repository: repo);
+    await store.load();
+
+    final first = store.filtered;
+    // Repeated reads return the same cached snapshot rather than rescanning
+    // and re-sorting into a divergent list.
+    expect(identical(store.filtered, first), isTrue);
+
+    final filteredIds = first.map((e) => e.id).toList();
+    final pagedIds = store.pagedItems.map((e) => e.id).toList();
+    // The disclosed page is a strict prefix of the shared filtered snapshot.
+    expect(pagedIds, filteredIds.take(pagedIds.length).toList());
+    expect(store.hasMore, isTrue);
+
+    // A mutation drops the snapshot; the next read rebuilds against the
+    // narrowed filter instead of reusing the stale list.
+    store.setTagFilter('AI');
+    final narrowed = store.filtered;
+    expect(narrowed.length, 5);
+    expect(store.pagedItems.map((e) => e.id).toList(),
+        narrowed.map((e) => e.id).toList());
+  });
+
   test('filter, query, sort and reload reset disclosure to the first page',
       () async {
     final local = _FakeLocalStore();

@@ -674,6 +674,7 @@ class _LibraryPaneState extends State<_LibraryPane> {
                   separatorBuilder: (_, _) =>
                       const SizedBox(height: AppSpacing.sm),
                   itemBuilder: (context, i) => _ClipCard(
+                    key: ValueKey(items[i].id),
                     item: items[i],
                     selected: items[i].id == widget.selectedId,
                     onTap: () => widget.onSelect(items[i]),
@@ -855,6 +856,7 @@ class _DetailPane extends StatelessWidget {
 
 class _ClipCard extends StatelessWidget {
   const _ClipCard({
+    super.key,
     required this.item,
     required this.onTap,
     required this.selected,
