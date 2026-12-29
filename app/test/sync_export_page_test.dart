@@ -57,6 +57,14 @@ void main() {
     expect(find.text('多平台数据导入'), findsOneWidget);
     expect(find.text('全量与分类导出'), findsOneWidget);
     expect(find.text('立即同步'), findsOneWidget);
+
+    // Background enrichment queue panel exposes waiting / running / failed
+    // counts; an empty store starts idle with all counters at zero.
+    expect(find.text('后台 AI 处理状态'), findsOneWidget);
+    expect(find.text('待处理'), findsOneWidget);
+    expect(find.text('处理中'), findsOneWidget);
+    expect(find.text('失败'), findsOneWidget);
+    expect(find.text('空闲'), findsOneWidget);
     expect(find.text('WebDAV / 坚果云'), findsOneWidget);
     expect(find.text('S3 / Cloudflare R2 对象存储'), findsOneWidget);
     expect(find.text('局域网直连（LAN）'), findsOneWidget);

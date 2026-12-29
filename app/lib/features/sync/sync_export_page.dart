@@ -180,6 +180,8 @@ class _SyncExportPageState extends State<SyncExportPage> {
                   const SizedBox(height: AppSpacing.section),
                   _buildVaultCard(),
                   const SizedBox(height: AppSpacing.section),
+                  _buildEnrichmentCard(),
+                  const SizedBox(height: AppSpacing.section),
                   LayoutBuilder(
                     builder: (context, constraints) {
                       final wide = constraints.maxWidth >= 900;
@@ -338,6 +340,106 @@ class _SyncExportPageState extends State<SyncExportPage> {
           ),
         ],
       ),
+    );
+  }
+
+  /// Background AI / embedding queue visibility: waiting, running and
+  /// terminal-failure counts, rebuilt whenever the queue reports a change.
+  Widget _buildEnrichmentCard() {
+    return AnimatedBuilder(
+      animation: store,
+      builder: (context, _) {
+        final pending = store.enrichmentPendingCount;
+        final active = store.enrichmentActiveCount;
+        final failed = store.enrichmentFailedCount;
+        final busy = pending + active > 0;
+        final statusLabel = failed > 0
+            ? '失败 $failed'
+            : busy
+            ? '处理中 $active'
+            : '空闲';
+        final statusIcon = failed > 0
+            ? Icons.error_outline
+            : busy
+            ? Icons.hourglass_top
+            : Icons.check_circle_outline;
+        return Container(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          decoration: BoxDecoration(
+            color: AppColors.surfaceLowest,
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            border: Border.all(color: AppColors.outlineVariant),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceContainer,
+                      borderRadius: BorderRadius.circular(AppRadius.sm),
+                    ),
+                    child: const Icon(
+                      Icons.auto_awesome,
+                      size: 18,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('后台 AI 处理状态', style: AppTextStyles.titleMd),
+                        Text(
+                          '概要分类与向量嵌入的后台队列进度',
+                          style: AppTextStyles.bodySm.copyWith(
+                            color: AppColors.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  StatusBadge(
+                    label: statusLabel,
+                    icon: statusIcon,
+                    success: failed == 0 && !busy,
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              Row(
+                children: [
+                  Expanded(
+                    child: _QueueStat(
+                      label: '待处理',
+                      count: pending,
+                      highlight: false,
+                    ),
+                  ),
+                  Expanded(
+                    child: _QueueStat(
+                      label: '处理中',
+                      count: active,
+                      highlight: false,
+                    ),
+                  ),
+                  Expanded(
+                    child: _QueueStat(
+                      label: '失败',
+                      count: failed,
+                      highlight: failed > 0,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -622,6 +724,37 @@ class _ActionCard extends StatelessWidget {
           child,
         ],
       ),
+    );
+  }
+}
+
+class _QueueStat extends StatelessWidget {
+  const _QueueStat({
+    required this.label,
+    required this.count,
+    required this.highlight,
+  });
+
+  final String label;
+  final int count;
+  final bool highlight;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = highlight ? AppColors.error : AppColors.onSurface;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '$count',
+          style: AppTextStyles.headlineMd.copyWith(color: color),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          label,
+          style: AppTextStyles.labelMd.copyWith(color: AppColors.onSurfaceVariant),
+        ),
+      ],
     );
   }
 }
