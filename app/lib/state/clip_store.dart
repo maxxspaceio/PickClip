@@ -414,6 +414,15 @@ class ClipStore extends ChangeNotifier {
     return cancelled;
   }
 
+  /// Drops a retained enrichment failure for [itemId] without requeuing it.
+  /// Returns true when a retained failure was removed; persisted item
+  /// metadata markers are left untouched.
+  bool clearFailedEnrichment(String itemId) => _enrichQueue.clearFailed(itemId);
+
+  /// Drops every retained enrichment failure without requeuing it, leaving
+  /// item-level metadata markers untouched.
+  void clearAllFailedEnrichment() => _enrichQueue.clearAllFailed();
+
   Future<void> _clearPendingMarker(String itemId) async {
     final current = await _repository.getById(itemId);
     if (current == null) return;

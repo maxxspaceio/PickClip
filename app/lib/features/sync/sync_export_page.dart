@@ -450,13 +450,33 @@ class _SyncExportPageState extends State<SyncExportPage> {
               ),
               if (failed > 0) ...[
                 const SizedBox(height: AppSpacing.sm),
-                Text(
-                  failureMessage ?? '部分条目整理失败，可在列表中重试',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.bodySm.copyWith(
-                    color: AppColors.onSurfaceVariant,
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        failureMessage ?? '部分条目整理失败，可在列表中重试',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.bodySm.copyWith(
+                          color: AppColors.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    TextButton.icon(
+                      onPressed: () {
+                        final count = store.enrichmentFailedCount;
+                        store.clearAllFailedEnrichment();
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('已清除 $count 条失败记录'),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.cleaning_services_outlined, size: 18),
+                      label: const Text('清除失败'),
+                    ),
+                  ],
                 ),
               ],
             ],

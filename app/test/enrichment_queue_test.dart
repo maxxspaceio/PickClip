@@ -115,6 +115,33 @@ class _ThrowingAiProvider implements AiProvider {
       throw FormatException('organizer unavailable');
 }
 
+/// Throws on the first [throwCount] organize calls, then succeeds; lets a
+/// job exhaust the retry budget once and succeed on an explicit requeue.
+class _LimitedThrowingAiProvider implements AiProvider {
+  _LimitedThrowingAiProvider(this.throwCount);
+
+  final int throwCount;
+  int calls = 0;
+
+  @override
+  String get id => 'limited-throwing';
+
+  @override
+  Future<AiOrganizeResult> organize({
+    required String title,
+    required String content,
+    String? siteName,
+  }) async {
+    calls++;
+    if (calls <= throwCount) throw FormatException('organizer unavailable');
+    return const AiOrganizeResult(
+      summary: '测试摘要',
+      categoryPath: 'AI/测试',
+      tags: ['测试'],
+    );
+  }
+}
+
 ClipItem _seed(
   String id, {
   Map<String, dynamic> metadata = const {},
@@ -211,7 +238,7 @@ void main() {
 
     final store = ClipStore(
       repository: ItemRepository(local: local, remote: _FakeRemote()),
-      aiService: AiService(provider: _ThrowingAiProvider()),
+      aiService: AiService(provider: _LimitedThrowingAiProvider(3)),
       embedder: _FakeEmbeddingProvider(),
     );
     await store.load();
@@ -240,6 +267,79 @@ void main() {
     expect(retried, 1);
     expect(store.enrichmentFailedIds, isEmpty);
     expect(store.enrichmentFailureMessage('fail-1'), isNull);
+
+    // Let the requeued job finish before disposing so its completion
+    // callback does not notify a disposed store.
+    await Future.delayed(const Duration(milliseconds: 80));
+    store.dispose();
+  });
+
+  test('clearFailedEnrichment drops a retained failure without requeuing it',
+      () async {
+    final local = _FakeLocalStore();
+    final item = _seed(
+      'fail-clear',
+      metadata: const {'enrichmentPending': true},
+    );
+    await local.saveItems([item]);
+
+    final store = ClipStore(
+      repository: ItemRepository(local: local, remote: _FakeRemote()),
+      aiService: AiService(provider: _ThrowingAiProvider()),
+      embedder: _FakeEmbeddingProvider(),
+    );
+    await store.load();
+
+    final start = DateTime.now();
+    while (store.enrichmentFailedCount == 0 &&
+        DateTime.now().difference(start) < const Duration(seconds: 2)) {
+      await Future.delayed(const Duration(milliseconds: 50));
+    }
+
+    expect(store.enrichmentFailedCount, 1);
+    expect(store.enrichmentFailedIds, ['fail-clear']);
+
+    expect(store.clearFailedEnrichment('fail-clear'), isTrue);
+    expect(store.enrichmentFailedCount, 0);
+    expect(store.enrichmentFailedIds, isEmpty);
+    expect(store.enrichmentFailureMessage('fail-clear'), isNull);
+    expect(store.clearFailedEnrichment('fail-clear'), isFalse);
+
+    // Queue dismissal leaves the persisted item failure marker untouched.
+    final saved = await local.loadItems();
+    final reloaded = saved.firstWhere((e) => e.id == item.id);
+    expect(reloaded.enrichmentFailed, isTrue);
+    await Future.delayed(const Duration(milliseconds: 80));
+    store.dispose();
+  });
+
+  test('clearAllFailedEnrichment empties every retained failure', () async {
+    final local = _FakeLocalStore();
+    final item = _seed(
+      'fail-clear-all',
+      metadata: const {'enrichmentPending': true},
+    );
+    await local.saveItems([item]);
+
+    final store = ClipStore(
+      repository: ItemRepository(local: local, remote: _FakeRemote()),
+      aiService: AiService(provider: _ThrowingAiProvider()),
+      embedder: _FakeEmbeddingProvider(),
+    );
+    await store.load();
+
+    final start = DateTime.now();
+    while (store.enrichmentFailedCount == 0 &&
+        DateTime.now().difference(start) < const Duration(seconds: 2)) {
+      await Future.delayed(const Duration(milliseconds: 50));
+    }
+
+    expect(store.enrichmentFailedCount, 1);
+    store.clearAllFailedEnrichment();
+    expect(store.enrichmentFailedCount, 0);
+    expect(store.enrichmentFailedIds, isEmpty);
+    expect(store.enrichmentFailureMessage('fail-clear-all'), isNull);
+    await Future.delayed(const Duration(milliseconds: 80));
     store.dispose();
   });
 

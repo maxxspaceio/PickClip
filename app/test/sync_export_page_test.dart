@@ -5,6 +5,10 @@ import 'package:pickclip/data/models/clip_item.dart';
 import 'package:pickclip/data/models/item_revision.dart';
 import 'package:pickclip/data/repositories/item_repository.dart';
 import 'package:pickclip/features/sync/sync_export_page.dart';
+import 'package:pickclip/services/ai/ai_provider.dart';
+import 'package:pickclip/services/ai/ai_result.dart';
+import 'package:pickclip/services/ai/ai_service.dart';
+import 'package:pickclip/services/ai/embedding_provider.dart';
 import 'package:pickclip/state/clip_store.dart';
 
 class _FakeLocalStore extends LocalStore {
@@ -45,6 +49,43 @@ Future<ClipStore> _makeStore() async {
   return ClipStore(repository: repo);
 }
 
+class _ThrowingAiProvider implements AiProvider {
+  @override
+  String get id => 'throwing';
+
+  @override
+  Future<AiOrganizeResult> organize({
+    required String title,
+    required String content,
+    String? siteName,
+  }) async =>
+      throw FormatException('organizer unavailable');
+}
+
+class _FakeEmbedder implements EmbeddingProvider {
+  @override
+  String get id => 'fake';
+
+  @override
+  Future<List<double>> embed(String text) async => const [];
+}
+
+ClipItem _seedPanelItem(String id) {
+  final now = DateTime.utc(2026, 12, 21, 10);
+  return ClipItem(
+    id: id,
+    userId: 'local-user',
+    canonicalUrl: 'https://example.com/$id',
+    url: 'https://example.com/$id',
+    title: '文章 $id',
+    content: '正文 $id',
+    metadata: const {'enrichmentPending': true},
+    clippedAt: now,
+    createdAt: now,
+    updatedAt: now,
+  );
+}
+
 void main() {
   testWidgets('sync page renders vault card, import and export sections',
       (tester) async {
@@ -66,10 +107,43 @@ void main() {
     expect(find.text('失败'), findsOneWidget);
     expect(find.text('空闲'), findsOneWidget);
     expect(find.text('部分条目整理失败，可在列表中重试'), findsNothing);
+    expect(find.text('清除失败'), findsNothing);
     expect(find.text('WebDAV / 坚果云'), findsOneWidget);
     expect(find.text('S3 / Cloudflare R2 对象存储'), findsOneWidget);
     expect(find.text('局域网直连（LAN）'), findsOneWidget);
     expect(find.text('导出'), findsNWidgets(3));
+
+    store.dispose();
+  });
+
+  testWidgets('clear failure button dismisses retained enrichment failures',
+      (tester) async {
+    final local = _FakeLocalStore();
+    await local.saveItems([_seedPanelItem('panel-fail')]);
+    final store = ClipStore(
+      repository: ItemRepository(local: local),
+      aiService: AiService(provider: _ThrowingAiProvider()),
+      embedder: _FakeEmbedder(),
+    );
+    await store.load();
+
+    var elapsed = Duration.zero;
+    while (store.enrichmentFailedCount == 0 &&
+        elapsed < const Duration(seconds: 2)) {
+      await tester.pump(const Duration(milliseconds: 50));
+      elapsed += const Duration(milliseconds: 50);
+    }
+    expect(store.enrichmentFailedCount, 1);
+
+    await tester.pumpWidget(MaterialApp(home: SyncExportPage(store: store)));
+    await tester.pump();
+    expect(find.text('清除失败'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('清除失败'));
+    await tester.tap(find.text('清除失败'));
+    await tester.pump();
+    expect(store.enrichmentFailedCount, 0);
+    expect(find.text('清除失败'), findsNothing);
 
     store.dispose();
   });
