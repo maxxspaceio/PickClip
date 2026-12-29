@@ -11,6 +11,7 @@ import '../../data/models/highlight.dart';
 import '../../data/sync/attachment_paths.dart';
 import '../../state/clip_store.dart';
 import 'highlight_selection.dart';
+import 'reader_layout.dart';
 import 'reader_meta.dart';
 
 class ItemDetailPage extends StatefulWidget {
@@ -733,26 +734,68 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
     );
   }
 
-  /// Renders the body as rich text, applying the saved highlight background
-  /// to the located substrings; unmatched quotes are only listed below.
+  /// Renders the body as rich text, one paragraph per row with inter-paragraph
+  /// spacing. Saved highlight backgrounds are applied to the located
+  /// substrings; unmatched quotes are only listed below.
   Widget _buildBodyRich(String content) {
-    final segments = HighlightSelection.buildSegments(content, _bodyMatches());
-    return Text.rich(
-      TextSpan(
-        children: [
-          for (final seg in segments)
-            TextSpan(
-              text: seg.text,
-              style: seg.match == null
-                  ? AppTextStyles.bodyLg
-                  : AppTextStyles.bodyLg.copyWith(
-                      background: Paint()
-                        ..color = _colors[seg.match!.color] ?? _colors['yellow']!,
-                    ),
-            ),
-        ],
-      ),
-      style: AppTextStyles.bodyLg,
+    final paragraphs = ReaderLayout.split(content);
+    final matches = _bodyMatches();
+
+    final children = <Widget>[];
+    for (var i = 0; i < paragraphs.length; i++) {
+      final paragraph = paragraphs[i];
+      final localMatches = <HighlightMatch>[];
+      for (final match in matches) {
+        // Keep only intervals fully inside this paragraph; a highlight that
+        // crosses a paragraph break is dropped defensively.
+        if (match.start < paragraph.blockStart ||
+            match.end > paragraph.blockEnd) {
+          continue;
+        }
+        final localStart =
+            (match.start - paragraph.textStart).clamp(0, paragraph.text.length);
+        final localEnd =
+            (match.end - paragraph.textStart).clamp(localStart, paragraph.text.length);
+        localMatches.add(HighlightMatch(
+          start: localStart,
+          end: localEnd,
+          quote: match.quote,
+          color: match.color,
+        ));
+      }
+
+      final segments =
+          HighlightSelection.buildSegments(paragraph.text, localMatches);
+      final span = Text.rich(
+        TextSpan(
+          children: [
+            for (final seg in segments)
+              TextSpan(
+                text: seg.text,
+                style: seg.match == null
+                    ? AppTextStyles.bodyLg
+                    : AppTextStyles.bodyLg.copyWith(
+                        background: Paint()
+                          ..color = _colors[seg.match!.color] ??
+                              _colors['yellow']!,
+                      ),
+              ),
+          ],
+        ),
+        style: AppTextStyles.bodyLg,
+      );
+
+      children.add(
+        Padding(
+          padding: EdgeInsets.only(top: i == 0 ? 0 : AppSpacing.md),
+          child: span,
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: children,
     );
   }
 

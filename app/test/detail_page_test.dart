@@ -160,6 +160,37 @@ void main() {
     store.dispose();
   });
 
+  testWidgets('reader renders multi-paragraph body as separate paragraphs',
+      (tester) async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    final now = DateTime.now().toUtc();
+    await repo.add(ClipItem(
+      id: 'multi-para-1',
+      userId: 'user-1',
+      canonicalUrl: 'https://example.com/multi',
+      url: 'https://example.com/multi',
+      title: '多段落条目',
+      clippedAt: now,
+      createdAt: now,
+      updatedAt: now,
+      content: '第一段正文，介绍背景。\n\n第二段正文，展开细节。',
+    ));
+    await store.load();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ItemDetailPage(store: store, itemId: 'multi-para-1', embedded: true),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('第一段正文，介绍背景。'), findsOneWidget);
+    expect(find.text('第二段正文，展开细节。'), findsOneWidget);
+    store.dispose();
+  });
+
   testWidgets('reader shows placeholder when the item has no body content',
       (tester) async {
     final local = _FakeLocalStore();
