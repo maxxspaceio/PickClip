@@ -871,6 +871,7 @@ class _ClipCard extends StatelessWidget {
     final excerpt = item.excerpt?.trim() ?? '';
     final pending = item.enrichmentPending;
     final failed = item.enrichmentFailed;
+    final errorDetail = failed ? item.enrichmentErrorDetail : '';
     return AppCard(
       selected: selected,
       onTap: onTap,
@@ -915,6 +916,28 @@ class _ClipCard extends StatelessWidget {
               ),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
+            ),
+          ],
+          if (errorDetail.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.xs),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.error_outline,
+                  size: 14,
+                  color: AppColors.error,
+                ),
+                const SizedBox(width: AppSpacing.xs),
+                Expanded(
+                  child: Text(
+                    errorDetail,
+                    style: AppTextStyles.bodySm.copyWith(color: AppColors.error),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
             ),
           ],
           if (item.tagIds.isNotEmpty) ...[

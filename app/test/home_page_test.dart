@@ -167,6 +167,60 @@ void main() {
     store.dispose();
   });
 
+  testWidgets('failed item card renders the persisted enrichment detail',
+      (tester) async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    final now = DateTime.now().toUtc();
+    await repo.add(ClipItem(
+      id: 'fail-1',
+      userId: 'user-1',
+      canonicalUrl: 'https://example.com/fail-1',
+      url: 'https://example.com/fail-1',
+      title: '失败条目',
+      clippedAt: now,
+      createdAt: now,
+      updatedAt: now,
+      metadata: const {
+        'enrichmentError': true,
+        'enrichmentErrorDetail': 'organizer unavailable',
+      },
+    ));
+
+    await tester.pumpWidget(MaterialApp(home: HomePage(store: store)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('整理失败'), findsOneWidget);
+    expect(find.text('organizer unavailable'), findsOneWidget);
+    store.dispose();
+  });
+
+  testWidgets('failed item with empty detail shows badge only', (tester) async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    final now = DateTime.now().toUtc();
+    await repo.add(ClipItem(
+      id: 'fail-2',
+      userId: 'user-1',
+      canonicalUrl: 'https://example.com/fail-2',
+      url: 'https://example.com/fail-2',
+      title: '无明细失败条目',
+      clippedAt: now,
+      createdAt: now,
+      updatedAt: now,
+      metadata: const {'enrichmentError': true},
+    ));
+
+    await tester.pumpWidget(MaterialApp(home: HomePage(store: store)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('整理失败'), findsOneWidget);
+    expect(find.byIcon(Icons.error_outline), findsOneWidget);
+    store.dispose();
+  });
+
   group('formatClipTime', () {
     final now = DateTime(2026, 12, 24, 12, 0);
 
