@@ -679,17 +679,26 @@ class ItemRepository {
   }
 
   /// Client-side keyword search over cached items (title, excerpt, content,
-  /// tags, category path).
+  /// tags, category path). Whitespace-separated tokens are AND-matched at the
+  /// row level: every token must appear in some searchable field, mirroring
+  /// the FTS5 MATCH expression's row-level AND.
   List<ClipItem> search(List<ClipItem> items, String query) {
     final q = query.trim().toLowerCase();
     if (q.isEmpty) return items;
+    final tokens = q
+        .split(RegExp(r'\s+'))
+        .where((t) => t.isNotEmpty)
+        .toList(growable: false);
+    bool rowHasToken(ClipItem item, String token) => [
+          item.title.toLowerCase(),
+          (item.excerpt ?? '').toLowerCase(),
+          (item.content ?? '').toLowerCase(),
+          (item.categoryPath ?? '').toLowerCase(),
+          ...item.tagIds.map((t) => t.toLowerCase()),
+        ].any((field) => field.contains(token));
     return items.where((e) {
       if (e.isDeleted) return false;
-      return e.title.toLowerCase().contains(q) ||
-          (e.excerpt ?? '').toLowerCase().contains(q) ||
-          (e.content ?? '').toLowerCase().contains(q) ||
-          e.categoryPath?.toLowerCase().contains(q) == true ||
-          e.tagIds.any((t) => t.toLowerCase().contains(q));
+      return tokens.every((t) => rowHasToken(e, t));
     }).toList();
   }
 }

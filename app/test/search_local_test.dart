@@ -89,4 +89,42 @@ void main() {
 
     expect(merged.map((e) => e.id), ['b', 'a', 'c']);
   });
+
+  ClipItem searchItem(
+    String id,
+    String title, {
+    String? excerpt,
+    String? content,
+    List<String> tags = const [],
+  }) {
+    final now = DateTime.now().toUtc();
+    return ClipItem(
+      id: id,
+      userId: 'user-1',
+      canonicalUrl: 'https://example.com/$id',
+      url: 'https://example.com/$id',
+      title: title,
+      excerpt: excerpt,
+      content: content,
+      tagIds: tags,
+      clippedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    );
+  }
+
+  test('plain keyword fallback AND-matches whitespace tokens across fields',
+      () {
+    final repo = ItemRepository(local: _FakeLocalStore());
+    final items = [
+      searchItem('a', 'Flutter 实战指南', tags: ['AI']),
+      searchItem('b', 'Dart 入门教程', content: '独立的正文段落'),
+    ];
+
+    expect(repo.search(items, 'flutter 实战').map((e) => e.id), ['a']);
+    expect(repo.search(items, 'dart 入门').map((e) => e.id), ['b']);
+    expect(repo.search(items, 'flutter dart'), isEmpty);
+    // A token living in a different field (tag) still qualifies the row.
+    expect(repo.search(items, 'flutter AI').map((e) => e.id), ['a']);
+  });
 }
