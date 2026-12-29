@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/remote/oauth.dart';
 import '../../data/remote/supabase_client.dart';
 import '../../state/clip_store.dart';
+import '../sync/import_failure_list.dart';
 import 'sync_channels.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -277,17 +278,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ],
           if (_batchResult != null && _batchResult!.failedFiles > 0) ...[
             const SizedBox(height: 8),
-            for (final f in _batchResult!.files.where((f) => !f.ok))
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  '${f.fileName} 导入失败：${f.error}',
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.error,
-                    fontSize: 12,
-                  ),
-                ),
-              ),
+            ImportFailureList(result: _batchResult!),
           ],
           const SizedBox(height: 8),
           const Text(

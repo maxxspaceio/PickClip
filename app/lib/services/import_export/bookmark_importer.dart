@@ -112,11 +112,16 @@ class BookmarkImporter {
       final collectionTitle = raw['collection'] is Map<String, dynamic>
           ? _string((raw['collection'] as Map<String, dynamic>)['title'])
           : null;
+      final authorRaw = raw['author'] ?? raw['creator'];
+      final author = authorRaw is Map<String, dynamic>
+          ? _string(authorRaw['name'])
+          : _string(authorRaw);
       final savedAt = _parseDate(raw['created'] ?? raw['createdAt'] ?? raw['added']);
       records.add(BookmarkRecord(
         url: link,
         title: _string(raw['title']),
         excerpt: _string(raw['excerpt']) ?? _string(raw['note']),
+        author: author,
         tags: tags,
         collections: collectionTitle == null ? const [] : [collectionTitle],
         savedAt: savedAt,

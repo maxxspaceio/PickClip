@@ -43,6 +43,19 @@ void main() {
       expect(second.tagIds, ['单发']);
     });
 
+    test('maps author string and creator name to item author', () {
+      final payload = jsonEncode({
+        'items': [
+          {'link': 'https://example.com/a', 'author': '张三'},
+          {'link': 'https://example.com/b', 'creator': {'name': '李四'}},
+        ],
+      });
+      final items = importer.parse(payload, fileName: 'raindrop.json');
+      expect(items.length, 2);
+      expect(items[0].author, '张三');
+      expect(items[1].author, '李四');
+    });
+
     test('skips non-http links and malformed rows', () {
       final payload = jsonEncode([
         {'link': 'https://example.com/ok', 'title': 'OK'},

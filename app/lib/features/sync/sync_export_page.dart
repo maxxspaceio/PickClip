@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../app/ui/pick_components.dart';
 import '../../state/clip_store.dart';
 import '../settings/sync_channels.dart';
+import 'import_failure_list.dart';
 
 /// Multi-device sync and import/export screen aligned with
 /// `docs/stitch_ui/_4/code.html`.
@@ -33,6 +34,7 @@ class _SyncExportPageState extends State<SyncExportPage> {
   String? _message;
   bool _messageIsError = false;
   String? _exportPath;
+  BatchImportResult? _batchResult;
 
   ClipStore get store => widget.store;
 
@@ -70,6 +72,7 @@ class _SyncExportPageState extends State<SyncExportPage> {
       _importDone = 0;
       _importTotal = 0;
       _importCurrent = '';
+      _batchResult = null;
       _message = null;
     });
     try {
@@ -97,6 +100,7 @@ class _SyncExportPageState extends State<SyncExportPage> {
       );
       if (!mounted) return;
       setState(() {
+        _batchResult = result;
         _message = _batchImportMessage(result);
         _messageIsError = result.failedFiles > 0;
       });
@@ -216,6 +220,10 @@ class _SyncExportPageState extends State<SyncExportPage> {
                             : AppColors.onSuccessContainer,
                       ),
                     ),
+                  ],
+                  if (_batchResult != null && _batchResult!.failedFiles > 0) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    ImportFailureList(result: _batchResult!),
                   ],
                   if (_exportPath != null) ...[
                     const SizedBox(height: AppSpacing.sm),
