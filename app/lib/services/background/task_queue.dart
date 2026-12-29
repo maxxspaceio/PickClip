@@ -247,5 +247,23 @@ class TaskQueue {
     _notify();
   }
 
+  /// Cancels every still-pending job; active jobs run to completion. Returns
+  /// the number of pending jobs cancelled. Each completer completes with a
+  /// [TaskCancelledException] and its id is released for resubmission.
+  int cancelPending() {
+    if (_pending.isEmpty) return 0;
+    final cancelled = _pending.length;
+    for (final job in _pending) {
+      _queuedIds.remove(job.id);
+      _failedErrors.remove(job.id);
+      if (!job.completer.isCompleted) {
+        job.completer.completeError(TaskCancelledException(job.id));
+      }
+    }
+    _pending.clear();
+    _notify();
+    return cancelled;
+  }
+
   void _notify() => onChanged?.call();
 }

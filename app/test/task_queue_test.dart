@@ -209,6 +209,31 @@ void main() {
     expect(queue.isIdle, isTrue);
   });
 
+  test('cancelPending releases all waiting jobs and leaves active jobs running',
+      () async {
+    final gate = Completer<void>();
+    final queue = TaskQueue(maxConcurrency: 1, maxRetries: 0);
+
+    final active = queue.submit('a', () => gate.future);
+    final pendingB = queue.submit('b', () async {});
+    final pendingC = queue.submit('c', () async {});
+    await Future.delayed(Duration.zero);
+
+    expect(queue.activeCount, 1);
+    expect(queue.pendingCount, 2);
+
+    expect(queue.cancelPending(), 2);
+    expect(queue.pendingCount, 0);
+    expect(queue.activeCount, 1);
+    await expectLater(pendingB, throwsA(isA<TaskCancelledException>()));
+    await expectLater(pendingC, throwsA(isA<TaskCancelledException>()));
+
+    gate.complete();
+    await active;
+    expect(queue.isIdle, isTrue);
+    expect(queue.cancelPending(), 0);
+  });
+
   test('retains the last failure error and clears it when requeued', () async {
     var calls = 0;
     final queue = TaskQueue(

@@ -137,6 +137,7 @@ class ClipStore extends ChangeNotifier {
   List<ClipItem> _items = [];
   String _query = '';
   bool _loading = false;
+  bool _disposed = false;
   SortOrder _sortOrder = SortOrder.newest;
 
   /// Active tag / collection / category filters applied on top of the search
@@ -1229,7 +1230,17 @@ class ClipStore extends ChangeNotifier {
   }
 
   @override
+  void notifyListeners() {
+    // Detached background callbacks may settle after dispose; skip observer
+    // notifications on a released store instead of notifying a disposed
+    // ChangeNotifier.
+    if (_disposed) return;
+    super.notifyListeners();
+  }
+
+  @override
   void dispose() {
+    _disposed = true;
     _searchDebounce?.cancel();
     _ftsDebounce?.cancel();
     _remoteReloadDebounce?.cancel();
@@ -1237,6 +1248,9 @@ class ClipStore extends ChangeNotifier {
     _shareSub?.cancel();
     _shareBridge?.dispose();
     _changesChannel?.unsubscribe();
+    // Release pending enrichment jobs so detached provider calls do not keep
+    // running against a released store; active jobs finish on their own.
+    _enrichQueue.cancelPending();
     super.dispose();
   }
 }
