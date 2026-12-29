@@ -26,6 +26,10 @@ class SyncExportPage extends StatefulWidget {
 class _SyncExportPageState extends State<SyncExportPage> {
   bool _busy = false;
   bool _exporting = false;
+  bool _cancelled = false;
+  int _importDone = 0;
+  int _importTotal = 0;
+  String _importCurrent = '';
   String? _message;
   bool _messageIsError = false;
   String? _exportPath;
@@ -62,23 +66,39 @@ class _SyncExportPageState extends State<SyncExportPage> {
   Future<void> _pickAndImport() async {
     setState(() {
       _busy = true;
+      _cancelled = false;
+      _importDone = 0;
+      _importTotal = 0;
+      _importCurrent = '';
       _message = null;
     });
     try {
       final files = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['html', 'htm', 'csv', 'txt', 'md'],
+        allowedExtensions: ['html', 'htm', 'json', 'csv', 'txt', 'md'],
       );
-      if (files.isEmpty) return;
-      final path = files.first.path;
-      if (path == null) return;
-      final result = await store.importFromFile(path);
+      final paths = files
+          .map((file) => file.path)
+          .whereType<String>()
+          .toList();
+      if (paths.isEmpty) return;
+
+      final result = await store.importFromFiles(
+        paths,
+        onProgress: (done, total, current) {
+          if (!mounted) return;
+          setState(() {
+            _importDone = done;
+            _importTotal = total;
+            _importCurrent = current;
+          });
+        },
+        shouldCancel: () => _cancelled,
+      );
       if (!mounted) return;
       setState(() {
-        _message =
-            '导入完成：新增 ${result.added} 条，跳过重复 ${result.skippedDuplicates} 条'
-            '（共解析 ${result.parsed} 条）。';
-        _messageIsError = false;
+        _message = _batchImportMessage(result);
+        _messageIsError = result.failedFiles > 0;
       });
     } catch (e) {
       if (!mounted) return;
@@ -87,8 +107,31 @@ class _SyncExportPageState extends State<SyncExportPage> {
         _messageIsError = true;
       });
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _cancelled = false;
+        });
+      }
     }
+  }
+
+  String _batchImportMessage(BatchImportResult result) {
+    final base = result.cancelled
+        ? '已取消导入：新增 ${result.totalAdded} 条，跳过重复 ${result.totalSkipped} 条'
+            '（共解析 ${result.totalParsed} 条）；后续文件未处理。'
+        : '导入完成：新增 ${result.totalAdded} 条，跳过重复 ${result.totalSkipped} 条'
+            '（共解析 ${result.totalParsed} 条）。';
+    if (result.failedFiles == 0) return base;
+    final failed = result.files
+        .where((file) => file.error != null)
+        .map((file) => file.fileName)
+        .take(3)
+        .join('、');
+    final suffix = result.failedFiles > 3
+        ? '等 ${result.failedFiles} 个文件'
+        : failed;
+    return '$base 失败文件：$suffix。';
   }
 
   Future<void> _export(String format) async {
@@ -314,11 +357,11 @@ class _SyncExportPageState extends State<SyncExportPage> {
         enabled: false,
         note: '服务端接入占位：当前版本不发起 Notion / Readwise / Pocket 网络请求。',
       ),
-      const _ImportRow(
-        label: 'Chrome / Edge 书签 (HTML)',
-        action: '批量抓取',
+      _ImportRow(
+        label: 'Chrome / Edge 书签及 CSV / 链接清单',
+        action: _busy ? '导入中' : '批量选择',
         enabled: true,
-        note: '',
+        note: '可一次选择多个书签 HTML、JSON、CSV、TXT 或 Markdown 文件。',
       ),
     ];
     return _ActionCard(
@@ -332,9 +375,31 @@ class _SyncExportPageState extends State<SyncExportPage> {
               padding: const EdgeInsets.only(bottom: AppSpacing.sm),
               child: _ImportRowView(
                 row: row,
-                onTap: row.enabled ? _pickAndImport : null,
+                onTap: row.enabled && !_busy ? _pickAndImport : null,
               ),
             ),
+          if (_busy) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _importTotal == 0
+                        ? '正在准备导入...'
+                        : '已处理 $_importDone/$_importTotal'
+                            '${_importCurrent.isEmpty ? '' : '：$_importCurrent'}',
+                    style: AppTextStyles.bodySm.copyWith(
+                      color: AppColors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                AppSecondaryButton(
+                  label: '取消',
+                  onPressed: () => setState(() => _cancelled = true),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
