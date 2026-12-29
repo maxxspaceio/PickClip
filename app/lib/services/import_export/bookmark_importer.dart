@@ -342,7 +342,7 @@ class BookmarkImporter {
         title: (record.title == null || record.title!.isEmpty)
             ? canonical
             : record.title!,
-        siteName: record.siteName,
+        siteName: _siteName(record.siteName, record.url),
         author: record.author,
         excerpt: record.excerpt?.trim().isEmpty == true ? null : record.excerpt?.trim(),
         tagIds: tags,
@@ -385,6 +385,15 @@ class BookmarkImporter {
 
   static List<String> _normalize(List<String> input) =>
       _dedupe(input.map((e) => e.trim()).where((e) => e.isNotEmpty).toList());
+
+  /// Keeps an explicit source name when present; otherwise falls back to the
+  /// URL host so imported bookmarks still group under a source in filters.
+  static String? _siteName(String? explicit, String url) {
+    final value = explicit?.trim();
+    if (value != null && value.isNotEmpty) return value;
+    final host = UrlNormalizer.hostOf(url);
+    return host.isEmpty ? null : host;
+  }
 
   static List<String> _dedupe(List<String> input) {
     final seen = <String>{};

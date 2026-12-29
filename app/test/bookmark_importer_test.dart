@@ -35,6 +35,7 @@ void main() {
       expect(first.excerpt, '一段笔记摘要');
       expect(first.tagIds, ['AI', '工具']);
       expect(first.collectionIds, ['阅读清单']);
+      expect(first.siteName, 'example.com');
       expect(first.clippedAt.toIso8601String(), '2026-12-01T08:30:00.000Z');
       expect(first.metadata['imported'], true);
 
@@ -183,6 +184,20 @@ void main() {
       );
       expect(millis.single.clippedAt.year, 2024);
       expect(millis.single.clippedAt.millisecondsSinceEpoch, 1733049000000);
+    });
+
+    test('keeps explicit source name and falls back to the URL host', () {
+      final explicit = importer.parse(
+        'url,title,site\nhttps://example.com/a,文章 A,知乎专栏',
+        fileName: 'data.csv',
+      );
+      expect(explicit.single.siteName, '知乎专栏');
+
+      final fallback = importer.parse(
+        'url,title\nhttps://www.example.com/b,文章 B',
+        fileName: 'data.csv',
+      );
+      expect(fallback.single.siteName, 'example.com');
     });
   });
 

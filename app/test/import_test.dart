@@ -66,7 +66,7 @@ https://example.com/c,文章 C,''';
       expect(items[0].siteName, 'Example');
       expect(items[1].title, '标题, 带逗号');
       expect(items[1].siteName, '站点 B');
-      expect(items[2].siteName, isNull);
+      expect(items[2].siteName, 'example.com');
     });
 
     test('falls back to first column url, second title without header', () {
