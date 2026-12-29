@@ -79,4 +79,23 @@ void main() {
       expect(result.context, '短文本选中');
     });
   });
+
+  group('HighlightSelection.scrollFraction', () {
+    HighlightMatch matchAt(int start) =>
+        HighlightMatch(start: start, end: start + 3, quote: 'abc');
+
+    test('returns start over length within [0, 1]', () {
+      expect(HighlightSelection.scrollFraction('abcdefghij', matchAt(3)),
+          closeTo(0.3, 1e-9));
+      expect(HighlightSelection.scrollFraction('abcdefghij', matchAt(0)), 0.0);
+    });
+
+    test('clamps a start beyond the content length to 1', () {
+      expect(HighlightSelection.scrollFraction('abc', matchAt(10)), 1.0);
+    });
+
+    test('returns null for empty content', () {
+      expect(HighlightSelection.scrollFraction('', matchAt(0)), isNull);
+    });
+  });
 }

@@ -105,6 +105,16 @@ class HighlightSelection {
     return matches;
   }
 
+  /// Fractional position in `[0, 1]` of a located [match] inside the body
+  /// text, used to derive a scroll target. Returns null when [content] is
+  /// empty so callers can fall back instead of computing a hard offset.
+  static double? scrollFraction(String content, HighlightMatch match) {
+    final length = content.length;
+    if (length == 0) return null;
+    final fraction = match.start / length;
+    return fraction.clamp(0.0, 1.0).toDouble();
+  }
+
   /// Splits [content] into ordered plain / highlighted [TextSegment]s ready
   /// for a `Text.rich` widget. Matches are sorted by start position; any
   /// interval outside the body bounds is clamped defensively.

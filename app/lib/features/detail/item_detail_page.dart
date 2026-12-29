@@ -48,6 +48,20 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
   /// Toggles between the rendered article and the raw source/Markdown view.
   bool _showSource = false;
 
+  /// Scroll controller for the reader body; used to jump to a tapped
+  /// highlight's located quote.
+  final _scrollController = ScrollController();
+
+  /// Keys locating the scroll viewport and the rendered body text inside it.
+  final _scrollKey = GlobalKey();
+  final _bodyKey = GlobalKey();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
   /// Highlight color swatches offered in the add dialog.
   static const _colors = {
     'yellow': Color(0xFFFFF3CD),
@@ -245,6 +259,49 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
     if (confirmed != true) return;
     await widget.store.deleteHighlight(h.id);
     await _load();
+  }
+
+  /// Scrolls the reader body to the located quote for [highlight]. When the
+  /// quote is absent from the body, the source view is active, or layout
+  /// information is unavailable, it falls back without forcing a scroll
+  /// position.
+  Future<void> _scrollToHighlight(Highlight highlight) async {
+    final content = _item?.content ?? '';
+    final matches = HighlightSelection.locateMatches(content, [
+      (quote: highlight.quote, color: highlight.color),
+    ]);
+    if (matches.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('该引文未在当前正文中定位到')),
+      );
+      return;
+    }
+    final match = matches.first;
+    final fraction = HighlightSelection.scrollFraction(content, match);
+    final bodyContext = _bodyKey.currentContext;
+    final scrollContext = _scrollKey.currentContext;
+    if (fraction == null ||
+        bodyContext == null ||
+        scrollContext == null ||
+        !_scrollController.hasClients) {
+      return;
+    }
+    final bodyBox = bodyContext.findRenderObject() as RenderBox?;
+    final scrollBox = scrollContext.findRenderObject() as RenderBox?;
+    if (bodyBox == null || scrollBox == null || !bodyBox.hasSize) return;
+
+    final bodyTop = bodyBox.localToGlobal(Offset.zero).dy -
+        scrollBox.localToGlobal(Offset.zero).dy;
+    final bodyHeight = bodyBox.size.height;
+    final position = _scrollController.position;
+    final target = bodyTop + bodyHeight * fraction - position.viewportDimension / 3;
+    final clamped = target.clamp(0.0, position.maxScrollExtent);
+    await _scrollController.animateTo(
+      clamped,
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeInOut,
+    );
   }
 
   Future<void> _pickAttachment() async {
@@ -954,6 +1011,8 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                   _buildReaderToolbar(item),
                   Expanded(
                     child: SingleChildScrollView(
+                      key: _scrollKey,
+                      controller: _scrollController,
                       padding: const EdgeInsets.symmetric(
                         horizontal: AppSpacing.section,
                         vertical: AppSpacing.xl,
@@ -1050,7 +1109,10 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                                       buttonItems: items,
                                     );
                                   },
-                                  child: _buildBodyRich(item.content ?? ''),
+                                  child: KeyedSubtree(
+                                    key: _bodyKey,
+                                    child: _buildBodyRich(item.content ?? ''),
+                                  ),
                                 ),
                               const SizedBox(height: AppSpacing.xl),
                               // Frontmatter block
@@ -1126,28 +1188,34 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                                           CrossAxisAlignment.start,
                                       children: [
                                         Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(h.quote,
-                                                  style: const TextStyle(
-                                                      fontStyle:
-                                                          FontStyle.italic)),
-                                              if (h.context != null &&
-                                                  h.context!.isNotEmpty)
-                                                Padding(
-                                                  padding:
-                                                      const EdgeInsets.only(
-                                                          top: AppSpacing.xs),
-                                                  child: Text(
-                                                    h.context!,
+                                          child: InkWell(
+                                            onTap: () =>
+                                                _scrollToHighlight(h),
+                                            borderRadius: BorderRadius.circular(
+                                                AppRadius.md),
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(h.quote,
                                                     style: const TextStyle(
-                                                        fontSize: 12,
-                                                        color: Colors.grey),
+                                                        fontStyle:
+                                                            FontStyle.italic)),
+                                                if (h.context != null &&
+                                                    h.context!.isNotEmpty)
+                                                  Padding(
+                                                    padding:
+                                                        const EdgeInsets.only(
+                                                            top: AppSpacing.xs),
+                                                    child: Text(
+                                                      h.context!,
+                                                      style: const TextStyle(
+                                                          fontSize: 12,
+                                                          color: Colors.grey),
+                                                    ),
                                                   ),
-                                                ),
-                                            ],
+                                              ],
+                                            ),
                                           ),
                                         ),
                                         IconButton(

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pickclip/core/utils/clip_format.dart';
 import 'package:pickclip/data/local/local_store.dart';
 import 'package:pickclip/data/models/clip_item.dart';
+import 'package:pickclip/data/models/highlight.dart';
 import 'package:pickclip/data/models/item_revision.dart';
 import 'package:pickclip/data/repositories/item_repository.dart';
 import 'package:pickclip/features/detail/highlight_selection.dart';
@@ -12,9 +13,33 @@ import 'package:pickclip/state/clip_store.dart';
 /// In-memory local store for widget tests.
 class _FakeLocalStore extends LocalStore {
   final Map<String, ClipItem> _rows = {};
+  final List<Highlight> _highlights = [];
 
   @override
   Future<List<ClipItem>> loadItems() async => _rows.values.toList();
+
+  @override
+  Future<void> saveHighlight(Highlight highlight) async {
+    final index = _highlights.indexWhere((e) => e.id == highlight.id);
+    if (index >= 0) {
+      _highlights[index] = highlight;
+    } else {
+      _highlights.add(highlight);
+    }
+  }
+
+  @override
+  Future<List<Highlight>> loadHighlights(String itemId) async => _highlights
+      .where((h) => h.itemId == itemId && h.deletedAt == null)
+      .toList();
+
+  @override
+  Future<List<Highlight>> loadAllHighlights() async =>
+      _highlights.where((h) => h.deletedAt == null).toList();
+
+  @override
+  Future<void> deleteHighlight(String id) async =>
+      _highlights.removeWhere((h) => h.id == id);
 
   @override
   Future<void> saveItems(List<ClipItem> items) async {
@@ -232,5 +257,56 @@ void main() {
       expect(segments.single.text, content);
       expect(segments.single.match, isNull);
     });
+  });
+
+  testWidgets('tapping an unlocated highlight shows a fallback snackbar; '
+      'located highlight scrolls without throwing', (tester) async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    await repo.add(_item());
+    await store.load();
+
+    await local.saveHighlight(Highlight(
+      id: 'hl-matched',
+      userId: 'user-1',
+      itemId: 'item-1',
+      quote: '用于验证阅读栏渲染',
+      color: 'yellow',
+      createdAt: DateTime.now().toUtc(),
+    ));
+    await local.saveHighlight(Highlight(
+      id: 'hl-missing',
+      userId: 'user-1',
+      itemId: 'item-1',
+      quote: '这段文字不在正文里',
+      color: 'blue',
+      createdAt: DateTime.now().toUtc(),
+    ));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ItemDetailPage(store: store, itemId: 'item-1', embedded: true),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Quote absent from the body: fall back with a snackbar, no hard scroll.
+    final missingFinder = find.text('这段文字不在正文里');
+    await tester.ensureVisible(missingFinder);
+    await tester.pumpAndSettle();
+    await tester.tap(missingFinder, warnIfMissed: false);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('该引文未在当前正文中定位到'), findsOneWidget);
+
+    // Quote present in the body: the scroll attempt completes without error.
+    final matchedFinder = find.text('用于验证阅读栏渲染');
+    await tester.ensureVisible(matchedFinder);
+    await tester.pumpAndSettle();
+    await tester.tap(matchedFinder, warnIfMissed: false);
+    await tester.pumpAndSettle();
+
+    store.dispose();
   });
 }
