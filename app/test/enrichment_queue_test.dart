@@ -102,6 +102,19 @@ class _FakeEmbeddingProvider implements EmbeddingProvider {
   Future<List<double>> embed(String text) async => const [];
 }
 
+class _EmptyAiProvider implements AiProvider {
+  @override
+  String get id => 'empty';
+
+  @override
+  Future<AiOrganizeResult> organize({
+    required String title,
+    required String content,
+    String? siteName,
+  }) async =>
+      AiOrganizeResult.empty();
+}
+
 class _ThrowingAiProvider implements AiProvider {
   @override
   String get id => 'throwing';
@@ -145,6 +158,8 @@ class _LimitedThrowingAiProvider implements AiProvider {
 ClipItem _seed(
   String id, {
   Map<String, dynamic> metadata = const {},
+  List<String> tagIds = const [],
+  String? categoryPath,
 }) {
   final now = DateTime.utc(2026, 12, 21, 10);
   return ClipItem(
@@ -154,6 +169,8 @@ ClipItem _seed(
     url: 'https://example.com/$id',
     title: '文章 $id',
     content: '正文 $id',
+    categoryPath: categoryPath,
+    tagIds: tagIds,
     metadata: metadata,
     clippedAt: now,
     createdAt: now,
@@ -352,6 +369,35 @@ void main() {
     expect(store.cancelEnrichment('nope'), isFalse);
     expect(store.enrichmentFailedIds, isEmpty);
     expect(store.enrichmentFailureMessage('nope'), isNull);
+    store.dispose();
+  });
+
+  test('empty AI result keeps existing tags and category instead of wiping them',
+      () async {
+    final local = _FakeLocalStore();
+    final item = _seed(
+      'empty-ai-1',
+      tagIds: ['手工'],
+      categoryPath: '收藏/待读',
+      metadata: const {'enrichmentPending': true},
+    );
+    await local.saveItems([item]);
+
+    final store = ClipStore(
+      repository: ItemRepository(local: local, remote: _FakeRemote()),
+      aiService: AiService(provider: _EmptyAiProvider()),
+      embedder: _FakeEmbeddingProvider(),
+    );
+    await store.load();
+    // Allow the detached enrichment job to run against the empty provider.
+    await Future.delayed(const Duration(milliseconds: 30));
+
+    final saved = await local.loadItems();
+    final reloaded = saved.firstWhere((e) => e.id == item.id);
+    expect(reloaded.tagIds, ['手工']);
+    expect(reloaded.categoryPath, '收藏/待读');
+    expect(reloaded.enrichmentPending, isFalse);
+    expect(reloaded.enrichmentFailed, isFalse);
     store.dispose();
   });
 }

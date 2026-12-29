@@ -710,10 +710,13 @@ class ClipStore extends ChangeNotifier {
       content: item.content ?? '',
       siteName: item.siteName ?? '',
     );
+    final aiTags = normalizeCollectionNames(aiResult.tags);
     final next = item.copyWith(
       excerpt: aiResult.summary.isEmpty ? item.excerpt : aiResult.summary,
       categoryPath: aiResult.categoryPath,
-      tagIds: normalizeCollectionNames(aiResult.tags),
+      // Offline / local placeholder providers may return an empty tag list;
+      // keep the existing tags instead of wiping manually assigned ones.
+      tagIds: aiTags.isEmpty ? item.tagIds : aiTags,
       metadata: _mergeMetadata(item, const {'enrichmentPending': false}),
     );
     await _repository.update(next);
