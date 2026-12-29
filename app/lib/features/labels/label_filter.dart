@@ -1,17 +1,20 @@
+/// Lowercases and collapses runs of whitespace to a single space so labels
+/// with irregular spacing match a query regardless of extra spaces.
+String _normalizeLabel(String value) =>
+    value.toLowerCase().trim().replaceAll(RegExp(r'\s+'), ' ');
+
 /// Case-insensitive, whitespace-tokenized matching shared by the tag and
 /// collection list filters. Every whitespace-separated query token must appear
 /// as a substring of the candidate; an empty or whitespace-only query matches
-/// everything.
+/// everything. Internal whitespace in both sides is collapsed before matching.
 bool matchesAllTokens(String candidate, String query) {
-  final tokens = query
-      .trim()
-      .toLowerCase()
-      .split(RegExp(r'\s+'))
+  final tokens = _normalizeLabel(query)
+      .split(' ')
       .where((token) => token.isNotEmpty)
       .toList(growable: false);
   if (tokens.isEmpty) return true;
-  final lower = candidate.toLowerCase();
-  return tokens.every(lower.contains);
+  final normalized = _normalizeLabel(candidate);
+  return tokens.every(normalized.contains);
 }
 
 /// Filters a label→count map by name using [matchesAllTokens]. Matching

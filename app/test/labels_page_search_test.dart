@@ -153,6 +153,13 @@ void main() {
       }.entries);
       expect(ordered.map((e) => e.key).toList(), ['gamma', 'Alpha', 'Beta']);
     });
+
+    test('matchesAllTokens collapses internal whitespace on both sides', () {
+      expect(matchesAllTokens('AI  架构 前沿', 'ai 架构'), isTrue);
+      expect(matchesAllTokens('阅读笔记', '阅读  笔记'), isTrue);
+      expect(matchesAllTokens('设计美学', '设计 笔记'), isFalse);
+      expect(matchesAllTokens('设计美学', '   '), isTrue);
+    });
   });
 
   test('store tag and collection filtered counts preserve source and shared order',
