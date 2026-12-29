@@ -48,13 +48,19 @@ class ReaderMeta {
     return text.replaceAll(RegExp(r'\s'), '').length;
   }
 
+  /// True when the item carries non-empty body content after trimming.
+  static bool hasBodyContent(ClipItem item) =>
+      (item.content ?? '').trim().isNotEmpty;
+
   /// Reading minutes: prefer the stored value; otherwise estimate ~400 CJK
-  /// chars per minute, clamped to a 1–999 minute range.
+  /// chars per minute, clamped to a 1–999 minute range. An item without body
+  /// content reports 0 minutes instead of a misleading one-minute estimate.
   static int readingMinutesOf(ClipItem item) {
     if (item.readingMinutes != null && item.readingMinutes! > 0) {
       return item.readingMinutes!;
     }
     final count = wordCountOf(item);
+    if (count == 0) return 0;
     return (count / 400).ceil().clamp(1, 999);
   }
 
@@ -100,11 +106,14 @@ class ReaderMeta {
       value: '${wordCountOf(item)} 字',
       icon: Icons.short_text_outlined,
     ));
-    entries.add(ReaderMetaEntry(
-      label: '阅读时长',
-      value: '约 ${readingMinutesOf(item)} 分钟',
-      icon: Icons.timer_outlined,
-    ));
+    final minutes = readingMinutesOf(item);
+    if (minutes > 0) {
+      entries.add(ReaderMetaEntry(
+        label: '阅读时长',
+        value: '约 $minutes 分钟',
+        icon: Icons.timer_outlined,
+      ));
+    }
     return entries;
   }
 }

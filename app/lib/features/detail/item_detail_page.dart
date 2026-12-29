@@ -1129,7 +1129,15 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                                   },
                                   child: KeyedSubtree(
                                     key: _bodyKey,
-                                    child: _buildBodyRich(item.content ?? ''),
+                                    child: ReaderMeta.hasBodyContent(item)
+                                        ? _buildBodyRich(item.content ?? '')
+                                        : Text(
+                                            '暂无正文内容。',
+                                            style: AppTextStyles.bodyLg
+                                                .copyWith(
+                                              color: AppColors.onSurfaceVariant,
+                                            ),
+                                          ),
                                   ),
                                 ),
                               const SizedBox(height: AppSpacing.xl),

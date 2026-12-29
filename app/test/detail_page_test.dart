@@ -160,6 +160,37 @@ void main() {
     store.dispose();
   });
 
+  testWidgets('reader shows placeholder when the item has no body content',
+      (tester) async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    final now = DateTime.now().toUtc();
+    await repo.add(ClipItem(
+      id: 'empty-1',
+      userId: 'user-1',
+      canonicalUrl: 'https://example.com/empty',
+      url: 'https://example.com/empty',
+      title: '无正文条目',
+      clippedAt: now,
+      createdAt: now,
+      updatedAt: now,
+      excerpt: '只有摘要，没有正文。',
+    ));
+    await store.load();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ItemDetailPage(store: store, itemId: 'empty-1', embedded: true),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('暂无正文内容。'), findsOneWidget);
+    expect(find.textContaining('阅读时长'), findsNothing);
+    store.dispose();
+  });
+
   testWidgets('title edit dialog persists the new title via updateItemMeta',
       (tester) async {
     final local = _FakeLocalStore();
@@ -299,7 +330,13 @@ void main() {
         () {
       expect(ReaderMeta.readingMinutesOf(metaItem(readingMinutes: 3)), 3);
       expect(ReaderMeta.readingMinutesOf(metaItem(content: 'a' * 500)), 2);
-      expect(ReaderMeta.readingMinutesOf(metaItem()), 1);
+      expect(ReaderMeta.readingMinutesOf(metaItem()), 0);
+    });
+
+    test('hasBodyContent reports trimmed body presence', () {
+      expect(ReaderMeta.hasBodyContent(metaItem(content: '正文')), isTrue);
+      expect(ReaderMeta.hasBodyContent(metaItem(content: '   ')), isFalse);
+      expect(ReaderMeta.hasBodyContent(metaItem()), isFalse);
     });
 
     test('entries omit blank author and publish date, keep required entries',
@@ -307,6 +344,7 @@ void main() {
       final full = ReaderMeta.provenanceEntries(metaItem(
         author: '张三',
         publishedAt: DateTime.utc(2026, 12, 20, 8, 30),
+        readingMinutes: 3,
       ));
       expect(full.map((e) => e.label).toList(),
           ['作者', '发布于', '剪藏于', '字数', '阅读时长']);
@@ -314,7 +352,7 @@ void main() {
 
       final bare = ReaderMeta.provenanceEntries(metaItem());
       expect(bare.map((e) => e.label).toList(),
-          ['剪藏于', '字数', '阅读时长']);
+          ['剪藏于', '字数']);
       expect(bare.first.display, startsWith('剪藏于：'));
     });
   });
