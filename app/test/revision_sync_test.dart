@@ -207,5 +207,21 @@ void main() {
       expect(pushed, 0);
       expect(remote.pushed, isEmpty);
     });
+
+    test('revisions of local-only items are not backfilled to the remote',
+        () async {
+      final local = _FakeLocalStore();
+      final remote = _FakeRemote();
+      final localOnly = _item('offline', '仅本地剪藏')
+          .copyWith(metadata: const {'localOnly': true});
+      await local.saveItems([localOnly]);
+      await local.saveRevision(_rev('offline-rev-1', 'offline', 1, '旧标题'));
+      final repo = ItemRepository(local: local, remote: remote);
+
+      final pushed = await repo.syncRevisions();
+
+      expect(pushed, 0);
+      expect(remote.pushed, isEmpty);
+    });
   });
 }
