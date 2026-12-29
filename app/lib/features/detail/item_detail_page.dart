@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../app/ui/pick_components.dart';
+import '../../core/utils/clip_format.dart';
 import '../../core/utils/share_text.dart';
 import '../../data/models/attachment.dart';
 import '../../data/models/clip_item.dart';
@@ -565,7 +566,7 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                       leading: const Icon(Icons.history),
                       title: Text('版本 ${rev.revision}'),
                       subtitle: Text(
-                        '${rev.createdAt.toLocal()} · ${rev.changedBy ?? '本地'}'
+                        '${formatClipTime(rev.createdAt)} · ${rev.changedBy ?? '本地'}'
                         '${rev.snapshot['title'] != null ? ' · ${rev.snapshot['title']}' : ''}',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,

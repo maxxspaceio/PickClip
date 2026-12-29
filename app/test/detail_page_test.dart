@@ -15,6 +15,7 @@ import 'package:pickclip/state/clip_store.dart';
 class _FakeLocalStore extends LocalStore {
   final Map<String, ClipItem> _rows = {};
   final List<Highlight> _highlights = [];
+  final List<ItemRevision> _revisions = [];
 
   @override
   Future<List<ClipItem>> loadItems() async => _rows.values.toList();
@@ -56,13 +57,22 @@ class _FakeLocalStore extends LocalStore {
   Future<void> delete(String id) async => _rows.remove(id);
 
   @override
-  Future<void> saveRevision(ItemRevision revision) async {}
+  Future<void> saveRevision(ItemRevision revision) async {
+    final index = _revisions.indexWhere((e) => e.id == revision.id);
+    if (index >= 0) {
+      _revisions[index] = revision;
+    } else {
+      _revisions.add(revision);
+    }
+  }
 
   @override
-  Future<List<ItemRevision>> loadRevisions(String itemId) async => [];
+  Future<List<ItemRevision>> loadRevisions(String itemId) async =>
+      _revisions.where((r) => r.itemId == itemId).toList();
 
   @override
-  Future<void> deleteRevisions(String itemId) async {}
+  Future<void> deleteRevisions(String itemId) async =>
+      _revisions.removeWhere((r) => r.itemId == itemId);
 
   @override
   Future<List<String>> searchFts(String query, {int limit = 50}) async => const [];
@@ -455,6 +465,48 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(matchedFinder, warnIfMissed: false);
     await tester.pumpAndSettle();
+
+    store.dispose();
+  });
+
+  testWidgets('history panel formats revision time with the shared clip-time '
+      'formatter instead of raw DateTime toString', (tester) async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    await repo.add(_item());
+    await local.saveRevision(ItemRevision(
+      id: 'rev-1',
+      itemId: 'item-1',
+      revision: 1,
+      snapshot: {'title': '旧标题'},
+      changedBy: 'local',
+      createdAt: DateTime.utc(2025, 11, 2, 8, 40),
+    ));
+    await store.load();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ItemDetailPage(store: store, itemId: 'item-1', embedded: true),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('历史版本'));
+    await tester.pumpAndSettle();
+
+    final subtitleFinder = find.byWidgetPredicate(
+      (w) => w is Text && w.data != null && w.data!.contains('旧标题'),
+    );
+    expect(subtitleFinder, findsOneWidget);
+    final text = tester.widget<Text>(subtitleFinder.first).data!;
+
+    // Snapshot title remains visible alongside the formatted timestamp.
+    expect(text, contains('旧标题'));
+    expect(text, contains('2025-11-02'));
+    // Shared formatter drops seconds and microseconds; raw toString leaks them.
+    expect(text, isNot(contains(RegExp(r'\.\d{6}'))));
+    expect(text, isNot(contains('08:40:00')));
 
     store.dispose();
   });
