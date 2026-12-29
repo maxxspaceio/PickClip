@@ -60,6 +60,38 @@ void main() {
     expect(queue.failedCount, 0);
   });
 
+  test('active retry reports its attempt count and retrying state', () async {
+    final gate = Completer<void>();
+    var calls = 0;
+    final queue = TaskQueue(
+      maxConcurrency: 1,
+      maxRetries: 1,
+      retryDelay: Duration.zero,
+    );
+
+    final future = queue.submit('g', () async {
+      calls++;
+      if (calls == 1) throw StateError('transient');
+      return gate.future;
+    });
+
+    // Let the second attempt start and block on the gate before asserting.
+    await Future.delayed(const Duration(milliseconds: 5));
+    expect(queue.activeCount, 1);
+    expect(queue.retryingCount, 1);
+    expect(queue.attemptsFor('g'), 1);
+    expect(queue.attemptsFor('missing'), 0);
+
+    gate.complete();
+    await future;
+
+    expect(queue.succeededCount, 1);
+    expect(queue.retryingCount, 0);
+    // The settled job record is dropped, so its attempt count no longer reads.
+    expect(queue.attemptsFor('g'), 0);
+    expect(queue.isIdle, isTrue);
+  });
+
   test('final failure exhausts the retry budget and reports the error',
       () async {
     var calls = 0;

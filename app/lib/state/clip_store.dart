@@ -405,6 +405,10 @@ class ClipStore extends ChangeNotifier {
   int get enrichmentActiveCount => _enrichQueue.activeCount;
   int get enrichmentFailedCount => _enrichQueue.failedCount;
 
+  /// Active enrichment jobs that failed at least once and are waiting on or
+  /// between retry attempts (backoff interval included).
+  int get enrichmentRetryingCount => _enrichQueue.retryingCount;
+
   /// Ids of enrichment jobs retained after exhausting the retry budget.
   List<String> get enrichmentFailedIds =>
       List.unmodifiable(_enrichQueue.failedJobIds);

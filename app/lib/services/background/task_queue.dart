@@ -99,6 +99,20 @@ class TaskQueue {
     return message.isEmpty ? null : message;
   }
 
+  /// Active jobs that have already failed at least once and are either waiting
+  /// through a retry backoff interval or running their next retry attempt.
+  int get retryingCount =>
+      _active.where((job) => job.attempts > 0).length;
+
+  /// Executed attempts so far for the job identified by [id]; 0 when the id
+  /// is unknown, still unsubmitted, or its record has already been dropped.
+  int attemptsFor(String id) {
+    for (final job in [..._pending, ..._active, ..._failedJobs]) {
+      if (job.id == id) return job.attempts;
+    }
+    return 0;
+  }
+
   /// True when no job is waiting or running.
   bool get isIdle => _pending.isEmpty && _active.isEmpty;
 

@@ -359,6 +359,7 @@ class _SyncExportPageState extends State<SyncExportPage> {
       builder: (context, _) {
         final pending = store.enrichmentPendingCount;
         final active = store.enrichmentActiveCount;
+        final retrying = store.enrichmentRetryingCount;
         final failed = store.enrichmentFailedCount;
         final failedIds = store.enrichmentFailedIds;
         final failureMessage = failed > 0 && failedIds.isNotEmpty
@@ -367,6 +368,8 @@ class _SyncExportPageState extends State<SyncExportPage> {
         final busy = pending + active > 0;
         final statusLabel = failed > 0
             ? '失败 $failed'
+            : retrying > 0
+            ? '重试 $retrying'
             : busy
             ? '处理中 $active'
             : '空闲';
@@ -436,6 +439,13 @@ class _SyncExportPageState extends State<SyncExportPage> {
                     child: _QueueStat(
                       label: '处理中',
                       count: active,
+                      highlight: false,
+                    ),
+                  ),
+                  Expanded(
+                    child: _QueueStat(
+                      label: '重试中',
+                      count: retrying,
                       highlight: false,
                     ),
                   ),

@@ -104,6 +104,7 @@ void main() {
     expect(find.text('后台 AI 处理状态'), findsOneWidget);
     expect(find.text('待处理'), findsOneWidget);
     expect(find.text('处理中'), findsOneWidget);
+    expect(find.text('重试中'), findsOneWidget);
     expect(find.text('失败'), findsOneWidget);
     expect(find.text('空闲'), findsOneWidget);
     expect(find.text('部分条目整理失败，可在列表中重试'), findsNothing);
