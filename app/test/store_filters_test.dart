@@ -660,4 +660,39 @@ void main() {
     expect(store.hasMore, isFalse);
     expect(store.hasActiveFilter, isTrue);
   });
+
+  test('tag and collection counts normalize labels and keep a stable '
+      'name tie-break', () async {
+    final local = _FakeLocalStore();
+    await local.saveItems([
+      _item('a', tags: [' Beta ', 'Beta'], collections: [' Beta ']),
+      _item('b', tags: ['Alpha'], collections: ['Alpha']),
+      _item('c', tags: ['Alpha'], collections: ['Alpha']),
+    ]);
+    final repo = _CountingRepository(local: local, remote: _FakeRemote());
+    final store = ClipStore(repository: repo);
+    await store.load();
+
+    expect(store.tagCounts['Beta'], 1);
+    expect(store.tagCounts.containsKey(' Beta '), isFalse);
+    expect(store.tagCounts.keys.toList(), ['Alpha', 'Beta']);
+
+    expect(store.collectionCounts['Alpha'], 2);
+    expect(store.collectionCounts['Beta'], 1);
+    expect(store.collectionCounts.keys.toList(), ['Alpha', 'Beta']);
+  });
+
+  test('category paths are de-duplicated and returned A–Z sorted', () async {
+    final local = _FakeLocalStore();
+    await local.saveItems([
+      _item('a', categoryPath: '设计/界面'),
+      _item('b', categoryPath: 'AI/架构'),
+      _item('c', categoryPath: 'AI/架构'),
+    ]);
+    final repo = _CountingRepository(local: local, remote: _FakeRemote());
+    final store = ClipStore(repository: repo);
+    await store.load();
+
+    expect(store.categoryPaths, ['AI/架构', '设计/界面']);
+  });
 }

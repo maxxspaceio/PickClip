@@ -65,7 +65,12 @@ class CollectionsPage extends StatelessWidget {
         animation: store,
         builder: (context, _) {
           final collections = store.collectionCounts.entries.toList()
-            ..sort((a, b) => b.value.compareTo(a.value));
+            ..sort((a, b) {
+              final byCount = b.value.compareTo(a.value);
+              return byCount != 0
+                  ? byCount
+                  : a.key.toLowerCase().compareTo(b.key.toLowerCase());
+            });
           final paths = store.categoryPaths;
           if (collections.isEmpty && paths.isEmpty) {
             return const Center(child: Text('暂无集合'));

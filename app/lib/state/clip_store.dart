@@ -880,16 +880,18 @@ class ClipStore extends ChangeNotifier {
     await load();
   }
 
-  /// Distinct tags with occurrence counts, for the tags view.
+  /// Distinct tags with occurrence counts, for the tags view. Per-item
+  /// labels are trimmed and de-duplicated before counting; equal counts keep
+  /// a stable A–Z name order.
   Map<String, int> get tagCounts {
     final counts = <String, int>{};
     for (final item in _items) {
       if (item.isDeleted) continue;
-      for (final tag in item.tagIds) {
+      for (final tag in normalizeCollectionNames(item.tagIds)) {
         counts[tag] = (counts[tag] ?? 0) + 1;
       }
     }
-    return counts;
+    return _orderedLabelCounts(counts);
   }
 
   /// Distinct source labels with occurrence counts, for the sidebar source
@@ -909,15 +911,18 @@ class ClipStore extends ChangeNotifier {
     return ordered;
   }
 
-  /// Distinct collection / category paths, for the collections view.
+  /// Distinct collection / category paths, for the collections view, sorted
+  /// A–Z so the sidebar and page render in a stable order.
   List<String> get categoryPaths {
-    return _items
+    final paths = _items
         .where((e) => !e.isDeleted)
         .map((e) => e.categoryPath)
         .whereType<String>()
         .where((p) => p.isNotEmpty)
         .toSet()
         .toList();
+    paths.sort();
+    return paths;
   }
 
   /// User collections with occurrence counts, for the collections view.
@@ -925,13 +930,27 @@ class ClipStore extends ChangeNotifier {
     final counts = <String, int>{};
     for (final item in _items) {
       if (item.isDeleted) continue;
-      for (final name in item.collectionIds) {
-        final n = name.trim();
-        if (n.isEmpty) continue;
-        counts[n] = (counts[n] ?? 0) + 1;
+      for (final name in normalizeCollectionNames(item.collectionIds)) {
+        counts[name] = (counts[name] ?? 0) + 1;
       }
     }
-    return counts;
+    return _orderedLabelCounts(counts);
+  }
+
+  /// Orders label counts by frequency descending, then label name ascending
+  /// case-insensitively, so equal-count labels do not shuffle between loads.
+  Map<String, int> _orderedLabelCounts(Map<String, int> counts) {
+    final ordered = <String, int>{};
+    final entries = counts.entries.toList()
+      ..sort((a, b) {
+        final byCount = b.value.compareTo(a.value);
+        if (byCount != 0) return byCount;
+        return a.key.toLowerCase().compareTo(b.key.toLowerCase());
+      });
+    for (final entry in entries) {
+      ordered[entry.key] = entry.value;
+    }
+    return ordered;
   }
 
   /// Sorted distinct collection names, for the picker sheet.
