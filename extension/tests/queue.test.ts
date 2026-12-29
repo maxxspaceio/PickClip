@@ -8,7 +8,10 @@ import {
   flushQueue,
   queueCount,
   retryDelayMs,
+  sanitizeEntries,
+  type QueuedEntry,
   type QueueClient,
+  type QueueStore,
 } from '../src/queue';
 import type { ClipPayload } from '../src/supabase';
 
@@ -154,4 +157,90 @@ test('dedupeKey combines canonical url and body hash', () => {
     dedupeKey({ canonical_url: 'https://example.com/a', content_hash: undefined }),
     'https://example.com/a::',
   );
+});
+
+test('sanitizeEntries drops malformed rows and normalizes retry bookkeeping', () => {
+  const good = makeItem('ok', 'https://example.com/a', 'h1');
+  const goodKey = dedupeKey(good);
+  const raw = [
+    null,
+    'not-an-entry',
+    { id: 'no-item', dedupeKey: goodKey }, // missing payload
+    { id: 'no-key', item: good }, // missing dedupe key
+    {
+      id: 'bad-attempt',
+      item: good,
+      dedupeKey: goodKey,
+      tags: [1, 'x', null],
+      attempts: -3,
+      queuedAt: '',
+    },
+    {
+      id: 'ok',
+      item: good,
+      tags: ['AI'],
+      queuedAt: '2026-12-21T01:00:00Z',
+      dedupeKey: goodKey,
+      attempts: 2,
+    },
+  ];
+
+  const cleaned = sanitizeEntries(raw);
+
+  assert.equal(cleaned.length, 2);
+  const bad = cleaned.find((e) => e.id === 'bad-attempt')!;
+  assert.equal(bad.attempts, 0);
+  assert.deepEqual(bad.tags, ['x']);
+  const kept = cleaned.find((e) => e.id === 'ok')!;
+  assert.equal(kept.attempts, 2);
+});
+
+/** Store that serves pre-existing (possibly malformed) rows on read and
+ * records whatever the queue persists on write, for reload/corruption tests. */
+class BrokenReadStore implements QueueStore {
+  readonly written: QueuedEntry[][] = [];
+
+  constructor(private readonly raw: unknown[]) {}
+
+  async read(): Promise<QueuedEntry[]> {
+    return this.raw as QueuedEntry[];
+  }
+
+  async write(entries: QueuedEntry[]): Promise<void> {
+    this.written.push(entries);
+  }
+}
+
+test('flushQueue skips a corrupted persisted row and uploads valid entries', async () => {
+  const good = makeItem('ok-1', 'https://example.com/1', 'h1');
+  const store = new BrokenReadStore([
+    null,
+    { id: 'ghost', item: null, dedupeKey: 'ghost::x' },
+    {
+      id: good.id,
+      item: good,
+      tags: ['科技'],
+      queuedAt: '2026-12-21T01:00:00Z',
+      dedupeKey: dedupeKey(good),
+    },
+  ]);
+
+  const client = new FakeClient();
+  const result = await flushQueue(store, client);
+
+  assert.deepEqual(result, { uploaded: 1, failed: 0, abandoned: 0 });
+  assert.deepEqual(client.upserted, ['ok-1']);
+  // The corrupted row never reaches the persisted remainder.
+  assert.equal(store.written[0].length, 0);
+});
+
+test('enqueue discards malformed persisted rows when adding a fresh entry', async () => {
+  const store = new BrokenReadStore([{ id: 'ghost', dedupeKey: 'ghost::x' }]);
+
+  const fresh = makeItem('fresh', 'https://example.com/f', 'h9');
+  const kept = await enqueue(store, fresh, ['阅读']);
+
+  assert.equal(kept.length, 1);
+  assert.equal(kept[0].id, 'fresh');
+  assert.equal(store.written[0].length, 1);
 });

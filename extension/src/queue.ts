@@ -55,13 +55,63 @@ export function retryDelayMs(
   return Math.round(value);
 }
 
+/** True when a persisted row carries the fields enqueue/flush rely on. */
+function isValidEntry(entry: unknown): entry is QueuedEntry {
+  if (typeof entry !== 'object' || entry === null) return false;
+  const row = entry as Partial<QueuedEntry>;
+  return (
+    typeof row.id === 'string' &&
+    row.id.length > 0 &&
+    typeof row.dedupeKey === 'string' &&
+    row.dedupeKey.length > 0 &&
+    typeof row.item === 'object' &&
+    row.item !== null &&
+    typeof (row.item as ClipPayload).id === 'string'
+  );
+}
+
+/**
+ * Filters persisted rows down to well-formed entries and normalizes retry
+ * bookkeeping. Rows written by an older build, or left half-written after a
+ * crash / service-worker reload, are dropped instead of aborting the next
+ * flush or enqueue, so one unrecoverable row cannot block the recovered
+ * queue.
+ */
+export function sanitizeEntries(raw: unknown): QueuedEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const result: QueuedEntry[] = [];
+  for (const entry of raw) {
+    if (!isValidEntry(entry)) continue;
+    const attempts =
+      typeof entry.attempts === 'number' &&
+      Number.isFinite(entry.attempts) &&
+      entry.attempts >= 0
+        ? Math.floor(entry.attempts)
+        : 0;
+    result.push({
+      id: entry.id,
+      item: entry.item,
+      tags: Array.isArray(entry.tags)
+        ? entry.tags.filter((t): t is string => typeof t === 'string')
+        : [],
+      queuedAt:
+        typeof entry.queuedAt === 'string' && entry.queuedAt.length > 0
+          ? entry.queuedAt
+          : new Date(0).toISOString(),
+      dedupeKey: entry.dedupeKey,
+      attempts,
+    });
+  }
+  return result;
+}
+
 /** Adds an item to the queue, replacing any earlier entry with the same key. */
 export async function enqueue(
   store: QueueStore,
   item: ClipPayload,
   tags: string[],
 ): Promise<QueuedEntry[]> {
-  const entries = await store.read();
+  const entries = sanitizeEntries(await store.read());
   const key = dedupeKey(item);
   const kept = entries.filter((e) => e.dedupeKey !== key);
   kept.push({
@@ -111,7 +161,7 @@ export async function flushQueue(
   options: FlushQueueOptions = {},
 ): Promise<FlushResult> {
   const maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
-  const stored = await store.read();
+  const stored = sanitizeEntries(await store.read());
   // Defensive collapse: storage written by an older build, or by concurrent
   // extension contexts reading/writing the same array, may hold more than
   // one entry for a key. Keep the newest entry so a recovered clip is not
@@ -155,7 +205,10 @@ export class MemoryQueueStore implements QueueStore {
   }
 
   async write(entries: QueuedEntry[]): Promise<void> {
-    this.entries = entries.map((e) => ({ ...e, tags: [...e.tags] }));
+    this.entries = sanitizeEntries(entries).map((e) => ({
+      ...e,
+      tags: [...e.tags],
+    }));
   }
 }
 
@@ -164,8 +217,7 @@ export function chromeQueueStore(): QueueStore {
   return {
     async read(): Promise<QueuedEntry[]> {
       const data = await chrome.storage.local.get(QUEUE_KEY);
-      const raw = data[QUEUE_KEY];
-      return Array.isArray(raw) ? (raw as QueuedEntry[]) : [];
+      return sanitizeEntries(data[QUEUE_KEY]);
     },
     async write(entries: QueuedEntry[]): Promise<void> {
       await chrome.storage.local.set({ [QUEUE_KEY]: entries });

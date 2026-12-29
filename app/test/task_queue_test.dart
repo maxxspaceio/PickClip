@@ -83,6 +83,30 @@ void main() {
     expect(queue.isIdle, isTrue);
   });
 
+  test('a permanently failed job does not block later independent jobs', () async {
+    final queue = TaskQueue(
+      maxConcurrency: 1,
+      maxRetries: 0,
+      retryDelay: Duration.zero,
+    );
+
+    await expectLater(
+      queue.submit('bad', () async => throw Exception('boom')),
+      throwsException,
+    );
+    expect(queue.failedCount, 1);
+    expect(queue.isIdle, isTrue);
+
+    var laterRan = false;
+    await queue.submit('good', () async {
+      laterRan = true;
+    });
+
+    expect(laterRan, isTrue);
+    expect(queue.succeededCount, 1);
+    expect(queue.failedJobIds, ['bad']);
+  });
+
   test('duplicate job ids are not enqueued twice', () async {
     final gate = Completer<void>();
     final queue = TaskQueue(maxConcurrency: 1, maxRetries: 0);
