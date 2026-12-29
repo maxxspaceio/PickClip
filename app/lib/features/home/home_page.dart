@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/ui/pick_components.dart';
+import '../../core/utils/clip_format.dart';
 import '../../core/utils/share_text.dart';
 import '../../data/models/clip_item.dart';
 import '../../state/clip_store.dart';
@@ -13,23 +14,6 @@ import '../quick_panel/quick_panel.dart';
 /// three-pane desktop workspace: rail · list · reading detail. Below it the
 /// list takes the whole screen and detail opens as a pushed route.
 const double _kWideLayoutWidth = 1024;
-
-/// Formats a clip timestamp for list cards: HH:mm today, `昨天 HH:mm`
-/// yesterday, MM-dd earlier this year, otherwise `yyyy-MM-dd HH:mm`. Pure
-/// function exposed for unit testing.
-String formatClipTime(DateTime value, {DateTime? nowValue}) {
-  final local = value.toLocal();
-  final now = nowValue ?? DateTime.now();
-  String two(int n) => n.toString().padLeft(2, '0');
-  final today = DateTime(now.year, now.month, now.day);
-  final that = DateTime(local.year, local.month, local.day);
-  final ageDays = today.difference(that).inDays;
-  if (ageDays == 0) return '${two(local.hour)}:${two(local.minute)}';
-  if (ageDays == 1) return '昨天 ${two(local.hour)}:${two(local.minute)}';
-  if (local.year == now.year) return '${two(local.month)}-${two(local.day)}';
-  return '${local.year}-${two(local.month)}-${two(local.day)} '
-      '${two(local.hour)}:${two(local.minute)}';
-}
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key, required this.store});

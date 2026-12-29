@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../app/ui/pick_components.dart';
+import '../../core/utils/clip_format.dart';
 import '../../core/utils/share_text.dart';
 import '../../data/models/attachment.dart';
 import '../../data/models/clip_item.dart';
@@ -1237,30 +1238,6 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
       body: body,
     );
   }
-}
-
-/// Human-readable clip timestamp:
-/// - today: `HH:mm`
-/// - yesterday: `昨天 HH:mm`
-/// - this year: `MM-dd`
-/// - earlier: `yyyy-MM-dd HH:mm`
-///
-/// Pure function so the four branches can be unit-tested without a widget.
-String formatClipTime(DateTime value, {DateTime? nowValue}) {
-  final local = value.toLocal();
-  final now = (nowValue ?? DateTime.now()).toLocal();
-  String two(int n) => n.toString().padLeft(2, '0');
-  final hm = '${two(local.hour)}:${two(local.minute)}';
-
-  bool sameDay(DateTime a, DateTime b) =>
-      a.year == b.year && a.month == b.month && a.day == b.day;
-
-  if (sameDay(local, now)) return hm;
-  final yesterday = DateTime(now.year, now.month, now.day)
-      .subtract(const Duration(days: 1));
-  if (sameDay(local, yesterday)) return '昨天 $hm';
-  if (local.year == now.year) return '${two(local.month)}-${two(local.day)}';
-  return '${local.year}-${two(local.month)}-${two(local.day)} $hm';
 }
 
 /// Compact toolbar button used in the reader toolbar (Stitch surface chip).
