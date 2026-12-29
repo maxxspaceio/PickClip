@@ -238,4 +238,47 @@ void main() {
     expect(queue.succeededCount, 1);
     expect(queue.isIdle, isTrue);
   });
+
+  test('clearFailed removes a retained job and its error record', () async {
+    final queue = TaskQueue(
+      maxConcurrency: 1,
+      maxRetries: 0,
+      retryDelay: Duration.zero,
+    );
+    await expectLater(
+      queue.submit('drop', () async => throw FormatException('permanent')),
+      throwsA(isA<FormatException>()),
+    );
+    expect(queue.failedCount, 1);
+    expect(queue.failedJobIds, ['drop']);
+    expect(queue.failureMessageFor('drop'), contains('permanent'));
+
+    expect(queue.clearFailed('drop'), isTrue);
+    expect(queue.failedCount, 0);
+    expect(queue.failedJobIds, isEmpty);
+    expect(queue.failureErrorFor('drop'), isNull);
+    expect(queue.clearFailed('drop'), isFalse);
+  });
+
+  test('clearAllFailed empties retained failures and resets the counter',
+      () async {
+    final queue = TaskQueue(
+      maxConcurrency: 1,
+      maxRetries: 0,
+      retryDelay: Duration.zero,
+    );
+    for (final id in ['a', 'b']) {
+      await expectLater(
+        queue.submit(id, () async => throw Exception('boom-$id')),
+        throwsException,
+      );
+    }
+    expect(queue.failedCount, 2);
+
+    queue.clearAllFailed();
+    expect(queue.failedCount, 0);
+    expect(queue.failedJobIds, isEmpty);
+    expect(queue.failureMessageFor('a'), isNull);
+    expect(queue.failureMessageFor('b'), isNull);
+  });
 }

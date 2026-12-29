@@ -225,5 +225,27 @@ class TaskQueue {
     return jobs.length;
   }
 
+  /// Removes a retained failed job from the failure list without requeuing
+  /// it. Returns true when a retained job was cleared; false for an unknown id.
+  /// The retained error record is dropped and the failure counter follows.
+  bool clearFailed(String id) {
+    final index = _failedJobs.indexWhere((j) => j.id == id);
+    if (index < 0) return false;
+    _failedJobs.removeAt(index);
+    _failedErrors.remove(id);
+    if (_failed > 0) _failed--;
+    _notify();
+    return true;
+  }
+
+  /// Clears every retained failed job without requeuing them. Used to
+  /// dismiss permanent failures the user does not want to retry.
+  void clearAllFailed() {
+    _failedJobs.clear();
+    _failedErrors.clear();
+    _failed = 0;
+    _notify();
+  }
+
   void _notify() => onChanged?.call();
 }
