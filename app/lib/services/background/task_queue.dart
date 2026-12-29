@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 /// One queued background job identified by a stable id (e.g. an item id).
 class QueuedJob {
@@ -16,19 +17,24 @@ class QueuedJob {
   int attempts = 0;
 }
 
-/// A small FIFO background queue with bounded concurrency, deduplication and
-/// bounded retry. Used for AI organization and embedding jobs so a large
-/// library does not launch an unbounded number of parallel provider calls.
+/// A small FIFO background queue with bounded concurrency, deduplication,
+/// bounded retry and exponential backoff. Used for AI organization and
+/// embedding jobs so a large library does not launch an unbounded number of
+/// parallel provider calls.
 ///
 /// The queue does not know about persistence; callers handle any final
-/// failure through the submitted future's error channel.
+/// failure through the submitted future's error channel. Jobs that exhaust
+/// the retry budget are retained and can be re-submitted via [retryFailed].
 class TaskQueue {
   TaskQueue({
     this.maxConcurrency = 2,
     this.maxRetries = 2,
     this.retryDelay = const Duration(milliseconds: 120),
+    this.backoffFactor = 2.0,
+    this.maxRetryDelay,
   })  : assert(maxConcurrency >= 1),
-        assert(maxRetries >= 0);
+        assert(maxRetries >= 0),
+        assert(backoffFactor >= 1);
 
   /// Maximum number of jobs awaited at the same time.
   final int maxConcurrency;
@@ -36,11 +42,20 @@ class TaskQueue {
   /// Extra attempts after the first failure; total attempts = `maxRetries + 1`.
   final int maxRetries;
 
-  /// Delay between retry attempts.
+  /// Base delay before the first retry; later delays grow by [backoffFactor].
   final Duration retryDelay;
+
+  /// Multiplier applied to the base delay on each successive retry. A factor
+  /// of 1 keeps the original flat delay.
+  final double backoffFactor;
+
+  /// Optional upper bound for a backoff delay so retry waits never grow past
+  /// this cap; null leaves the delay uncapped.
+  final Duration? maxRetryDelay;
 
   final List<QueuedJob> _pending = [];
   final List<QueuedJob> _active = [];
+  final List<QueuedJob> _failedJobs = [];
   final Set<String> _queuedIds = {};
 
   int _succeeded = 0;
@@ -55,8 +70,23 @@ class TaskQueue {
   int get succeededCount => _succeeded;
   int get failedCount => _failed;
 
+  /// Ids of jobs retained after exhausting the retry budget; see [retryFailed].
+  List<String> get failedJobIds =>
+      List.unmodifiable(_failedJobs.map((j) => j.id));
+
   /// True when no job is waiting or running.
   bool get isIdle => _pending.isEmpty && _active.isEmpty;
+
+  /// Backoff delay before the retry following zero-based [attempt]
+  /// (0 = first retry). Scales the base delay by [backoffFactor] and caps it
+  /// at [maxRetryDelay] when set.
+  Duration retryDelayForAttempt(int attempt) {
+    final scaled = retryDelay * math.pow(backoffFactor, attempt).toDouble();
+    if (maxRetryDelay != null && scaled > maxRetryDelay!) {
+      return maxRetryDelay!;
+    }
+    return scaled;
+  }
 
   /// Submits [task] under [id]. A job with the same id that is already pending
   /// or active is ignored, so repeated submissions do not duplicate work.
@@ -93,7 +123,9 @@ class TaskQueue {
       } catch (error) {
         lastError = error;
         job.attempts = attempt + 1;
-        if (attempt < maxRetries) await Future.delayed(retryDelay);
+        if (attempt < maxRetries) {
+          await Future.delayed(retryDelayForAttempt(attempt));
+        }
       }
     }
     _settle(job, success: false, error: lastError);
@@ -107,12 +139,36 @@ class TaskQueue {
       job.completer.complete();
     } else {
       _failed++;
+      _failedJobs.add(job);
       job.completer.completeError(
         error ?? StateError('Job ${job.id} failed without an error'),
       );
     }
     _notify();
     _pump();
+  }
+
+  /// Re-submits every job that previously exhausted the retry budget under a
+  /// fresh completer and attempt budget. Returns the number of jobs requeued.
+  /// The retained failure counter resets so the observer counts the new run;
+  /// duplicate ids still deduplicate against anything currently pending/active.
+  Future<int> retryFailed() async {
+    if (_failedJobs.isEmpty) return 0;
+    final jobs = List<QueuedJob>.of(_failedJobs);
+    _failedJobs.clear();
+    _failed = 0;
+    for (final old in jobs) {
+      final fresh = QueuedJob(
+        id: old.id,
+        task: old.task,
+        completer: Completer<void>(),
+      );
+      _pending.add(fresh);
+      _queuedIds.add(old.id);
+    }
+    _notify();
+    _pump();
+    return jobs.length;
   }
 
   void _notify() => onChanged?.call();

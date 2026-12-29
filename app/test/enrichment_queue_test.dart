@@ -1,0 +1,190 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pickclip/data/local/local_store.dart';
+import 'package:pickclip/data/models/clip_item.dart';
+import 'package:pickclip/data/models/item_revision.dart';
+import 'package:pickclip/data/remote/remote_item_store.dart';
+import 'package:pickclip/data/remote/supabase_items_api.dart' show SemanticMatch;
+import 'package:pickclip/data/repositories/item_repository.dart';
+import 'package:pickclip/services/ai/ai_provider.dart';
+import 'package:pickclip/services/ai/ai_result.dart';
+import 'package:pickclip/services/ai/ai_service.dart';
+import 'package:pickclip/services/ai/embedding_provider.dart';
+import 'package:pickclip/state/clip_store.dart';
+
+class _FakeLocalStore extends LocalStore {
+  final Map<String, ClipItem> _rows = {};
+
+  @override
+  Future<List<ClipItem>> loadItems() async => _rows.values.toList();
+
+  @override
+  Future<void> saveItems(List<ClipItem> items) async {
+    _rows
+      ..clear()
+      ..addEntries(items.map((e) => MapEntry(e.id, e)));
+  }
+
+  @override
+  Future<void> upsert(ClipItem item) async => _rows[item.id] = item;
+
+  @override
+  Future<void> delete(String id) async => _rows.remove(id);
+
+  @override
+  Future<void> saveRevision(ItemRevision revision) async {}
+
+  @override
+  Future<List<ItemRevision>> loadRevisions(String itemId) async => [];
+
+  @override
+  Future<void> deleteRevisions(String itemId) async {}
+
+  @override
+  Future<List<String>> searchFts(String query, {int limit = 50}) async =>
+      const [];
+}
+
+class _FakeRemote extends RemoteItemStore {
+  @override
+  Future<List<ClipItem>> fetchItems({int? sinceMs}) async => [];
+
+  @override
+  Future<void> upsertItem(ClipItem item) async {}
+
+  @override
+  Future<void> tombstone(String id) async {}
+
+  @override
+  Future<void> upsertEmbedding({
+    required String itemId,
+    required List<double> vector,
+    required String model,
+    required int dims,
+  }) async {}
+
+  @override
+  Future<List<SemanticMatch>> semanticSearch({
+    required List<double> queryEmbedding,
+    int matchCount = 20,
+    double minSimilarity = 0.35,
+  }) async =>
+      [];
+
+  @override
+  Future<void> upsertRevision(ItemRevision revision) async {}
+
+  @override
+  Future<List<ItemRevision>> fetchRevisions() async => [];
+}
+
+class _FakeAiProvider implements AiProvider {
+  @override
+  String get id => 'fake';
+
+  @override
+  Future<AiOrganizeResult> organize({
+    required String title,
+    required String content,
+    String? siteName,
+  }) async =>
+      const AiOrganizeResult(
+        summary: '测试摘要',
+        categoryPath: 'AI/测试',
+        tags: ['测试'],
+      );
+}
+
+class _FakeEmbeddingProvider implements EmbeddingProvider {
+  @override
+  String get id => 'fake';
+
+  @override
+  Future<List<double>> embed(String text) async => const [];
+}
+
+ClipItem _seed(
+  String id, {
+  Map<String, dynamic> metadata = const {},
+}) {
+  final now = DateTime.utc(2026, 12, 21, 10);
+  return ClipItem(
+    id: id,
+    userId: 'local-user',
+    canonicalUrl: 'https://example.com/$id',
+    url: 'https://example.com/$id',
+    title: '文章 $id',
+    content: '正文 $id',
+    metadata: metadata,
+    clippedAt: now,
+    createdAt: now,
+    updatedAt: now,
+  );
+}
+
+ClipStore _store(_FakeLocalStore local) => ClipStore(
+      repository: ItemRepository(local: local, remote: _FakeRemote()),
+      aiService: AiService(provider: _FakeAiProvider()),
+      embedder: _FakeEmbeddingProvider(),
+    );
+
+void main() {
+  test('load() re-enqueues an item left pending by a previous session',
+      () async {
+    final local = _FakeLocalStore();
+    final item = _seed(
+      'pending-1',
+      metadata: const {'enrichmentPending': true},
+    );
+    await local.saveItems([item]);
+
+    final store = _store(local);
+    await store.load();
+    // Allow the detached enrichment job to run against the fake provider.
+    await Future.delayed(const Duration(milliseconds: 30));
+
+    final saved = await local.loadItems();
+    final reloaded = saved.firstWhere((e) => e.id == item.id);
+    expect(reloaded.enrichmentPending, isFalse);
+    expect(reloaded.enrichmentFailed, isFalse);
+    expect(reloaded.excerpt, '测试摘要');
+    store.dispose();
+  });
+
+  test('retryFailedEnrichment clears the failure marker and requeues the item',
+      () async {
+    final local = _FakeLocalStore();
+    final item = _seed(
+      'failed-1',
+      metadata: const {'enrichmentPending': false, 'enrichmentError': true},
+    );
+    await local.saveItems([item]);
+
+    final store = _store(local);
+    await store.load();
+
+    final retried = await store.retryFailedEnrichment();
+    expect(retried, 1);
+
+    var saved = await local.loadItems();
+    var reloaded = saved.firstWhere((e) => e.id == item.id);
+    expect(reloaded.enrichmentFailed, isFalse);
+    expect(reloaded.enrichmentPending, isTrue);
+
+    await Future.delayed(const Duration(milliseconds: 30));
+    saved = await local.loadItems();
+    reloaded = saved.firstWhere((e) => e.id == item.id);
+    expect(reloaded.enrichmentPending, isFalse);
+    expect(reloaded.excerpt, '测试摘要');
+    store.dispose();
+  });
+
+  test('retryFailedEnrichment returns zero when nothing failed', () async {
+    final local = _FakeLocalStore();
+    await local.saveItems([_seed('ok-1')]);
+    final store = _store(local);
+    await store.load();
+
+    expect(await store.retryFailedEnrichment(), 0);
+    store.dispose();
+  });
+}

@@ -426,6 +426,12 @@ class ClipStore extends ChangeNotifier {
         await _repository.syncRevisions();
       }
     }
+    // Reconcile enrichment left pending by a previous process shutdown: any
+    // item still flagged pending is requeued. Failed items stay failed until
+    // explicitly retried via [retryFailedEnrichment].
+    for (final item in _items) {
+      if (item.enrichmentPending) unawaited(_enqueueEnrichment(item.id));
+    }
     _semanticMatches.clear();
     _ftsResults = [];
     resetPaging();
@@ -608,6 +614,29 @@ class ClipStore extends ChangeNotifier {
           await _refreshLocal();
           notifyListeners();
         });
+  }
+
+  /// Re-enqueues enrichment for items whose previous background run exhausted
+  /// the queue's retry budget. Clears the failure marker, restores pending
+  /// state and submits each item to the background queue again. Returns the
+  /// number of items retried.
+  Future<int> retryFailedEnrichment() async {
+    final failed = _items.where((e) => e.enrichmentFailed).toList();
+    for (final item in failed) {
+      final updated = item.copyWith(
+        metadata: _mergeMetadata(item, const {
+          'enrichmentPending': true,
+          'enrichmentError': false,
+        }),
+      );
+      await _repository.update(updated);
+      unawaited(_enqueueEnrichment(item.id));
+    }
+    if (failed.isNotEmpty) {
+      await _refreshLocal();
+      notifyListeners();
+    }
+    return failed.length;
   }
 
   /// Background enrichment: organize summary/tags, persist the item, then

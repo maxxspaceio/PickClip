@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pickclip/services/background/task_queue.dart';
@@ -96,6 +97,73 @@ void main() {
     gate.complete();
     await first;
     await second;
+    expect(queue.isIdle, isTrue);
+  });
+
+  test('backoff scales the base delay and respects the optional cap', () {
+    final queue = TaskQueue(
+      maxConcurrency: 1,
+      maxRetries: 3,
+      retryDelay: const Duration(milliseconds: 100),
+      backoffFactor: 2,
+      maxRetryDelay: const Duration(milliseconds: 250),
+    );
+
+    expect(queue.retryDelayForAttempt(0), const Duration(milliseconds: 100));
+    expect(queue.retryDelayForAttempt(1), const Duration(milliseconds: 200));
+    expect(queue.retryDelayForAttempt(2), const Duration(milliseconds: 250));
+    expect(queue.retryDelayForAttempt(3), const Duration(milliseconds: 250));
+  });
+
+  test('active count never exceeds the concurrency quota under a burst',
+      () async {
+    final gate = Completer<void>();
+    final queue = TaskQueue(maxConcurrency: 2, maxRetries: 0);
+    var maxActive = 0;
+    queue.onChanged = () {
+      maxActive = math.max(maxActive, queue.activeCount);
+    };
+
+    final futures = List.generate(
+      6,
+      (i) => queue.submit('j$i', () => gate.future),
+    );
+    await Future.delayed(Duration.zero);
+
+    expect(queue.activeCount, 2);
+    expect(queue.pendingCount, 4);
+    expect(maxActive, 2);
+
+    gate.complete();
+    await Future.wait(futures);
+    expect(queue.isIdle, isTrue);
+  });
+
+  test('retryFailed requeues a failed job and succeeds on the fresh run',
+      () async {
+    var calls = 0;
+    final queue = TaskQueue(
+      maxConcurrency: 1,
+      maxRetries: 0,
+      retryDelay: Duration.zero,
+    );
+
+    final firstRun = queue.submit('r', () async {
+      calls++;
+      if (calls == 1) throw Exception('boom');
+    });
+    await expectLater(firstRun, throwsException);
+    expect(queue.failedCount, 1);
+    expect(queue.failedJobIds, ['r']);
+
+    final requeued = await queue.retryFailed();
+    expect(requeued, 1);
+    expect(queue.failedJobIds, isEmpty);
+
+    await Future.delayed(Duration.zero);
+    expect(calls, 2);
+    expect(queue.succeededCount, 1);
+    expect(queue.failedCount, 0);
     expect(queue.isIdle, isTrue);
   });
 }
