@@ -302,7 +302,7 @@ class ItemRepository {
     if (remote == null) return 0;
     final local = await _local.loadItems();
     final pending = local
-        .where((e) => e.userId != userId && !isLocalOnly(e))
+        .where((e) => e.userId != userId && !isLocalOnly(e) && !e.isDeleted)
         .toList();
     var pushed = 0;
     var hadFailure = false;

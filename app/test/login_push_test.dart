@@ -165,4 +165,25 @@ void main() {
     expect(pushed, 0);
     expect(remote.upserted, isEmpty);
   });
+
+  test('soft-deleted local items are not pushed to the remote', () async {
+    final local = _FakeLocalStore();
+    final remote = _FakeRemote();
+    final deleted = _item('gone', 'local-user').copyWith(
+      deletedAt: DateTime.now().toUtc(),
+    );
+    await local.saveItems([
+      _item('offline-1', 'local-user'),
+      deleted,
+    ]);
+    final repo = ItemRepository(local: local, remote: remote);
+
+    final pushed = await repo.pushLocalToRemote('user-1');
+
+    expect(pushed, 1);
+    expect(remote.upserted.map((e) => e.id), ['offline-1']);
+    // The tombstoned row keeps its local-user id and must not be resurrected.
+    final cached = await local.loadItems();
+    expect(cached.firstWhere((e) => e.id == 'gone').userId, 'local-user');
+  });
 }
