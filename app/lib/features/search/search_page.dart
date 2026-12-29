@@ -30,7 +30,8 @@ class SearchPage extends StatefulWidget {
   }
 
   /// Groups active items by their AI category path; uncategorized items go
-  /// to [fallbackKey]. Exposed for unit testing.
+  /// to [fallbackKey]. Named groups are returned in A–Z order and the
+  /// fallback group always comes last. Exposed for unit testing.
   static Map<String, List<ClipItem>> groupByCategory(
     List<ClipItem> items, {
     String fallbackKey = '未分类',
@@ -42,7 +43,17 @@ class SearchPage extends StatefulWidget {
           : fallbackKey;
       groups.putIfAbsent(key, () => []).add(item);
     }
-    return groups;
+    final keys = groups.keys.toList()..sort((a, b) {
+      final aFallback = a == fallbackKey;
+      final bFallback = b == fallbackKey;
+      if (aFallback != bFallback) return aFallback ? 1 : -1;
+      return a.toLowerCase().compareTo(b.toLowerCase());
+    });
+    final ordered = <String, List<ClipItem>>{};
+    for (final key in keys) {
+      ordered[key] = groups[key]!;
+    }
+    return ordered;
   }
 
   @override

@@ -87,6 +87,20 @@ void main() {
     expect(groups['未分类']!.map((e) => e.id).toSet(), {'c'});
   });
 
+  test('groupByCategory lists named groups A–Z with fallback last', () {
+    final items = [
+      _item('a', categoryPath: '产品与交互设计'),
+      _item('b', categoryPath: 'AI 工程与架构'),
+      _item('c'),
+      _item('d', categoryPath: 'AI 工程与架构'),
+    ];
+    final groups = SearchPage.groupByCategory(items);
+
+    expect(groups.keys.toList(), ['AI 工程与架构', '产品与交互设计', '未分类']);
+    expect(groups['AI 工程与架构']!.map((e) => e.id).toList(), ['b', 'd']);
+    expect(groups['未分类']!.map((e) => e.id).toList(), ['c']);
+  });
+
   test('exactMatch keeps verbatim case-insensitive substring hits', () {
     final items = [
       _item('a', title: 'Agent 上下文管理', tags: ['同步']),

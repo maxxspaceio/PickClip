@@ -214,12 +214,31 @@ class ClipStore extends ChangeNotifier {
     final list = [...source];
     switch (_sortOrder) {
       case SortOrder.newest:
-        list.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+        list.sort((a, b) {
+          final byUpdated = b.updatedAt.compareTo(a.updatedAt);
+          if (byUpdated != 0) return byUpdated;
+          final byClipped = b.clippedAt.compareTo(a.clippedAt);
+          if (byClipped != 0) return byClipped;
+          return a.id.compareTo(b.id);
+        });
       case SortOrder.oldest:
-        list.sort((a, b) => a.updatedAt.compareTo(b.updatedAt));
+        list.sort((a, b) {
+          final byUpdated = a.updatedAt.compareTo(b.updatedAt);
+          if (byUpdated != 0) return byUpdated;
+          final byClipped = a.clippedAt.compareTo(b.clippedAt);
+          if (byClipped != 0) return byClipped;
+          return a.id.compareTo(b.id);
+        });
       case SortOrder.title:
-        list.sort((a, b) =>
-            a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+        list.sort((a, b) {
+          final byTitle = a.title
+              .toLowerCase()
+              .compareTo(b.title.toLowerCase());
+          if (byTitle != 0) return byTitle;
+          final byUpdated = b.updatedAt.compareTo(a.updatedAt);
+          if (byUpdated != 0) return byUpdated;
+          return a.id.compareTo(b.id);
+        });
     }
     return list;
   }
@@ -777,7 +796,8 @@ class ClipStore extends ChangeNotifier {
   }
 
   /// Distinct source labels with occurrence counts, for the sidebar source
-  /// filter. Order follows first appearance in the library.
+  /// filter. Keys are returned in label A–Z order so the filter pills stay
+  /// stable across library reloads.
   Map<String, int> get sourceCounts {
     final counts = <String, int>{};
     for (final item in _items) {
@@ -785,7 +805,11 @@ class ClipStore extends ChangeNotifier {
       final label = sourceLabel(item);
       counts[label] = (counts[label] ?? 0) + 1;
     }
-    return counts;
+    final ordered = <String, int>{};
+    for (final label in counts.keys.toList()..sort()) {
+      ordered[label] = counts[label]!;
+    }
+    return ordered;
   }
 
   /// Distinct collection / category paths, for the collections view.

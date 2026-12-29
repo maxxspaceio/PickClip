@@ -279,6 +279,8 @@ void main() {
     expect(store.filtered.map((e) => e.id).toSet(), {'a', 'b', 'c'});
     expect(store.sourceCounts['GitHub'], 1);
     expect(store.sourceCounts['ios-share'], 1);
+    // Source labels are returned in A–Z order so the filter pills stay stable.
+    expect(store.sourceCounts.keys.toList(), ['GitHub', 'ios-share', '知乎专栏']);
 
     store.setSourceFilter('GitHub');
     expect(store.activeSource, 'GitHub');
@@ -362,6 +364,45 @@ void main() {
     store.cycleSortOrder(); // title A–Z
     expect(store.sortOrder, SortOrder.title);
     expect(store.filtered.map((e) => e.title), ['Alpha', 'Beta', 'Gamma']);
+  });
+
+  test('sort tie-breakers keep the order deterministic on equal dates',
+      () async {
+    final sameUpdated = DateTime.utc(2026, 12, 21, 8);
+    final olderClip = DateTime.utc(2026, 12, 20, 8);
+    final newerClip = DateTime.utc(2026, 12, 21, 8);
+    ClipItem item(String id, String title, DateTime clippedAt) => ClipItem(
+          id: id,
+          userId: 'local-user',
+          canonicalUrl: 'https://example.com/$id',
+          url: 'https://example.com/$id',
+          title: title,
+          clippedAt: clippedAt,
+          createdAt: clippedAt,
+          updatedAt: sameUpdated,
+        );
+    final local = _FakeLocalStore();
+    await local.saveItems([
+      item('x', 'Beta', olderClip),
+      item('y', 'Alpha', newerClip),
+      item('z', 'Alpha', olderClip),
+    ]);
+    final repo = _CountingRepository(local: local, remote: _FakeRemote());
+    final store = ClipStore(repository: repo);
+    await store.load();
+
+    // Newest: equal updatedAt → clippedAt desc, then id asc.
+    expect(store.filtered.map((e) => e.id).toList(), ['y', 'x', 'z']);
+
+    // Oldest mirrors the same tie-breakers in reverse.
+    store.cycleSortOrder();
+    expect(store.sortOrder, SortOrder.oldest);
+    expect(store.filtered.map((e) => e.id).toList(), ['x', 'z', 'y']);
+
+    // Title: title asc, then updatedAt desc, then id asc.
+    store.cycleSortOrder();
+    expect(store.sortOrder, SortOrder.title);
+    expect(store.filtered.map((e) => e.id).toList(), ['y', 'z', 'x']);
   });
 
   test('local-only items are kept off the remote push path', () async {
