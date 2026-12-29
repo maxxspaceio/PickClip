@@ -65,6 +65,11 @@ class UrlNormalizer {
 
     final query = Map<String, String>.from(uri.queryParameters)
       ..removeWhere((k, v) => _trackingParams.contains(k.toLowerCase()));
+    // Sort remaining parameters by key so the same resource reached with a
+    // different query order collapses to one canonical URL for de-duplication.
+    final orderedQuery = <String, String>{
+      for (final key in query.keys.toList()..sort()) key: query[key]!,
+    };
 
     final host = uri.host.toLowerCase();
     var path = uri.path;
@@ -75,7 +80,7 @@ class UrlNormalizer {
       host: host,
       port: uri.hasPort ? uri.port : null,
       path: path,
-      queryParameters: query.isEmpty ? null : query,
+      queryParameters: orderedQuery.isEmpty ? null : orderedQuery,
     ).toString();
   }
 

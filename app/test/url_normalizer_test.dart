@@ -56,8 +56,18 @@ void main() {
     test('keeps non-tracking query parameters', () {
       expect(
         UrlNormalizer.canonicalize('https://example.com/search?q=hello&page=2'),
-        'https://example.com/search?q=hello&page=2',
+        'https://example.com/search?page=2&q=hello',
       );
+    });
+
+    test('sorts query parameters so reordered params share one canonical URL',
+        () {
+      final a = UrlNormalizer.canonicalize(
+          'https://example.com/search?q=hello&page=2&sort=date');
+      final b = UrlNormalizer.canonicalize(
+          'https://example.com/search?sort=date&page=2&q=hello');
+      expect(a, b);
+      expect(a, 'https://example.com/search?page=2&q=hello&sort=date');
     });
 
     test('returns trimmed input when unparseable', () {

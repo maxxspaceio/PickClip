@@ -29,6 +29,12 @@ export function canonicalizeUrl(raw: string): string {
     for (const [k, v] of Array.from(u.searchParams.entries())) {
       if (v === '') u.searchParams.delete(k);
     }
+    // 按键排序剩余参数：参数顺序不同的同一链接归一为同一 canonical URL，便于去重。
+    const sorted = Array.from(u.searchParams.entries()).sort(([a], [b]) =>
+      a.localeCompare(b),
+    );
+    u.searchParams.forEach((_, k) => u.searchParams.delete(k));
+    for (const [k, v] of sorted) u.searchParams.set(k, v);
     u.hostname = u.hostname.toLowerCase();
     let path = u.pathname;
     if (path.length > 1 && path.endsWith('/')) path = path.slice(0, -1);

@@ -15,7 +15,14 @@ test('canonicalizeUrl removes trailing slash and lowercases host', () => {
 
 test('canonicalizeUrl keeps non-tracking params', () => {
   const out = canonicalizeUrl('https://example.com/search?q=hello&page=2');
-  assert.equal(out, 'https://example.com/search?q=hello&page=2');
+  assert.equal(out, 'https://example.com/search?page=2&q=hello');
+});
+
+test('canonicalizeUrl sorts params so reordered params share one URL', () => {
+  const a = canonicalizeUrl('https://example.com/search?q=hello&page=2&sort=date');
+  const b = canonicalizeUrl('https://example.com/search?sort=date&page=2&q=hello');
+  assert.equal(a, b);
+  assert.equal(a, 'https://example.com/search?page=2&q=hello&sort=date');
 });
 
 test('canonicalizeUrl tolerates invalid input', () => {
