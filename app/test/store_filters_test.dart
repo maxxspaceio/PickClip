@@ -729,6 +729,40 @@ void main() {
     expect(store.filtered.map((e) => e.id).toList(), ['a', 'b', 'e', 'c', 'd']);
   });
 
+  test('source sort groups by source label A–Z then title', () async {
+    final t = DateTime.utc(2026, 12, 21, 8);
+    ClipItem row(String id, String title,
+            {String? siteName, String? deviceSource}) =>
+        ClipItem(
+          id: id,
+          userId: 'local-user',
+          canonicalUrl: 'https://example.com/$id',
+          url: 'https://example.com/$id',
+          title: title,
+          siteName: siteName,
+          deviceSource: deviceSource,
+          clippedAt: t,
+          createdAt: t,
+          updatedAt: t,
+        );
+    final local = _FakeLocalStore();
+    await local.saveItems([
+      row('c', 'Gamma', siteName: '知乎专栏'),
+      row('a', 'Alpha', siteName: 'GitHub'),
+      row('b', 'Beta', siteName: 'GitHub'),
+      row('d', 'Delta', deviceSource: 'ios-share'),
+    ]);
+    final repo = _CountingRepository(local: local, remote: _FakeRemote());
+    final store = ClipStore(repository: repo);
+    await store.load();
+
+    store.cycleSortOrder(); // oldest
+    store.cycleSortOrder(); // title
+    store.cycleSortOrder(); // source
+    expect(store.sortOrder, SortOrder.source);
+    expect(store.filtered.map((e) => e.id).toList(), ['a', 'b', 'd', 'c']);
+  });
+
   test('hasActiveFilter reports any active filter and clears together',
       () async {
     final local = _FakeLocalStore();

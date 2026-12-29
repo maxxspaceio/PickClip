@@ -89,7 +89,7 @@ typedef BatchImportProgress = void Function(
     int done, int total, String currentFile);
 
 /// Library list sort order.
-enum SortOrder { newest, oldest, title }
+enum SortOrder { newest, oldest, title, source }
 
 /// Visible sync state shown in the title-bar status badge.
 enum SyncStatus { synced, syncing, pending, failed }
@@ -296,6 +296,16 @@ class ClipStore extends ChangeNotifier {
           if (byUpdated != 0) return byUpdated;
           return a.id.compareTo(b.id);
         });
+      case SortOrder.source:
+        list.sort((a, b) {
+          final bySource = _titleKey(sourceLabel(a)).compareTo(
+            _titleKey(sourceLabel(b)),
+          );
+          if (bySource != 0) return bySource;
+          final byTitle = _titleKey(a.title).compareTo(_titleKey(b.title));
+          if (byTitle != 0) return byTitle;
+          return a.id.compareTo(b.id);
+        });
     }
     return list;
   }
@@ -375,12 +385,13 @@ class ClipStore extends ChangeNotifier {
 
   SortOrder get sortOrder => _sortOrder;
 
-  /// Cycles newest → oldest → title → newest.
+  /// Cycles newest → oldest → title → source → newest.
   void cycleSortOrder() {
     _sortOrder = switch (_sortOrder) {
       SortOrder.newest => SortOrder.oldest,
       SortOrder.oldest => SortOrder.title,
-      SortOrder.title => SortOrder.newest,
+      SortOrder.title => SortOrder.source,
+      SortOrder.source => SortOrder.newest,
     };
     resetPaging();
     notifyListeners();
