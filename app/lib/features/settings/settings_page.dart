@@ -24,6 +24,14 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _messageIsError = false;
   String? _exportPath;
 
+  // Multi-file batch import state.
+  bool _importing = false;
+  bool _cancelRequested = false;
+  int _batchDone = 0;
+  int _batchTotal = 0;
+  String? _batchCurrent;
+  BatchImportResult? _batchResult;
+
   Future<void> _runAuth(Future<void> Function() action) async {
     setState(() {
       _busy = true;
@@ -245,15 +253,47 @@ class _SettingsPageState extends State<SettingsPage> {
             spacing: 12,
             children: [
               FilledButton.tonal(
-                onPressed: _busy ? null : _pickAndImport,
-                child: const Text('选择书签 / CSV 文件'),
+                onPressed: _busy ? null : _pickAndImportFiles,
+                child: const Text('选择多个书签 / CSV 文件'),
               ),
+              if (_importing)
+                TextButton(
+                  onPressed: _cancelRequested ? null : _requestCancelImport,
+                  child: Text(_cancelRequested ? '正在停止…' : '取消导入'),
+                ),
             ],
           ),
+          if (_importing) ...[
+            const SizedBox(height: 8),
+            LinearProgressIndicator(
+              value: _batchTotal == 0 ? null : _batchDone / _batchTotal,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '正在导入 $_batchDone / $_batchTotal 个文件'
+              '${_batchCurrent == null || _batchCurrent!.isEmpty ? '' : '：$_batchCurrent'}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+          if (_batchResult != null && _batchResult!.failedFiles > 0) ...[
+            const SizedBox(height: 8),
+            for (final f in _batchResult!.files.where((f) => !f.ok))
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  '${f.fileName} 导入失败：${f.error}',
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.error,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+          ],
           const SizedBox(height: 8),
           const Text(
             '支持浏览器书签 HTML、Raindrop / Pinboard JSON、Instapaper / Pinboard CSV、'
-            '以及一行一个链接的文本；文件夹映射为集合，标签映射为标签，重复网址自动跳过。',
+            '以及一行一个链接的文本；可一次多选文件批量导入，文件夹映射为集合，'
+            '标签映射为标签，跨文件重复网址自动跳过。',
             style: TextStyle(color: Colors.grey, fontSize: 12),
           ),
         ],
@@ -261,9 +301,15 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  Future<void> _pickAndImport() async {
+  Future<void> _pickAndImportFiles() async {
     setState(() {
       _busy = true;
+      _importing = true;
+      _cancelRequested = false;
+      _batchDone = 0;
+      _batchTotal = 0;
+      _batchCurrent = null;
+      _batchResult = null;
       _message = null;
     });
     try {
@@ -272,14 +318,31 @@ class _SettingsPageState extends State<SettingsPage> {
         allowedExtensions: ['html', 'htm', 'json', 'csv', 'txt', 'md'],
       );
       if (files.isEmpty) return;
-      final path = files.first.path;
-      if (path == null) return;
-      final r = await widget.store.importFromFile(path);
+      final paths = files
+          .map((f) => f.path)
+          .whereType<String>()
+          .toList();
+      if (paths.isEmpty) return;
+      final result = await widget.store.importFromFiles(
+        paths,
+        onProgress: (done, total, current) {
+          if (!mounted) return;
+          setState(() {
+            _batchDone = done;
+            _batchTotal = total;
+            _batchCurrent = current;
+          });
+        },
+        shouldCancel: () => _cancelRequested,
+      );
       if (!mounted) return;
       setState(() {
-        _message = '导入完成：新增 ${r.added} 条，跳过重复 ${r.skippedDuplicates} 条'
-            '（共解析 ${r.parsed} 条）。';
-        _messageIsError = false;
+        _batchResult = result;
+        _message = result.cancelled
+            ? '已停止导入，已完成 ${result.files.length} 个文件。'
+            : '导入完成：新增 ${result.totalAdded} 条，跳过重复 ${result.totalSkipped} 条'
+                '（共解析 ${result.totalParsed} 条）。';
+        _messageIsError = result.failedFiles > 0;
       });
     } catch (e) {
       if (!mounted) return;
@@ -288,8 +351,18 @@ class _SettingsPageState extends State<SettingsPage> {
         _messageIsError = true;
       });
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _importing = false;
+          _batchCurrent = null;
+        });
+      }
     }
+  }
+
+  void _requestCancelImport() {
+    setState(() => _cancelRequested = true);
   }
 
   Future<void> _export(String format) async {

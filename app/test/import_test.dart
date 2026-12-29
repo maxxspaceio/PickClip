@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pickclip/data/local/local_store.dart';
 import 'package:pickclip/data/models/clip_item.dart';
@@ -141,6 +143,110 @@ https://example.com/new2,新链接二''';
         'https://example.com/new1',
         'https://example.com/new2',
       ]));
+    });
+  });
+
+  group('ClipStore.importFromFiles', () {
+    late Directory tmp;
+
+    setUp(() {
+      tmp = Directory.systemTemp.createTempSync('pickclip_batch_');
+    });
+
+    tearDown(() {
+      if (tmp.existsSync()) tmp.deleteSync(recursive: true);
+    });
+
+    Future<ClipStore> buildStore() async {
+      final local = _FakeLocalStore();
+      final repo = ItemRepository(local: local);
+      final store = ClipStore(repository: repo);
+      await store.load();
+      return store;
+    }
+
+    String writeFile(String name, String content) {
+      final f = File('${tmp.path}/$name');
+      f.writeAsStringSync(content);
+      return f.path;
+    }
+
+    test('imports multiple files, aggregates totals and per-file results', () async {
+      final store = await buildStore();
+      final csv = writeFile('a.csv',
+          'url,title\nhttps://example.com/a,甲\nhttps://example.com/b,乙');
+      final txt = writeFile('b.txt',
+          'https://example.com/c,丙\nhttps://example.com/d,丁\n');
+      final progress = <String>[];
+      final result = await store.importFromFiles(
+        [csv, txt],
+        onProgress: (done, total, current) => progress.add('$done/$total:$current'),
+      );
+
+      expect(result.totalParsed, 4);
+      expect(result.totalAdded, 4);
+      expect(result.totalSkipped, 0);
+      expect(result.failedFiles, 0);
+      expect(result.cancelled, false);
+      expect(result.files.length, 2);
+      expect(result.files[0].fileName, 'a.csv');
+      expect(result.files[0].added, 2);
+      expect(result.files[1].added, 2);
+      expect(store.items.length, 4);
+      expect(progress.first, startsWith('0/2'));
+      expect(progress.last, '2/2:');
+    });
+
+    test('deduplicates same URL across files and within batch', () async {
+      final store = await buildStore();
+      final a = writeFile('a.csv',
+          'url,title\nhttps://example.com/x,同链接\nhttps://example.com/y,乙');
+      final b = writeFile('b.txt',
+          'https://example.com/x,重复\nhttps://example.com/z,丙\n');
+
+      final result = await store.importFromFiles([a, b]);
+
+      expect(result.totalParsed, 4);
+      expect(result.totalAdded, 3);
+      expect(result.totalSkipped, 1);
+      expect(
+        store.items.map((e) => e.canonicalUrl),
+        containsAll([
+          'https://example.com/x',
+          'https://example.com/y',
+          'https://example.com/z',
+        ]),
+      );
+    });
+
+    test('failed file is isolated and remaining files still import', () async {
+      final store = await buildStore();
+      final good = writeFile('good.txt', 'https://example.com/g,好');
+      final missing = '${tmp.path}/does-not-exist.csv';
+
+      final result = await store.importFromFiles([missing, good]);
+
+      expect(result.failedFiles, 1);
+      expect(result.files[0].ok, false);
+      expect(result.files[0].error, isNotNull);
+      expect(result.files[1].added, 1);
+      expect(result.totalAdded, 1);
+    });
+
+    test('cancellation stops before the next file', () async {
+      final store = await buildStore();
+      final a = writeFile('a.txt', 'https://example.com/a,甲');
+      final b = writeFile('b.txt', 'https://example.com/b,乙');
+      var checks = 0;
+
+      final result = await store.importFromFiles(
+        [a, b],
+        shouldCancel: () => checks++ >= 1,
+      );
+
+      expect(result.cancelled, true);
+      expect(result.files.length, 1);
+      expect(result.totalAdded, 1);
     });
   });
 }

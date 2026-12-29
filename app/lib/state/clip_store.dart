@@ -41,6 +41,52 @@ class ImportResult {
   final int skippedDuplicates;
 }
 
+/// Outcome of one file in a multi-file batch import. A file that fails to
+/// read or parse keeps its own [error] and does not abort the rest of the
+/// batch.
+class BatchFileResult {
+  const BatchFileResult({
+    required this.fileName,
+    required this.parsed,
+    required this.added,
+    required this.skippedDuplicates,
+    this.error,
+  });
+
+  final String fileName;
+  final int parsed;
+  final int added;
+  final int skippedDuplicates;
+  final String? error;
+
+  bool get ok => error == null;
+}
+
+/// Aggregated result of a multi-file batch import.
+class BatchImportResult {
+  const BatchImportResult({
+    required this.files,
+    required this.totalParsed,
+    required this.totalAdded,
+    required this.totalSkipped,
+    required this.failedFiles,
+    required this.cancelled,
+  });
+
+  final List<BatchFileResult> files;
+  final int totalParsed;
+  final int totalAdded;
+  final int totalSkipped;
+  final int failedFiles;
+  final bool cancelled;
+}
+
+/// Progress callback for [ClipStore.importFromFiles]; [done] counts finished
+/// files, [total] is the picked file count, [currentFile] is the file being
+/// processed when the callback fires.
+typedef BatchImportProgress = void Function(
+    int done, int total, String currentFile);
+
 /// Library list sort order.
 enum SortOrder { newest, oldest, title }
 
@@ -569,18 +615,8 @@ class ClipStore extends ChangeNotifier {
       fileName: fileName,
       userId: _auth.userId ?? 'local-user',
     );
-    final existing = _items.map((e) => e.canonicalUrl).toSet();
-    final seen = <String>{};
-    var added = 0;
-    var skipped = 0;
-    for (final item in parsed) {
-      if (!seen.add(item.canonicalUrl) || existing.contains(item.canonicalUrl)) {
-        skipped++;
-        continue;
-      }
-      await _repository.add(item);
-      added++;
-    }
+    final seen = _existingCanonicals();
+    final (added, skipped) = await _addParsed(parsed, seen);
     if (added > 0) await load();
     return ImportResult(parsed: parsed.length, added: added, skippedDuplicates: skipped);
   }
@@ -589,6 +625,105 @@ class ClipStore extends ChangeNotifier {
   Future<ImportResult> importFromFile(String path) async {
     final text = await File(path).readAsString();
     return importFromText(text, fileName: path);
+  }
+
+  /// Import several picked files in one batch.
+  ///
+  /// Files are processed sequentially; canonical URLs already in the library
+  /// or added by an earlier file in the same batch are skipped, so duplicates
+  /// across files are deduplicated globally. [onProgress] fires before each
+  /// file and after the last one; [shouldCancel] is checked between files and
+  /// stops the batch at the next file boundary. A file that fails to read or
+  /// parse is recorded in [BatchImportResult.files] with its error and does
+  /// not abort the remaining files.
+  Future<BatchImportResult> importFromFiles(
+    List<String> paths, {
+    BatchImportProgress? onProgress,
+    bool Function()? shouldCancel,
+  }) async {
+    final seen = _existingCanonicals();
+    final results = <BatchFileResult>[];
+    var cancelled = false;
+    var totalParsed = 0;
+    var totalAdded = 0;
+    var totalSkipped = 0;
+    var failedFiles = 0;
+
+    for (var i = 0; i < paths.length; i++) {
+      final path = paths[i];
+      final fileName = _baseName(path);
+      onProgress?.call(i, paths.length, fileName);
+      if (shouldCancel?.call() ?? false) {
+        cancelled = true;
+        break;
+      }
+      try {
+        final text = await File(path).readAsString();
+        final parsed = bookmarkImporter.parse(
+          text,
+          fileName: path,
+          userId: _auth.userId ?? 'local-user',
+        );
+        final (added, skipped) = await _addParsed(parsed, seen);
+        totalParsed += parsed.length;
+        totalAdded += added;
+        totalSkipped += skipped;
+        results.add(BatchFileResult(
+          fileName: fileName,
+          parsed: parsed.length,
+          added: added,
+          skippedDuplicates: skipped,
+        ));
+      } catch (e) {
+        failedFiles++;
+        results.add(BatchFileResult(
+          fileName: fileName,
+          parsed: 0,
+          added: 0,
+          skippedDuplicates: 0,
+          error: '$e',
+        ));
+      }
+    }
+
+    onProgress?.call(paths.length, paths.length, '');
+    if (totalAdded > 0) await load();
+    return BatchImportResult(
+      files: results,
+      totalParsed: totalParsed,
+      totalAdded: totalAdded,
+      totalSkipped: totalSkipped,
+      failedFiles: failedFiles,
+      cancelled: cancelled,
+    );
+  }
+
+  Set<String> _existingCanonicals() =>
+      _items.map((e) => e.canonicalUrl).toSet();
+
+  /// Add parsed items whose canonical URL is not already in [seen].
+  /// [seen] is mutated so later calls in the same batch skip repeats.
+  Future<(int added, int skipped)> _addParsed(
+    List<ClipItem> parsed,
+    Set<String> seen,
+  ) async {
+    var added = 0;
+    var skipped = 0;
+    for (final item in parsed) {
+      if (!seen.add(item.canonicalUrl)) {
+        skipped++;
+        continue;
+      }
+      await _repository.add(item);
+      added++;
+    }
+    return (added, skipped);
+  }
+
+  static String _baseName(String path) {
+    final normalized = path.replaceAll('\\', '/');
+    final i = normalized.lastIndexOf('/');
+    return i >= 0 ? normalized.substring(i + 1) : normalized;
   }
 
   // ---------------------------------------------------------------------------
