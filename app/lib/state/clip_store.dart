@@ -712,7 +712,7 @@ class ClipStore extends ChangeNotifier {
     final next = item.copyWith(
       excerpt: aiResult.summary.isEmpty ? item.excerpt : aiResult.summary,
       categoryPath: aiResult.categoryPath,
-      tagIds: aiResult.tags,
+      tagIds: normalizeCollectionNames(aiResult.tags),
       metadata: _mergeMetadata(item, const {'enrichmentPending': false}),
     );
     await _repository.update(next);

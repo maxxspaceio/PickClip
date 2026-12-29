@@ -146,6 +146,23 @@ class _FakeEmbeddingProvider implements EmbeddingProvider {
   Future<List<double>> embed(String text) async => const [];
 }
 
+class _MessyTagAiProvider implements AiProvider {
+  @override
+  String get id => 'messy';
+
+  @override
+  Future<AiOrganizeResult> organize({
+    required String title,
+    required String content,
+    String? siteName,
+  }) async =>
+      const AiOrganizeResult(
+        summary: '摘要',
+        categoryPath: 'AI/测试',
+        tags: [' AI ', 'AI', '设计', ''],
+      );
+}
+
 final _now = DateTime.utc(2026, 12, 21, 10);
 
 ClipItem _item(
@@ -463,6 +480,28 @@ void main() {
     expect(saved?.enrichmentPending, false);
     expect(saved?.enrichmentFailed, false);
     expect(saved?.tagIds, ['测试']);
+  });
+
+  test('enrichment normalizes provider tags: trim, drop empties, dedupe',
+      () async {
+    final local = _FakeLocalStore();
+    final repo = _CountingRepository(local: local, remote: _FakeRemote());
+    final messyProvider = _MessyTagAiProvider();
+    final store = ClipStore(
+      repository: repo,
+      aiService: AiService(provider: messyProvider),
+      embedder: _FakeEmbeddingProvider(),
+    );
+
+    final item = await store.capture(
+      url: 'https://example.com/tags',
+      title: '标签归一化条目',
+      platform: 'web',
+    );
+    await Future.delayed(const Duration(milliseconds: 20));
+
+    final saved = await repo.getById(item.id);
+    expect(saved?.tagIds, ['AI', '设计']);
   });
 
   test('updateItemMeta persists title and excerpt and refreshes the list',
