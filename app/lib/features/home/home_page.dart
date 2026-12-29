@@ -641,10 +641,7 @@ class _LibraryPaneState extends State<_LibraryPane> {
               }
               if (items.isEmpty) {
                 final query = store.query.trim();
-                final noFilter = store.activeTag == null &&
-                    store.activeCollection == null &&
-                    store.activeCategory == null &&
-                    store.activeSource == null;
+                final hasFilter = store.hasActiveFilter;
                 return Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -652,10 +649,11 @@ class _LibraryPaneState extends State<_LibraryPane> {
                       Text(
                         ShareText.emptyStateMessage(
                           hasQuery: query.isNotEmpty,
+                          hasFilter: hasFilter,
                           query: query,
                         ),
                       ),
-                      if (query.isEmpty && noFilter) ...[
+                      if (query.isEmpty && !hasFilter) ...[
                         const SizedBox(height: AppSpacing.md),
                         AppPrimaryButton(
                           label: '剪藏第一篇',

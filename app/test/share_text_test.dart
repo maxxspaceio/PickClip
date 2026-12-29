@@ -27,9 +27,17 @@ void main() {
     expect(withoutExcerpt, isNot(contains('\n\n')));
   });
 
-  test('emptyStateMessage distinguishes search no-results from first run', () {
+  test('emptyStateMessage distinguishes search no-results, filtered '
+      'no-results and first run', () {
     final noResults = ShareText.emptyStateMessage(hasQuery: true, query: 'AI');
     expect(noResults, '没有找到匹配「AI」的内容');
+
+    final filtered = ShareText.emptyStateMessage(
+      hasQuery: false,
+      query: '',
+      hasFilter: true,
+    );
+    expect(filtered, '当前筛选条件下没有匹配的内容');
 
     final welcome = ShareText.emptyStateMessage(hasQuery: false, query: '');
     expect(welcome, '还没有剪藏内容，点右下角添加链接');

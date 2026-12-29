@@ -562,4 +562,102 @@ void main() {
     await store.load();
     expect(store.pagedItems.length, ClipStore.pageSize);
   });
+
+  test('title sort ignores case and surrounding whitespace; blank titles '
+      'sort last in a stable bucket', () async {
+    final t = DateTime.utc(2026, 12, 21, 8);
+    ClipItem named(String id, String title) => ClipItem(
+          id: id,
+          userId: 'local-user',
+          canonicalUrl: 'https://example.com/$id',
+          url: 'https://example.com/$id',
+          title: title,
+          clippedAt: t,
+          createdAt: t,
+          updatedAt: t,
+        );
+    final local = _FakeLocalStore();
+    await local.saveItems([
+      named('b', '  Banana '),
+      named('a', 'apple'),
+      named('c', ''),
+      named('d', '   '),
+      named('e', 'Cherry'),
+    ]);
+    final repo = _CountingRepository(local: local, remote: _FakeRemote());
+    final store = ClipStore(repository: repo);
+    await store.load();
+
+    store.cycleSortOrder(); // oldest
+    store.cycleSortOrder(); // title A–Z
+    expect(store.sortOrder, SortOrder.title);
+    expect(store.filtered.map((e) => e.id).toList(), ['a', 'b', 'e', 'c', 'd']);
+  });
+
+  test('hasActiveFilter reports any active filter and clears together',
+      () async {
+    final local = _FakeLocalStore();
+    await local.saveItems([
+      _item('a', tags: ['AI'], collections: ['阅读']),
+      _item('b', tags: ['设计'], collections: ['阅读']),
+    ]);
+    final repo = _CountingRepository(local: local, remote: _FakeRemote());
+    final store = ClipStore(repository: repo);
+    await store.load();
+
+    expect(store.hasActiveFilter, isFalse);
+    store.setTagFilter('AI');
+    expect(store.hasActiveFilter, isTrue);
+    store.setCollectionFilter('阅读');
+    expect(store.hasActiveFilter, isTrue);
+
+    store.clearFilters();
+    expect(store.hasActiveFilter, isFalse);
+  });
+
+  test('tag, collection and source filters intersect; an unmatched filter '
+      'leaves an empty page', () async {
+    ClipItem row(
+      String id, {
+      List<String> tags = const [],
+      List<String> collections = const [],
+      String? siteName,
+    }) =>
+        ClipItem(
+          id: id,
+          userId: 'local-user',
+          canonicalUrl: 'https://example.com/$id',
+          url: 'https://example.com/$id',
+          title: '文章 $id',
+          tagIds: tags,
+          collectionIds: collections,
+          siteName: siteName,
+          clippedAt: _now,
+          createdAt: _now,
+          updatedAt: _now,
+        );
+    final local = _FakeLocalStore();
+    await local.saveItems([
+      row('a', tags: ['AI'], collections: ['阅读'], siteName: 'GitHub'),
+      row('b', tags: ['AI'], collections: ['阅读'], siteName: '知乎专栏'),
+      row('c', tags: ['设计'], collections: ['阅读'], siteName: 'GitHub'),
+      row('d', tags: ['AI'], collections: ['工作'], siteName: 'GitHub'),
+    ]);
+    final repo = _CountingRepository(local: local, remote: _FakeRemote());
+    final store = ClipStore(repository: repo);
+    await store.load();
+
+    store.setTagFilter('AI');
+    store.setCollectionFilter('阅读');
+    store.setSourceFilter('GitHub');
+    expect(store.filtered.map((e) => e.id).toSet(), {'a'});
+
+    // A source that matches nothing under the other filters yields an empty
+    // list, an empty disclosed page and no further pages.
+    store.setSourceFilter('小红书');
+    expect(store.filtered, isEmpty);
+    expect(store.pagedItems, isEmpty);
+    expect(store.hasMore, isFalse);
+    expect(store.hasActiveFilter, isTrue);
+  });
 }

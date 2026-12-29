@@ -173,6 +173,15 @@ class ClipStore extends ChangeNotifier {
   String? get activeCategory => _activeCategory;
   String? get activeSource => _activeSource;
 
+  /// True when any tag / collection / category / source filter is active;
+  /// lets the empty state distinguish "no match under filters" from an empty
+  /// library.
+  bool get hasActiveFilter =>
+      _activeTag != null ||
+      _activeCollection != null ||
+      _activeCategory != null ||
+      _activeSource != null;
+
   List<ClipItem> get filtered {
     final keyword = _repository.search(_items, _query);
     final base = _ftsResults.isEmpty
@@ -237,6 +246,11 @@ class ClipStore extends ChangeNotifier {
     return _sort(result);
   }
 
+  /// Collation key for title sort: trimmed and lowercased so leading
+  /// whitespace and casing do not change the ordering; blank titles collapse
+  /// to an empty bucket.
+  static String _titleKey(String title) => title.trim().toLowerCase();
+
   List<ClipItem> _sort(List<ClipItem> source) {
     final list = [...source];
     switch (_sortOrder) {
@@ -258,9 +272,13 @@ class ClipStore extends ChangeNotifier {
         });
       case SortOrder.title:
         list.sort((a, b) {
-          final byTitle = a.title
-              .toLowerCase()
-              .compareTo(b.title.toLowerCase());
+          final ka = _titleKey(a.title);
+          final kb = _titleKey(b.title);
+          // Blank / whitespace-only titles sort last in a stable bucket.
+          final blankA = ka.isEmpty;
+          final blankB = kb.isEmpty;
+          if (blankA != blankB) return blankA ? 1 : -1;
+          final byTitle = ka.compareTo(kb);
           if (byTitle != 0) return byTitle;
           final byUpdated = b.updatedAt.compareTo(a.updatedAt);
           if (byUpdated != 0) return byUpdated;
