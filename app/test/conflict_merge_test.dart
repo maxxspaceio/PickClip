@@ -63,11 +63,18 @@ class _FakeRemote extends RemoteItemStore {
   final List<ClipItem> remoteItems = [];
   final List<ClipItem> upserted = [];
 
+  /// When true, [upsertItem] throws to simulate a failed re-push so the
+  /// repository can verify the sync base is retained rather than advanced.
+  bool failUpsert = false;
+
   @override
   Future<List<ClipItem>> fetchItems({int? sinceMs}) async => [...remoteItems];
 
   @override
-  Future<void> upsertItem(ClipItem item) async => upserted.add(item);
+  Future<void> upsertItem(ClipItem item) async {
+    if (failUpsert) throw StateError('remote upsert unavailable');
+    upserted.add(item);
+  }
 
   @override
   Future<void> tombstone(String id) async {}
@@ -241,6 +248,30 @@ void main() {
       expect(items.any((e) => e.id == 'new'), true);
       expect(remote.upserted, isEmpty);
     });
+
+    test('remote tombstone is retained locally, hidden from the active list, '
+        'and deduped when replayed on a later pull', () async {
+      final local = _FakeLocalStore();
+      final remote = _FakeRemote();
+      final t = DateTime.utc(2026, 12, 15, 10);
+      remote.remoteItems.add(_item('tomb', updatedAt: t, deletedAt: t));
+      final repo = ItemRepository(local: local, remote: remote);
+
+      final active = await repo.fetchAll();
+      expect(active.any((e) => e.id == 'tomb'), isFalse);
+
+      // The soft-deleted row stays in the local cache (retained, not purged).
+      final rows = await local.loadItems();
+      expect(rows.length, 1);
+      expect(rows.first.id, 'tomb');
+      expect(rows.first.isDeleted, isTrue);
+
+      // Replaying the same tombstone keeps a single retained local copy.
+      await repo.fetchAll();
+      final replayed = await local.loadItems();
+      expect(replayed.length, 1);
+      expect(replayed.first.id, 'tomb');
+    });
   });
 
   group('ItemConflictMerger.mergeThreeWay', () {
@@ -395,6 +426,30 @@ void main() {
       expect(remote.upserted.first.title, '本地改标题');
       final base = await local.loadSyncBase('i');
       expect(base?.title, '本地改标题');
+    });
+
+    test('failed re-push retains the prior sync base so the next pull retries',
+        () async {
+      final local = _FakeLocalStore();
+      final remote = _FakeRemote();
+      final t = DateTime.utc(2026, 12, 15, 10);
+      await local.saveItems([
+        _item('i', updatedAt: t.add(const Duration(hours: 2)), title: '本地改标题'),
+      ]);
+      await local.saveSyncBase(_item('i', updatedAt: t, title: '基准标题'));
+      remote.remoteItems.add(_item('i', updatedAt: t, title: '基准标题'));
+      remote.failUpsert = true;
+      final repo = ItemRepository(local: local, remote: remote);
+
+      final items = await repo.fetchAll();
+
+      // Local newer edit survives the pull even though the re-push fails.
+      expect(items.first.title, '本地改标题');
+      expect(remote.upserted, isEmpty);
+      // The failed push leaves the old base snapshot in place instead of
+      // advancing it, so the next pull merges against the retained base.
+      final base = await local.loadSyncBase('i');
+      expect(base?.title, '基准标题');
     });
   });
 }
