@@ -72,7 +72,16 @@ export async function flushQueue(
   store: QueueStore,
   client: QueueClient,
 ): Promise<{ uploaded: number; failed: number }> {
-  const entries = await store.read();
+  const stored = await store.read();
+  // Defensive collapse: storage written by an older build, or by concurrent
+  // extension contexts reading/writing the same array, may hold more than
+  // one entry for a key. Keep the newest entry so a recovered clip is not
+  // posted twice during replay.
+  const latestByKey = new Map<string, QueuedEntry>();
+  for (const entry of stored) {
+    latestByKey.set(entry.dedupeKey, entry);
+  }
+  const entries = [...latestByKey.values()];
   const remaining: QueuedEntry[] = [];
   let uploaded = 0;
   let failed = 0;

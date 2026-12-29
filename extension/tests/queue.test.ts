@@ -78,6 +78,25 @@ test('flushQueue uploads successful entries and keeps failures queued', async ()
   assert.equal(remaining[0].id, 'bad-1');
 });
 
+test('flushQueue collapses duplicate persisted entries for the same key', async () => {
+  const store = new MemoryQueueStore();
+  const older = makeItem('dup-1', 'https://example.com/a', 'h1');
+  const newer = makeItem('dup-2', 'https://example.com/a', 'h1');
+  const key = dedupeKey(older);
+  await store.write([
+    { id: older.id, item: older, tags: ['旧'], queuedAt: '2026-12-21T01:00:00Z', dedupeKey: key },
+    { id: newer.id, item: newer, tags: ['新'], queuedAt: '2026-12-21T02:00:00Z', dedupeKey: key },
+  ]);
+
+  const client = new FakeClient();
+  const result = await flushQueue(store, client);
+
+  assert.deepEqual(result, { uploaded: 1, failed: 0 });
+  assert.deepEqual(client.upserted, ['dup-2']);
+  assert.deepEqual(client.syncedTags['dup-2'], ['新']);
+  assert.equal(await queueCount(store), 0);
+});
+
 test('dedupeKey combines canonical url and body hash', () => {
   assert.equal(
     dedupeKey({ canonical_url: 'https://example.com/a', content_hash: 'h1' }),
