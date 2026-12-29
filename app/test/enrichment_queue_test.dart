@@ -45,6 +45,8 @@ class _FakeLocalStore extends LocalStore {
 }
 
 class _FakeRemote extends RemoteItemStore {
+  int embeddingUpserts = 0;
+
   @override
   Future<List<ClipItem>> fetchItems({int? sinceMs}) async => [];
 
@@ -60,7 +62,9 @@ class _FakeRemote extends RemoteItemStore {
     required List<double> vector,
     required String model,
     required int dims,
-  }) async {}
+  }) async {
+    embeddingUpserts++;
+  }
 
   @override
   Future<List<SemanticMatch>> semanticSearch({
@@ -160,6 +164,7 @@ ClipItem _seed(
   Map<String, dynamic> metadata = const {},
   List<String> tagIds = const [],
   String? categoryPath,
+  String? excerpt,
 }) {
   final now = DateTime.utc(2026, 12, 21, 10);
   return ClipItem(
@@ -169,6 +174,7 @@ ClipItem _seed(
     url: 'https://example.com/$id',
     title: '文章 $id',
     content: '正文 $id',
+    excerpt: excerpt,
     categoryPath: categoryPath,
     tagIds: tagIds,
     metadata: metadata,
@@ -398,6 +404,36 @@ void main() {
     expect(reloaded.categoryPath, '收藏/待读');
     expect(reloaded.enrichmentPending, isFalse);
     expect(reloaded.enrichmentFailed, isFalse);
+    store.dispose();
+  });
+
+  test('empty summary keeps the existing excerpt and skips empty embeddings',
+      () async {
+    final local = _FakeLocalStore();
+    final remote = _FakeRemote();
+    final item = _seed(
+      'empty-summary-1',
+      excerpt: '原有离线摘录',
+      metadata: const {'enrichmentPending': true},
+    );
+    await local.saveItems([item]);
+
+    final store = ClipStore(
+      repository: ItemRepository(local: local, remote: remote),
+      aiService: AiService(provider: _EmptyAiProvider()),
+      embedder: _FakeEmbeddingProvider(),
+    );
+    await store.load();
+    // Allow the detached enrichment job to finish against the empty provider.
+    await Future.delayed(const Duration(milliseconds: 30));
+
+    final saved = await local.loadItems();
+    final reloaded = saved.firstWhere((e) => e.id == item.id);
+    expect(reloaded.excerpt, '原有离线摘录');
+    expect(reloaded.enrichmentPending, isFalse);
+    expect(reloaded.enrichmentFailed, isFalse);
+    // Empty embedding vector must not reach the remote upsert path.
+    expect(remote.embeddingUpserts, 0);
     store.dispose();
   });
 }
