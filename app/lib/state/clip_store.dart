@@ -542,7 +542,7 @@ class ClipStore extends ChangeNotifier {
         excerpt: aiResult.summary.isEmpty ? item.excerpt : aiResult.summary,
         categoryPath: aiResult.categoryPath,
         tagIds: aiResult.tags,
-        metadata: const {'enrichmentPending': false},
+        metadata: _mergeMetadata(item, const {'enrichmentPending': false}),
       );
       await _repository.update(item);
 
@@ -558,11 +558,12 @@ class ClipStore extends ChangeNotifier {
     } catch (_) {
       final current = await _repository.getById(itemId);
       if (current != null) {
-        await _repository.update(current.copyWith(metadata: {
-          ...current.metadata,
-          'enrichmentPending': false,
-          'enrichmentError': true,
-        }));
+        await _repository.update(current.copyWith(
+          metadata: _mergeMetadata(current, const {
+            'enrichmentPending': false,
+            'enrichmentError': true,
+          }),
+        ));
       }
     } finally {
       await _refreshLocal();
@@ -581,6 +582,14 @@ class ClipStore extends ChangeNotifier {
         .where((e) => e.trim().isNotEmpty)
         .join('\n');
   }
+
+  /// Merges an enrichment status patch without dropping unrelated metadata
+  /// such as the local-only marker or capture source platform.
+  Map<String, dynamic> _mergeMetadata(
+    ClipItem item,
+    Map<String, dynamic> patch,
+  ) =>
+      {...item.metadata, ...patch};
 
   Future<ClipItem?> getById(String id) => _repository.getById(id);
 

@@ -5,6 +5,10 @@ import 'package:pickclip/data/models/item_revision.dart';
 import 'package:pickclip/data/remote/remote_item_store.dart';
 import 'package:pickclip/data/remote/supabase_items_api.dart' show SemanticMatch;
 import 'package:pickclip/data/repositories/item_repository.dart';
+import 'package:pickclip/services/ai/ai_provider.dart';
+import 'package:pickclip/services/ai/ai_result.dart';
+import 'package:pickclip/services/ai/ai_service.dart';
+import 'package:pickclip/services/ai/embedding_provider.dart';
 import 'package:pickclip/state/clip_store.dart';
 
 class _FakeLocalStore extends LocalStore {
@@ -115,6 +119,31 @@ class _CountingRepository extends ItemRepository {
     syncRevisionCalls++;
     return super.syncRevisions();
   }
+}
+
+class _FakeAiProvider implements AiProvider {
+  @override
+  String get id => 'fake';
+
+  @override
+  Future<AiOrganizeResult> organize({
+    required String title,
+    required String content,
+    String? siteName,
+  }) async =>
+      const AiOrganizeResult(
+        summary: '测试摘要',
+        categoryPath: 'AI/测试',
+        tags: ['测试'],
+      );
+}
+
+class _FakeEmbeddingProvider implements EmbeddingProvider {
+  @override
+  String get id => 'fake';
+
+  @override
+  Future<List<double>> embed(String text) async => const [];
 }
 
 final _now = DateTime.utc(2026, 12, 21, 10);
@@ -367,6 +396,32 @@ void main() {
     final pushed = await repo.pushLocalToRemote('user-1');
     expect(pushed, 1);
     expect(countingRemote.upsertedIds, ['normal']);
+  });
+
+  test('background enrichment preserves local-only and source metadata',
+      () async {
+    final local = _FakeLocalStore();
+    final repo = _CountingRepository(local: local, remote: _FakeRemote());
+    final store = ClipStore(
+      repository: repo,
+      aiService: AiService(provider: _FakeAiProvider()),
+      embedder: _FakeEmbeddingProvider(),
+    );
+
+    final item = await store.capture(
+      url: 'https://example.com/local-only',
+      title: '仅本地剪藏',
+      localOnly: true,
+      platform: 'web',
+    );
+    await Future.delayed(const Duration(milliseconds: 20));
+
+    final saved = await repo.getById(item.id);
+    expect(saved?.metadata['localOnly'], true);
+    expect(saved?.metadata['sourcePlatform'], 'web');
+    expect(saved?.enrichmentPending, false);
+    expect(saved?.enrichmentFailed, false);
+    expect(saved?.tagIds, ['测试']);
   });
 
   test('updateItemMeta persists title and excerpt and refreshes the list',
