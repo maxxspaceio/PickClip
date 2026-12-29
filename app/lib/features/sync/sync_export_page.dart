@@ -360,6 +360,10 @@ class _SyncExportPageState extends State<SyncExportPage> {
         final pending = store.enrichmentPendingCount;
         final active = store.enrichmentActiveCount;
         final failed = store.enrichmentFailedCount;
+        final failedIds = store.enrichmentFailedIds;
+        final failureMessage = failed > 0 && failedIds.isNotEmpty
+            ? store.enrichmentFailureMessage(failedIds.first)
+            : null;
         final busy = pending + active > 0;
         final statusLabel = failed > 0
             ? '失败 $failed'
@@ -444,6 +448,17 @@ class _SyncExportPageState extends State<SyncExportPage> {
                   ),
                 ],
               ),
+              if (failed > 0) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  failureMessage ?? '部分条目整理失败，可在列表中重试',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.bodySm.copyWith(
+                    color: AppColors.onSurfaceVariant,
+                  ),
+                ),
+              ],
             ],
           ),
         );

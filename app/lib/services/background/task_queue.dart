@@ -119,6 +119,14 @@ class TaskQueue {
   /// failure); on final failure it completes with the last thrown error.
   Future<void> submit(String id, Future<void> Function() task) {
     if (_queuedIds.contains(id)) return Future<void>.value();
+    // Drop any retained failure record from a previous run so the resubmitted
+    // job starts a clean lifecycle; the retained failure counter follows.
+    final retained = _failedJobs.indexWhere((j) => j.id == id);
+    if (retained >= 0) {
+      _failedJobs.removeAt(retained);
+      _failedErrors.remove(id);
+      if (_failed > 0) _failed--;
+    }
     final completer = Completer<void>();
     final job = QueuedJob(id: id, task: task, completer: completer);
     _pending.add(job);

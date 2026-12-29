@@ -393,6 +393,37 @@ class ClipStore extends ChangeNotifier {
   int get enrichmentActiveCount => _enrichQueue.activeCount;
   int get enrichmentFailedCount => _enrichQueue.failedCount;
 
+  /// Ids of enrichment jobs retained after exhausting the retry budget.
+  List<String> get enrichmentFailedIds =>
+      List.unmodifiable(_enrichQueue.failedJobIds);
+
+  /// Retained readable failure message for a failed enrichment job, or null
+  /// when the job succeeded, is still queued/running, or was requeued.
+  String? enrichmentFailureMessage(String id) =>
+      _enrichQueue.failureMessageFor(id);
+
+  /// Cancels a still-pending enrichment job. Returns true when a waiting job
+  /// was removed; an active job cannot be interrupted. The item's pending
+  /// marker is cleared, and cancellation is not recorded as an enrichment
+  /// failure.
+  bool cancelEnrichment(String itemId) {
+    final cancelled = _enrichQueue.cancel(itemId);
+    if (cancelled) {
+      unawaited(_clearPendingMarker(itemId));
+    }
+    return cancelled;
+  }
+
+  Future<void> _clearPendingMarker(String itemId) async {
+    final current = await _repository.getById(itemId);
+    if (current == null) return;
+    await _repository.update(current.copyWith(
+      metadata: _mergeMetadata(current, const {'enrichmentPending': false}),
+    ));
+    await _refreshLocal();
+    notifyListeners();
+  }
+
   bool get isSignedIn => _auth.isSignedIn;
   String? get signedInEmail => _auth.email;
   Object? get lastSyncError => _repository.lastError;
@@ -619,14 +650,15 @@ class ClipStore extends ChangeNotifier {
         .submit(itemId, () => _enrichInBackground(itemId))
         .catchError((Object error) async {
           final current = await _repository.getById(itemId);
-          if (current != null) {
-            await _repository.update(current.copyWith(
-              metadata: _mergeMetadata(current, const {
-                'enrichmentPending': false,
-                'enrichmentError': true,
-              }),
-            ));
-          }
+          if (current == null) return;
+          // A cancelled job only clears the pending marker; it is not a
+          // terminal enrichment failure.
+          final patch = error is TaskCancelledException
+              ? const {'enrichmentPending': false}
+              : const {'enrichmentPending': false, 'enrichmentError': true};
+          await _repository.update(current.copyWith(
+            metadata: _mergeMetadata(current, patch),
+          ));
         })
         .whenComplete(() async {
           await _refreshLocal();

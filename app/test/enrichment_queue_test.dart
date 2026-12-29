@@ -102,6 +102,19 @@ class _FakeEmbeddingProvider implements EmbeddingProvider {
   Future<List<double>> embed(String text) async => const [];
 }
 
+class _ThrowingAiProvider implements AiProvider {
+  @override
+  String get id => 'throwing';
+
+  @override
+  Future<AiOrganizeResult> organize({
+    required String title,
+    required String content,
+    String? siteName,
+  }) async =>
+      throw FormatException('organizer unavailable');
+}
+
 ClipItem _seed(
   String id, {
   Map<String, dynamic> metadata = const {},
@@ -185,6 +198,60 @@ void main() {
     await store.load();
 
     expect(await store.retryFailedEnrichment(), 0);
+    store.dispose();
+  });
+
+  test('retains failed job id and failure message, cleared on retry', () async {
+    final local = _FakeLocalStore();
+    final item = _seed(
+      'fail-1',
+      metadata: const {'enrichmentPending': true},
+    );
+    await local.saveItems([item]);
+
+    final store = ClipStore(
+      repository: ItemRepository(local: local, remote: _FakeRemote()),
+      aiService: AiService(provider: _ThrowingAiProvider()),
+      embedder: _FakeEmbeddingProvider(),
+    );
+    await store.load();
+
+    // Wait for the bounded retry budget to exhaust.
+    final start = DateTime.now();
+    while (store.enrichmentFailedCount == 0 &&
+        DateTime.now().difference(start) < const Duration(seconds: 2)) {
+      await Future.delayed(const Duration(milliseconds: 50));
+    }
+
+    expect(store.enrichmentFailedCount, 1);
+    expect(store.enrichmentFailedIds, ['fail-1']);
+    expect(
+      store.enrichmentFailureMessage('fail-1'),
+      contains('organizer unavailable'),
+    );
+    expect(store.enrichmentFailureMessage('missing'), isNull);
+
+    final saved = await local.loadItems();
+    final reloaded = saved.firstWhere((e) => e.id == item.id);
+    expect(reloaded.enrichmentFailed, isTrue);
+    expect(reloaded.enrichmentPending, isFalse);
+
+    final retried = await store.retryFailedEnrichment();
+    expect(retried, 1);
+    expect(store.enrichmentFailedIds, isEmpty);
+    expect(store.enrichmentFailureMessage('fail-1'), isNull);
+    store.dispose();
+  });
+
+  test('cancelEnrichment returns false for an unknown id on an idle store',
+      () async {
+    final local = _FakeLocalStore();
+    final store = _store(local);
+    await store.load();
+
+    expect(store.cancelEnrichment('nope'), isFalse);
+    expect(store.enrichmentFailedIds, isEmpty);
+    expect(store.enrichmentFailureMessage('nope'), isNull);
     store.dispose();
   });
 }

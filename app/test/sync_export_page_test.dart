@@ -65,6 +65,7 @@ void main() {
     expect(find.text('处理中'), findsOneWidget);
     expect(find.text('失败'), findsOneWidget);
     expect(find.text('空闲'), findsOneWidget);
+    expect(find.text('部分条目整理失败，可在列表中重试'), findsNothing);
     expect(find.text('WebDAV / 坚果云'), findsOneWidget);
     expect(find.text('S3 / Cloudflare R2 对象存储'), findsOneWidget);
     expect(find.text('局域网直连（LAN）'), findsOneWidget);
