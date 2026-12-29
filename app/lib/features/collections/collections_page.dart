@@ -1,36 +1,39 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import '../../state/clip_store.dart';
+import '../labels/label_filter.dart';
 
 class CollectionsPage extends StatefulWidget {
   const CollectionsPage({super.key, required this.store});
 
   final ClipStore store;
 
-  /// Keeps labels whose name matches the trimmed query case-insensitively
-  /// (substring match). Empty query returns the input unchanged. Exposed for
-  /// unit testing alongside the page's list rendering.
+  /// Keeps labels whose name matches the trimmed query case-insensitively.
+  /// Every whitespace-separated query token must appear as a substring; an
+  /// empty query returns the input unchanged. Exposed for unit testing
+  /// alongside the page's list rendering.
   static Map<String, int> filterByName(Map<String, int> counts, String query) {
-    final q = query.trim().toLowerCase();
-    if (q.isEmpty) return counts;
     final filtered = <String, int>{};
     for (final entry in counts.entries) {
-      if (entry.key.toLowerCase().contains(q)) {
+      if (matchesAllTokens(entry.key, query)) {
         filtered[entry.key] = entry.value;
       }
     }
     return filtered;
   }
 
-  /// Keeps AI category paths matching the trimmed query case-insensitively
-  /// (substring match). Empty query returns the input unchanged.
+  /// Keeps AI category paths matching the trimmed query case-insensitively;
+  /// all query tokens must match. Empty query returns the input unchanged.
   static List<String> filterPaths(List<String> paths, String query) {
-    final q = query.trim().toLowerCase();
-    if (q.isEmpty) return paths;
     return paths
-        .where((p) => p.toLowerCase().contains(q))
+        .where((p) => matchesAllTokens(p, query))
         .toList(growable: false);
   }
+
+  /// Stable case-insensitive alphabetical ordering for filtered category
+  /// paths.
+  static List<String> sortPaths(List<String> paths) =>
+      [...paths]..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
 
   @override
   State<CollectionsPage> createState() => _CollectionsPageState();
@@ -115,7 +118,9 @@ class _CollectionsPageState extends State<CollectionsPage> {
                   ? byCount
                   : a.key.toLowerCase().compareTo(b.key.toLowerCase());
             });
-          final paths = CollectionsPage.filterPaths(store.categoryPaths, _query);
+          final paths = CollectionsPage.sortPaths(
+            CollectionsPage.filterPaths(store.categoryPaths, _query),
+          );
           final hasAny = collections.isNotEmpty || paths.isNotEmpty;
 
           return Column(

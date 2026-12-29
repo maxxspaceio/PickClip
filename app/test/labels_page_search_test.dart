@@ -87,6 +87,13 @@ void main() {
       expect(TagsPage.filterByName(counts, '笔记'), {'阅读笔记': 1});
       expect(TagsPage.filterByName(counts, '不存在'), isEmpty);
     });
+
+    test('filterByName keeps names matching every query token', () {
+      final counts = {'AI 架构': 3, 'AI 设计': 2, '阅读笔记': 1};
+      expect(TagsPage.filterByName(counts, 'ai 架构'), {'AI 架构': 3});
+      expect(TagsPage.filterByName(counts, 'AI 设计'), {'AI 设计': 2});
+      expect(TagsPage.filterByName(counts, 'ai 笔记'), isEmpty);
+    });
   });
 
   group('CollectionsPage filter helpers', () {
@@ -103,6 +110,20 @@ void main() {
       expect(CollectionsPage.filterPaths(paths, '交互'), ['产品/交互']);
       expect(CollectionsPage.filterPaths(paths, ''), paths);
       expect(CollectionsPage.filterPaths(paths, '缺失'), isEmpty);
+    });
+
+    test('filterPaths keeps paths matching every query token', () {
+      const paths = ['AI/架构 前沿', 'AI/产品 交互', '设计/视觉'];
+      expect(CollectionsPage.filterPaths(paths, 'ai 架构'), ['AI/架构 前沿']);
+      expect(CollectionsPage.filterPaths(paths, 'ai 交互'), ['AI/产品 交互']);
+      expect(CollectionsPage.filterPaths(paths, 'ai 视觉'), isEmpty);
+    });
+
+    test('sortPaths orders paths case-insensitively and keeps empty input', () {
+      const input = ['设计/视觉', 'AI/架构', '产品/交互'];
+      expect(CollectionsPage.sortPaths(input),
+          ['AI/架构', '产品/交互', '设计/视觉']);
+      expect(CollectionsPage.sortPaths(const []), isEmpty);
     });
   });
 

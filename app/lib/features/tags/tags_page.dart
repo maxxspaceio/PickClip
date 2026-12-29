@@ -1,21 +1,21 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import '../../state/clip_store.dart';
+import '../labels/label_filter.dart';
 
 class TagsPage extends StatefulWidget {
   const TagsPage({super.key, required this.store});
 
   final ClipStore store;
 
-  /// Keeps labels whose name matches the trimmed query case-insensitively
-  /// (substring match). Empty query returns the input unchanged. Exposed for
-  /// unit testing alongside the page's list rendering.
+  /// Keeps labels whose name matches the trimmed query case-insensitively.
+  /// Every whitespace-separated query token must appear as a substring; an
+  /// empty query returns the input unchanged. Exposed for unit testing
+  /// alongside the page's list rendering.
   static Map<String, int> filterByName(Map<String, int> counts, String query) {
-    final q = query.trim().toLowerCase();
-    if (q.isEmpty) return counts;
     final filtered = <String, int>{};
     for (final entry in counts.entries) {
-      if (entry.key.toLowerCase().contains(q)) {
+      if (matchesAllTokens(entry.key, query)) {
         filtered[entry.key] = entry.value;
       }
     }
