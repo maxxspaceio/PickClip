@@ -6,9 +6,8 @@ import 'local_ai_provider.dart';
 /// Chooses the active AI backend according to the user's setting.
 /// `auto` prefers cloud; falls back to local when cloud is not configured.
 class AiService {
-  // ignore: prefer_initializing_formals
   AiService({this.mode = 'cloud', AiProvider? provider})
-      : _provider = provider;
+      : _provider = provider; // ignore: prefer_initializing_formals — private field name differs from public parameter.
 
   final CloudAiProvider _cloud = const CloudAiProvider();
   final LocalAiProvider _local = const LocalAiProvider();
