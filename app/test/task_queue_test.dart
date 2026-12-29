@@ -166,4 +166,76 @@ void main() {
     expect(queue.failedCount, 0);
     expect(queue.isIdle, isTrue);
   });
+
+  test('cancel removes a pending job and completes with a cancellation error',
+      () async {
+    final gate = Completer<void>();
+    final queue = TaskQueue(maxConcurrency: 1, maxRetries: 0);
+
+    final active = queue.submit('a', () => gate.future);
+    await Future.delayed(Duration.zero);
+    expect(queue.activeCount, 1);
+
+    final pending = queue.submit('b', () async {});
+    await Future.delayed(Duration.zero);
+    expect(queue.pendingCount, 1);
+
+    expect(queue.cancel('b'), isTrue);
+    expect(queue.pendingCount, 0);
+    await expectLater(pending, throwsA(isA<TaskCancelledException>()));
+
+    // The released id can be resubmitted once a slot frees.
+    gate.complete();
+    await active;
+    final resubmitted = queue.submit('b', () async {});
+    await resubmitted;
+    expect(queue.isIdle, isTrue);
+  });
+
+  test('cancel does not interrupt an active job and rejects unknown ids',
+      () async {
+    final gate = Completer<void>();
+    final queue = TaskQueue(maxConcurrency: 1, maxRetries: 0);
+
+    final active = queue.submit('a', () => gate.future);
+    await Future.delayed(Duration.zero);
+
+    expect(queue.cancel('a'), isFalse);
+    expect(queue.cancel('missing'), isFalse);
+    expect(queue.activeCount, 1);
+
+    gate.complete();
+    await active;
+    expect(queue.isIdle, isTrue);
+  });
+
+  test('retains the last failure error and clears it when requeued', () async {
+    var calls = 0;
+    final queue = TaskQueue(
+      maxConcurrency: 1,
+      maxRetries: 0,
+      retryDelay: Duration.zero,
+    );
+
+    await expectLater(
+      queue.submit('f', () async {
+        calls++;
+        if (calls == 1) throw FormatException('bad payload');
+      }),
+      throwsA(isA<FormatException>()),
+    );
+
+    expect(queue.failureErrorFor('f'), isA<FormatException>());
+    expect(queue.failureMessageFor('f'), contains('bad payload'));
+    expect(queue.failureMessageFor('missing'), isNull);
+
+    final requeued = await queue.retryFailed();
+    expect(requeued, 1);
+    await Future.delayed(Duration.zero);
+
+    expect(queue.failureErrorFor('f'), isNull);
+    expect(queue.failureMessageFor('f'), isNull);
+    expect(queue.succeededCount, 1);
+    expect(queue.isIdle, isTrue);
+  });
 }

@@ -17,6 +17,18 @@ class QueuedJob {
   int attempts = 0;
 }
 
+/// Error delivered to a completer when a still-pending job is cancelled
+/// before it starts running. An active job cannot be interrupted this way.
+class TaskCancelledException implements Exception {
+  TaskCancelledException(this.id);
+
+  /// Id of the cancelled job.
+  final String id;
+
+  @override
+  String toString() => 'TaskQueue: job "$id" was cancelled before it ran';
+}
+
 /// A small FIFO background queue with bounded concurrency, deduplication,
 /// bounded retry and exponential backoff. Used for AI organization and
 /// embedding jobs so a large library does not launch an unbounded number of
@@ -56,6 +68,7 @@ class TaskQueue {
   final List<QueuedJob> _pending = [];
   final List<QueuedJob> _active = [];
   final List<QueuedJob> _failedJobs = [];
+  final Map<String, Object> _failedErrors = {};
   final Set<String> _queuedIds = {};
 
   int _succeeded = 0;
@@ -73,6 +86,18 @@ class TaskQueue {
   /// Ids of jobs retained after exhausting the retry budget; see [retryFailed].
   List<String> get failedJobIds =>
       List.unmodifiable(_failedJobs.map((j) => j.id));
+
+  /// Retained error for a job that exhausted the retry budget, or null when
+  /// the job succeeded, is still pending/active, or has been requeued.
+  Object? failureErrorFor(String id) => _failedErrors[id];
+
+  /// Readable message for [failureErrorFor]; null when there is no retained error.
+  String? failureMessageFor(String id) {
+    final error = _failedErrors[id];
+    if (error == null) return null;
+    final message = error.toString().trim();
+    return message.isEmpty ? null : message;
+  }
 
   /// True when no job is waiting or running.
   bool get isIdle => _pending.isEmpty && _active.isEmpty;
@@ -131,18 +156,38 @@ class TaskQueue {
     _settle(job, success: false, error: lastError);
   }
 
+  /// Cancels a job that is still waiting in the pending queue. Returns true
+  /// when a pending job was removed; an active job cannot be interrupted and
+  /// an unknown id returns false. The completer completes with a
+  /// [TaskCancelledException], and the id is released so the job can be
+  /// resubmitted later.
+  bool cancel(String id) {
+    final index = _pending.indexWhere((j) => j.id == id);
+    if (index < 0) return false;
+    final job = _pending.removeAt(index);
+    _queuedIds.remove(id);
+    _failedErrors.remove(id);
+    if (!job.completer.isCompleted) {
+      job.completer.completeError(TaskCancelledException(id));
+    }
+    _notify();
+    return true;
+  }
+
   void _settle(QueuedJob job, {required bool success, Object? error}) {
     _active.remove(job);
     _queuedIds.remove(job.id);
     if (success) {
       _succeeded++;
+      _failedErrors.remove(job.id);
       job.completer.complete();
     } else {
       _failed++;
+      final settledError =
+          error ?? StateError('Job ${job.id} failed without an error');
+      _failedErrors[job.id] = settledError;
       _failedJobs.add(job);
-      job.completer.completeError(
-        error ?? StateError('Job ${job.id} failed without an error'),
-      );
+      job.completer.completeError(settledError);
     }
     _notify();
     _pump();
@@ -158,6 +203,7 @@ class TaskQueue {
     _failedJobs.clear();
     _failed = 0;
     for (final old in jobs) {
+      _failedErrors.remove(old.id);
       final fresh = QueuedJob(
         id: old.id,
         task: old.task,
