@@ -98,4 +98,94 @@ void main() {
     final reloaded = await repo.getById('item-1');
     expect(reloaded?.tagIds, ['设计']);
   });
+
+  ClipItem tagItem(String id, List<String> tags, {bool deleted = false}) {
+    final now = DateTime.now().toUtc();
+    return ClipItem(
+      id: id,
+      userId: 'user-1',
+      canonicalUrl: 'https://example.com/$id',
+      url: 'https://example.com/$id',
+      title: 'Sample $id',
+      tagIds: tags,
+      clippedAt: now,
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: deleted ? now : null,
+    );
+  }
+
+  test('renameTag relinks every active item and follows the filter', () async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    await local.saveItems([
+      tagItem('i1', ['AI', '设计']),
+      tagItem('i2', ['AI']),
+      tagItem('i3', ['阅读']),
+    ]);
+    await store.load();
+    store.setTagFilter('AI');
+
+    await store.renameTag('AI', '智能');
+
+    expect(store.activeTag, '智能');
+    expect(store.tagCounts, {'智能': 2, '设计': 1, '阅读': 1});
+    expect((await repo.getById('i1'))?.tagIds, ['智能', '设计']);
+    expect((await repo.getById('i2'))?.tagIds, ['智能']);
+    expect((await repo.getById('i3'))?.tagIds, ['阅读']);
+  });
+
+  test('renameTag merges into an existing tag without duplicates', () async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    await local.saveItems([
+      tagItem('i1', ['AI', '智能']),
+      tagItem('i2', ['AI']),
+    ]);
+    await store.load();
+
+    await store.renameTag('AI', '智能');
+
+    expect(store.tagCounts, {'智能': 2});
+    expect((await repo.getById('i1'))?.tagIds, ['智能']);
+    expect((await repo.getById('i2'))?.tagIds, ['智能']);
+  });
+
+  test('deleteTag unlinks the tag and clears the matching filter', () async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    await local.saveItems([
+      tagItem('i1', ['AI', '设计']),
+      tagItem('i2', ['AI']),
+      tagItem('i4', ['AI'], deleted: true),
+    ]);
+    await store.load();
+    store.setTagFilter('AI');
+
+    await store.deleteTag('AI');
+
+    expect(store.activeTag, isNull);
+    expect(store.tagCounts, {'设计': 1});
+    expect((await repo.getById('i1'))?.tagIds, ['设计']);
+    expect((await repo.getById('i2'))?.tagIds, isEmpty);
+    // Tombstoned rows are left untouched.
+    expect(local._rows['i4']?.tagIds, ['AI']);
+  });
+
+  test('blank or equal tag rename is a no-op', () async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    await local.saveItems([tagItem('i1', ['AI'])]);
+    await store.load();
+
+    await store.renameTag('  ', '设计');
+    await store.renameTag('AI', 'AI');
+
+    expect(store.tagCounts, {'AI': 1});
+    expect((await repo.getById('i1'))?.tagIds, ['AI']);
+  });
 }

@@ -872,6 +872,101 @@ class ClipStore extends ChangeNotifier {
     await load();
   }
 
+  /// Renames a collection label across every active item. Item links are
+  /// reconciled so the old label disappears, merged duplicates are dropped,
+  /// and the active collection filter follows the rename.
+  Future<void> renameCollection(String oldName, String newName) async {
+    final old = _normalizeFilter(oldName);
+    final next = _normalizeFilter(newName);
+    if (old == null || next == null || old == next) return;
+    await _relabel(
+      labelsOf: (item) => item.collectionIds,
+      withLabels: (item, labels) => item.copyWith(collectionIds: labels),
+      oldName: old,
+      newName: next,
+    );
+    if (_activeCollection == old) _activeCollection = next;
+    notifyListeners();
+    await load();
+  }
+
+  /// Removes a collection label from every active item; the label no longer
+  /// appears in counts and the active filter is cleared if it matched.
+  Future<void> deleteCollection(String name) async {
+    final target = _normalizeFilter(name);
+    if (target == null) return;
+    await _relabel(
+      labelsOf: (item) => item.collectionIds,
+      withLabels: (item, labels) => item.copyWith(collectionIds: labels),
+      oldName: target,
+      newName: null,
+    );
+    if (_activeCollection == target) _activeCollection = null;
+    notifyListeners();
+    await load();
+  }
+
+  /// Renames a tag label across every active item, mirroring
+  /// [renameCollection] for tag links.
+  Future<void> renameTag(String oldTag, String newTag) async {
+    final old = _normalizeFilter(oldTag);
+    final next = _normalizeFilter(newTag);
+    if (old == null || next == null || old == next) return;
+    await _relabel(
+      labelsOf: (item) => item.tagIds,
+      withLabels: (item, labels) => item.copyWith(tagIds: labels),
+      oldName: old,
+      newName: next,
+    );
+    if (_activeTag == old) _activeTag = next;
+    notifyListeners();
+    await load();
+  }
+
+  /// Removes a tag label from every active item; clears the active tag filter
+  /// when it matched the deleted label.
+  Future<void> deleteTag(String tag) async {
+    final target = _normalizeFilter(tag);
+    if (target == null) return;
+    await _relabel(
+      labelsOf: (item) => item.tagIds,
+      withLabels: (item, labels) => item.copyWith(tagIds: labels),
+      oldName: target,
+      newName: null,
+    );
+    if (_activeTag == target) _activeTag = null;
+    notifyListeners();
+    await load();
+  }
+
+  /// Shared bulk relabel: walks active items, swaps [oldName] for [newName]
+  /// (or drops it when [newName] is null), normalizes/dedupes the remaining
+  /// labels, and persists only rows whose label list changed.
+  Future<void> _relabel({
+    required List<String> Function(ClipItem item) labelsOf,
+    required ClipItem Function(ClipItem item, List<String> labels) withLabels,
+    required String oldName,
+    required String? newName,
+  }) async {
+    for (final item in List<ClipItem>.from(_items)) {
+      if (item.isDeleted) continue;
+      final labels = labelsOf(item);
+      if (!labels.contains(oldName)) continue;
+      final mapped = labels
+          .map((label) => label == oldName ? (newName ?? label) : label)
+          .toList();
+      final kept = newName == null
+          ? mapped.where((label) => label != oldName).toList()
+          : mapped;
+      final nextLabels = normalizeCollectionNames(kept);
+      if (_sameLabels(labels, nextLabels)) continue;
+      await _repository.update(withLabels(item, nextLabels));
+    }
+  }
+
+  static bool _sameLabels(List<String> a, List<String> b) =>
+      a.length == b.length && a.every((e) => b.contains(e));
+
   /// Active highlights for an item, newest first.
   Future<List<Highlight>> listHighlights(String itemId) =>
       _repository.listHighlights(itemId);
