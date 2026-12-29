@@ -53,6 +53,16 @@ class _FakeLocalStore extends LocalStore {
       const [];
 }
 
+class _RecordingFtsLocal extends _FakeLocalStore {
+  final List<String> ftsQueries = [];
+
+  @override
+  Future<List<String>> searchFts(String query, {int limit = 50}) async {
+    ftsQueries.add(query);
+    return const [];
+  }
+}
+
 class _FakeRemote extends RemoteItemStore {
   @override
   Future<List<ClipItem>> fetchItems({int? sinceMs}) async => [];
@@ -899,5 +909,31 @@ void main() {
     await store.load();
 
     expect(store.categoryPaths, ['AI/架构', '设计/界面']);
+  });
+
+  test('debounce coalesces rapid typing so only the final query searches FTS',
+      () async {
+    final local = _RecordingFtsLocal();
+    await local.saveItems([_item('a1'), _item('a2')]);
+    final repo = _CountingRepository(local: local, remote: _FakeRemote());
+    final store = ClipStore(repository: repo);
+    await store.load();
+
+    // Rapid successive queries; each reschedules the debounce timer and
+    // cancels the previous one instead of letting it fire.
+    store.setQuery('a');
+    store.setQuery('ab');
+    store.setQuery('abc');
+
+    // Before the FTS debounce (250 ms) elapses, no local index search runs.
+    await Future.delayed(const Duration(milliseconds: 100));
+    expect(local.ftsQueries, isEmpty);
+
+    // Past the FTS debounce, only the final query reaches the local index;
+    // the intermediate timers were cancelled rather than firing.
+    await Future.delayed(const Duration(milliseconds: 220));
+    expect(local.ftsQueries, ['abc']);
+
+    store.dispose();
   });
 }
