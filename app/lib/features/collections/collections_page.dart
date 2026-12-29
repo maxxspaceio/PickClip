@@ -2,10 +2,45 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import '../../state/clip_store.dart';
 
-class CollectionsPage extends StatelessWidget {
+class CollectionsPage extends StatefulWidget {
   const CollectionsPage({super.key, required this.store});
 
   final ClipStore store;
+
+  /// Keeps labels whose name matches the trimmed query case-insensitively
+  /// (substring match). Empty query returns the input unchanged. Exposed for
+  /// unit testing alongside the page's list rendering.
+  static Map<String, int> filterByName(Map<String, int> counts, String query) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return counts;
+    final filtered = <String, int>{};
+    for (final entry in counts.entries) {
+      if (entry.key.toLowerCase().contains(q)) {
+        filtered[entry.key] = entry.value;
+      }
+    }
+    return filtered;
+  }
+
+  /// Keeps AI category paths matching the trimmed query case-insensitively
+  /// (substring match). Empty query returns the input unchanged.
+  static List<String> filterPaths(List<String> paths, String query) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return paths;
+    return paths
+        .where((p) => p.toLowerCase().contains(q))
+        .toList(growable: false);
+  }
+
+  @override
+  State<CollectionsPage> createState() => _CollectionsPageState();
+}
+
+class _CollectionsPageState extends State<CollectionsPage> {
+  final _controller = TextEditingController();
+  String _query = '';
+
+  ClipStore get store => widget.store;
 
   Future<void> _renameCollection(BuildContext context, String oldName) async {
     final controller = TextEditingController(text: oldName);
@@ -58,98 +93,139 @@ class CollectionsPage extends StatelessWidget {
   }
 
   @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('集合')),
       body: AnimatedBuilder(
         animation: store,
         builder: (context, _) {
-          final collections = store.collectionCounts.entries.toList()
+          final collections = CollectionsPage.filterByName(
+            store.collectionCounts,
+            _query,
+          ).entries.toList()
             ..sort((a, b) {
               final byCount = b.value.compareTo(a.value);
               return byCount != 0
                   ? byCount
                   : a.key.toLowerCase().compareTo(b.key.toLowerCase());
             });
-          final paths = store.categoryPaths;
-          if (collections.isEmpty && paths.isEmpty) {
-            return const Center(child: Text('暂无集合'));
-          }
-          return ListView(
+          final paths = CollectionsPage.filterPaths(store.categoryPaths, _query);
+          final hasAny = collections.isNotEmpty || paths.isNotEmpty;
+
+          return Column(
             children: [
-              if (collections.isNotEmpty) ...[
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
-                  child: Text('我的集合',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: TextField(
+                  controller: _controller,
+                  onChanged: (value) => setState(() => _query = value),
+                  decoration: InputDecoration(
+                    hintText: '搜索集合或分类名称...',
+                    prefixIcon: const Icon(Icons.search, size: 20),
+                    suffixIcon: _query.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: '清除搜索',
+                            icon: const Icon(Icons.clear, size: 18),
+                            onPressed: () {
+                              _controller.clear();
+                              setState(() => _query = '');
+                            },
+                          ),
+                    isDense: true,
+                    border: const OutlineInputBorder(),
+                  ),
                 ),
-                for (final entry in collections)
-                  ListTile(
-                    leading: const Icon(Icons.folder_outlined),
-                    title: Text(entry.key),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text('${entry.value}'),
-                        PopupMenuButton<String>(
-                          onSelected: (action) {
-                            if (action == 'rename') {
-                              _renameCollection(context, entry.key);
-                            } else if (action == 'delete') {
-                              _deleteCollection(context, entry.key);
-                            }
-                          },
-                          itemBuilder: (menuContext) => const [
-                            PopupMenuItem(
-                              value: 'rename',
-                              child: ListTile(
-                                leading: Icon(Icons.edit_outlined),
-                                title: Text('重命名'),
-                              ),
+              ),
+              Expanded(
+                child: !hasAny
+                    ? const Center(child: Text('无匹配集合'))
+                    : ListView(
+                        children: [
+                          if (collections.isNotEmpty) ...[
+                            const Padding(
+                              padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
+                              child: Text('我的集合',
+                                  style:
+                                      TextStyle(fontWeight: FontWeight.w600)),
                             ),
-                            PopupMenuItem(
-                              value: 'delete',
-                              child: ListTile(
-                                leading: Icon(Icons.delete_outline),
-                                title: Text('删除'),
+                            for (final entry in collections)
+                              ListTile(
+                                leading: const Icon(Icons.folder_outlined),
+                                title: Text(entry.key),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text('${entry.value}'),
+                                    PopupMenuButton<String>(
+                                      onSelected: (action) {
+                                        if (action == 'rename') {
+                                          _renameCollection(context, entry.key);
+                                        } else if (action == 'delete') {
+                                          _deleteCollection(context, entry.key);
+                                        }
+                                      },
+                                      itemBuilder: (menuContext) => const [
+                                        PopupMenuItem(
+                                          value: 'rename',
+                                          child: ListTile(
+                                            leading: Icon(Icons.edit_outlined),
+                                            title: Text('重命名'),
+                                          ),
+                                        ),
+                                        PopupMenuItem(
+                                          value: 'delete',
+                                          child: ListTile(
+                                            leading: Icon(Icons.delete_outline),
+                                            title: Text('删除'),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                                onTap: () {
+                                  // Tap the active collection again to clear the filter.
+                                  if (store.activeCollection == entry.key) {
+                                    store.setCollectionFilter(null);
+                                  } else {
+                                    store.setCollectionFilter(entry.key);
+                                  }
+                                  context.pop();
+                                },
                               ),
-                            ),
                           ],
-                        ),
-                      ],
-                    ),
-                    onTap: () {
-                      // Tap the active collection again to clear the filter.
-                      if (store.activeCollection == entry.key) {
-                        store.setCollectionFilter(null);
-                      } else {
-                        store.setCollectionFilter(entry.key);
-                      }
-                      context.pop();
-                    },
-                  ),
-              ],
-              if (paths.isNotEmpty) ...[
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
-                  child: Text('AI 分类',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
-                ),
-                for (final path in paths)
-                  ListTile(
-                    leading: const Icon(Icons.category_outlined),
-                    title: Text(path),
-                    onTap: () {
-                      // Tap the active category again to clear the filter.
-                      if (store.activeCategory == path) {
-                        store.setCategoryFilter(null);
-                      } else {
-                        store.setCategoryFilter(path);
-                      }
-                      context.pop();
-                    },
-                  ),
-              ],
+                          if (paths.isNotEmpty) ...[
+                            const Padding(
+                              padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
+                              child: Text('AI 分类',
+                                  style:
+                                      TextStyle(fontWeight: FontWeight.w600)),
+                            ),
+                            for (final path in paths)
+                              ListTile(
+                                leading: const Icon(Icons.category_outlined),
+                                title: Text(path),
+                                onTap: () {
+                                  // Tap the active category again to clear the filter.
+                                  if (store.activeCategory == path) {
+                                    store.setCategoryFilter(null);
+                                  } else {
+                                    store.setCategoryFilter(path);
+                                  }
+                                  context.pop();
+                                },
+                              ),
+                          ],
+                        ],
+                      ),
+              ),
             ],
           );
         },

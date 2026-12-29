@@ -2,10 +2,35 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import '../../state/clip_store.dart';
 
-class TagsPage extends StatelessWidget {
+class TagsPage extends StatefulWidget {
   const TagsPage({super.key, required this.store});
 
   final ClipStore store;
+
+  /// Keeps labels whose name matches the trimmed query case-insensitively
+  /// (substring match). Empty query returns the input unchanged. Exposed for
+  /// unit testing alongside the page's list rendering.
+  static Map<String, int> filterByName(Map<String, int> counts, String query) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return counts;
+    final filtered = <String, int>{};
+    for (final entry in counts.entries) {
+      if (entry.key.toLowerCase().contains(q)) {
+        filtered[entry.key] = entry.value;
+      }
+    }
+    return filtered;
+  }
+
+  @override
+  State<TagsPage> createState() => _TagsPageState();
+}
+
+class _TagsPageState extends State<TagsPage> {
+  final _controller = TextEditingController();
+  String _query = '';
+
+  ClipStore get store => widget.store;
 
   Future<void> _renameTag(BuildContext context, String oldTag) async {
     final controller = TextEditingController(text: oldTag);
@@ -58,72 +83,108 @@ class TagsPage extends StatelessWidget {
   }
 
   @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('标签')),
       body: AnimatedBuilder(
         animation: store,
         builder: (context, _) {
-          final entries = store.tagCounts.entries.toList()
+          final entries = TagsPage.filterByName(store.tagCounts, _query)
+              .entries
+              .toList()
             ..sort((a, b) {
               final byCount = b.value.compareTo(a.value);
               return byCount != 0
                   ? byCount
                   : a.key.toLowerCase().compareTo(b.key.toLowerCase());
             });
-          if (entries.isEmpty) {
-            return const Center(child: Text('暂无标签'));
-          }
-          return ListView.separated(
-            itemCount: entries.length,
-            itemBuilder: (context, i) {
-              final entry = entries[i];
-              return ListTile(
-                leading: const Icon(Icons.label_outline),
-                title: Text(entry.key),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text('${entry.value}'),
-                    PopupMenuButton<String>(
-                      onSelected: (action) {
-                        if (action == 'rename') {
-                          _renameTag(context, entry.key);
-                        } else if (action == 'delete') {
-                          _deleteTag(context, entry.key);
-                        }
-                      },
-                      itemBuilder: (menuContext) => const [
-                        PopupMenuItem(
-                          value: 'rename',
-                          child: ListTile(
-                            leading: Icon(Icons.edit_outlined),
-                            title: Text('重命名'),
+          return Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: TextField(
+                  controller: _controller,
+                  onChanged: (value) => setState(() => _query = value),
+                  decoration: InputDecoration(
+                    hintText: '搜索标签名称...',
+                    prefixIcon: const Icon(Icons.search, size: 20),
+                    suffixIcon: _query.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: '清除搜索',
+                            icon: const Icon(Icons.clear, size: 18),
+                            onPressed: () {
+                              _controller.clear();
+                              setState(() => _query = '');
+                            },
                           ),
-                        ),
-                        PopupMenuItem(
-                          value: 'delete',
-                          child: ListTile(
-                            leading: Icon(Icons.delete_outline),
-                            title: Text('删除'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+                    isDense: true,
+                    border: const OutlineInputBorder(),
+                  ),
                 ),
-                onTap: () {
-                  // Tap the active tag again to clear the filter.
-                  if (store.activeTag == entry.key) {
-                    store.setTagFilter(null);
-                  } else {
-                    store.setTagFilter(entry.key);
-                  }
-                  context.pop();
-                },
-              );
-            },
-            separatorBuilder: (_, _) => const Divider(height: 1),
+              ),
+              Expanded(
+                child: entries.isEmpty
+                    ? const Center(child: Text('无匹配标签'))
+                    : ListView.separated(
+                        itemCount: entries.length,
+                        itemBuilder: (context, i) {
+                          final entry = entries[i];
+                          return ListTile(
+                            leading: const Icon(Icons.label_outline),
+                            title: Text(entry.key),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text('${entry.value}'),
+                                PopupMenuButton<String>(
+                                  onSelected: (action) {
+                                    if (action == 'rename') {
+                                      _renameTag(context, entry.key);
+                                    } else if (action == 'delete') {
+                                      _deleteTag(context, entry.key);
+                                    }
+                                  },
+                                  itemBuilder: (menuContext) => const [
+                                    PopupMenuItem(
+                                      value: 'rename',
+                                      child: ListTile(
+                                        leading: Icon(Icons.edit_outlined),
+                                        title: Text('重命名'),
+                                      ),
+                                    ),
+                                    PopupMenuItem(
+                                      value: 'delete',
+                                      child: ListTile(
+                                        leading: Icon(Icons.delete_outline),
+                                        title: Text('删除'),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                            onTap: () {
+                              // Tap the active tag again to clear the filter.
+                              if (store.activeTag == entry.key) {
+                                store.setTagFilter(null);
+                              } else {
+                                store.setTagFilter(entry.key);
+                              }
+                              context.pop();
+                            },
+                          );
+                        },
+                        separatorBuilder: (_, _) => const Divider(height: 1),
+                      ),
+              ),
+            ],
           );
         },
       ),
