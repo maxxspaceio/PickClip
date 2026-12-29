@@ -47,8 +47,14 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
   /// "高亮选中" action.
   SelectedContent? _selectedContent;
 
-  /// Toggles between the rendered article and the raw source/Markdown view.
-  bool _showSource = false;
+  /// Body/source view flag kept per item id. The toggle state is isolated by
+  /// clip so switching entries never carries the previous clip's source-view
+  /// state onto another entry; an unseen entry defaults to the body view.
+  final Map<String, bool> _sourceViewByItem = {};
+
+  bool get _showSource => _sourceViewByItem[widget.itemId] ?? false;
+
+  set _showSource(bool value) => _sourceViewByItem[widget.itemId] = value;
 
   /// Scroll controller for the reader body; used to jump to a tapped
   /// highlight's located quote.
@@ -98,7 +104,8 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
       _highlights = [];
       _attachments = [];
       _selectedContent = null;
-      _showSource = false;
+      // The source/body flag is read per item id from [_sourceViewByItem], so
+      // it must not be reset here; each entry keeps its own isolated view.
       _prefillFromCache();
       _load();
     }

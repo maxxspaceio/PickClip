@@ -78,6 +78,35 @@ class _FakeLocalStore extends LocalStore {
   Future<List<String>> searchFts(String query, {int limit = 50}) async => const [];
 }
 
+/// Keeps one detail State mounted while swapping the selected item id, so
+/// [ItemDetailPage.didUpdateWidget] runs and per-item view state can be
+/// checked across an entry switch.
+class _DetailRouter extends StatefulWidget {
+  const _DetailRouter({required this.store, required this.itemId});
+
+  final ClipStore store;
+  final String itemId;
+
+  @override
+  State<_DetailRouter> createState() => _DetailRouterState();
+}
+
+class _DetailRouterState extends State<_DetailRouter> {
+  late String _id = widget.itemId;
+
+  void select(String id) => setState(() => _id = id);
+
+  @override
+  Widget build(BuildContext context) {
+    return ItemDetailPage(
+      key: const ValueKey('detail'),
+      store: widget.store,
+      itemId: _id,
+      embedded: true,
+    );
+  }
+}
+
 ClipItem _item() {
   final now = DateTime.now().toUtc();
   return ClipItem(
@@ -536,6 +565,67 @@ void main() {
     );
     expect(scrollView.key, isA<PageStorageKey<String>>());
     expect((scrollView.key as PageStorageKey<String>).value, 'reader-scroll-item-1');
+    store.dispose();
+  });
+
+  testWidgets('source/body view toggle is isolated per item and retained per '
+      'clip across switches', (tester) async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    final now = DateTime.now().toUtc();
+    await repo.add(ClipItem(
+      id: 'item-a',
+      userId: 'user-1',
+      canonicalUrl: 'https://example.com/a',
+      url: 'https://example.com/a',
+      title: '条目甲',
+      content: '甲条目专属正文内容 Alpha',
+      clippedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    ));
+    await repo.add(ClipItem(
+      id: 'item-b',
+      userId: 'user-1',
+      canonicalUrl: 'https://example.com/b',
+      url: 'https://example.com/b',
+      title: '条目乙',
+      content: '乙条目专属正文内容 Beta',
+      clippedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    ));
+    await store.load();
+
+    final router = _DetailRouter(store: store, itemId: 'item-a');
+    await tester.pumpWidget(MaterialApp(home: router));
+    await tester.pumpAndSettle();
+
+    // Entry A starts in the body view.
+    expect(find.text('查看源码'), findsOneWidget);
+    expect(find.text('返回正文'), findsNothing);
+
+    // Switch A to the source/raw view.
+    await tester.tap(find.text('查看源码'));
+    await tester.pumpAndSettle();
+    expect(find.text('返回正文'), findsOneWidget);
+    expect(find.text('查看源码'), findsNothing);
+    expect(find.text('甲条目专属正文内容 Alpha'), findsOneWidget);
+
+    // Switch to B: B defaults to the body view; A's source flag does not leak.
+    tester.state<_DetailRouterState>(find.byWidget(router)).select('item-b');
+    await tester.pumpAndSettle();
+    expect(find.text('查看源码'), findsOneWidget);
+    expect(find.text('返回正文'), findsNothing);
+    expect(find.text('乙条目专属正文内容 Beta'), findsOneWidget);
+
+    // Back to A: A retains its own source-view toggle.
+    tester.state<_DetailRouterState>(find.byWidget(router)).select('item-a');
+    await tester.pumpAndSettle();
+    expect(find.text('返回正文'), findsOneWidget);
+    expect(find.text('查看源码'), findsNothing);
+
     store.dispose();
   });
 }
