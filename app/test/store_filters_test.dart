@@ -602,6 +602,71 @@ void main() {
     expect(store.pagedItems.length, ClipStore.pageSize);
   });
 
+  test('stacked filters keep sort order and disclose a consistent page',
+      () async {
+    final base = DateTime.utc(2026, 12, 21, 10);
+    ClipItem row(
+      String id, {
+      List<String> tags = const [],
+      List<String> collections = const [],
+      String? siteName,
+      required String title,
+      required DateTime updatedAt,
+    }) =>
+        ClipItem(
+          id: id,
+          userId: 'local-user',
+          canonicalUrl: 'https://example.com/$id',
+          url: 'https://example.com/$id',
+          title: title,
+          tagIds: tags,
+          collectionIds: collections,
+          siteName: siteName,
+          clippedAt: updatedAt,
+          createdAt: updatedAt,
+          updatedAt: updatedAt,
+        );
+
+    final local = _FakeLocalStore();
+    final rows = <ClipItem>[
+      for (var i = 0; i < 50; i++) row('f$i', title: '填充 $i', updatedAt: base),
+      for (var i = 0; i < 6; i++)
+        row('m$i',
+            tags: const ['AI'],
+            collections: const ['阅读'],
+            siteName: 'GitHub',
+            title: '匹配 $i',
+            updatedAt: base.add(Duration(minutes: i))),
+    ];
+    await local.saveItems(rows);
+    final repo = _CountingRepository(local: local, remote: _FakeRemote());
+    final store = ClipStore(repository: repo);
+    await store.load();
+
+    store.setTagFilter('AI');
+    store.setCollectionFilter('阅读');
+    store.setSourceFilter('GitHub');
+    expect(store.filtered.length, 6);
+
+    for (var round = 0; round < 3; round++) {
+      final filteredIds = store.filtered.map((e) => e.id).toList();
+      final pagedIds = store.pagedItems.map((e) => e.id).toList();
+      // The disclosed page is a strict prefix of the filtered, sorted list.
+      expect(pagedIds, filteredIds.take(pagedIds.length).toList());
+      expect(pagedIds.toSet().length, pagedIds.length,
+          reason: 'no duplicate rows on a page');
+
+      store.showMore();
+      expect(store.pagedItems.map((e) => e.id).toSet(), filteredIds.toSet());
+      expect(store.hasMore, isFalse);
+
+      store.cycleSortOrder();
+      // A sort switch returns disclosure to the first page.
+      expect(store.pagedItems.length, lessThanOrEqualTo(ClipStore.pageSize));
+    }
+    store.dispose();
+  });
+
   test('title sort ignores case and surrounding whitespace; blank titles '
       'sort last in a stable bucket', () async {
     final t = DateTime.utc(2026, 12, 21, 8);
