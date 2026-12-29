@@ -439,7 +439,10 @@ class ClipStore extends ChangeNotifier {
     final current = await _repository.getById(itemId);
     if (current == null) return;
     await _repository.update(current.copyWith(
-      metadata: _mergeMetadata(current, const {'enrichmentPending': false}),
+      metadata: _mergeMetadata(current, const {
+        'enrichmentPending': false,
+        'enrichmentErrorDetail': '',
+      }),
     ));
     await _refreshLocal();
     notifyListeners();
@@ -673,10 +676,18 @@ class ClipStore extends ChangeNotifier {
           final current = await _repository.getById(itemId);
           if (current == null) return;
           // A cancelled job only clears the pending marker; it is not a
-          // terminal enrichment failure.
+          // terminal enrichment failure. A terminal failure records a short
+          // trimmed reason on the item so the detail survives a reload.
           final patch = error is TaskCancelledException
-              ? const {'enrichmentPending': false}
-              : const {'enrichmentPending': false, 'enrichmentError': true};
+              ? const {
+                  'enrichmentPending': false,
+                  'enrichmentErrorDetail': '',
+                }
+              : {
+                  'enrichmentPending': false,
+                  'enrichmentError': true,
+                  'enrichmentErrorDetail': _failureDetail(error),
+                };
           await _repository.update(current.copyWith(
             metadata: _mergeMetadata(current, patch),
           ));
@@ -698,6 +709,7 @@ class ClipStore extends ChangeNotifier {
         metadata: _mergeMetadata(item, const {
           'enrichmentPending': true,
           'enrichmentError': false,
+          'enrichmentErrorDetail': '',
         }),
       );
       await _repository.update(updated);
@@ -753,6 +765,18 @@ class ClipStore extends ChangeNotifier {
     return [item.title, item.excerpt ?? '', truncated]
         .where((e) => e.trim().isNotEmpty)
         .join('\n');
+  }
+
+  /// Maximum length retained for a persisted enrichment failure detail.
+  static const _maxErrorDetailLength = 200;
+
+  /// Trims and caps a thrown error into a short persisted failure reason.
+  String _failureDetail(Object error) {
+    final message = error.toString().trim();
+    if (message.isEmpty) return '';
+    return message.length <= _maxErrorDetailLength
+        ? message
+        : message.substring(0, _maxErrorDetailLength).trim();
   }
 
   /// Merges an enrichment status patch without dropping unrelated metadata

@@ -63,6 +63,14 @@ class ClipItem {
   /// True when background enrichment failed; the clip stays in the library.
   bool get enrichmentFailed => metadata['enrichmentError'] == true;
 
+  /// Short persisted reason for the last enrichment failure; empty when the
+  /// item has no retained failure detail. Survives a reload so the reader can
+  /// show why background processing failed without an in-memory queue record.
+  String get enrichmentErrorDetail {
+    final value = metadata['enrichmentErrorDetail'];
+    return value == null ? '' : value.toString().trim();
+  }
+
   factory ClipItem.fromRow(Map<String, dynamic> row) {
     return ClipItem(
       id: row['id'] as String,

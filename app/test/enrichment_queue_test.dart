@@ -285,11 +285,17 @@ void main() {
     final reloaded = saved.firstWhere((e) => e.id == item.id);
     expect(reloaded.enrichmentFailed, isTrue);
     expect(reloaded.enrichmentPending, isFalse);
+    // The failure reason persists on the item metadata and survives reload.
+    expect(reloaded.enrichmentErrorDetail, contains('organizer unavailable'));
 
     final retried = await store.retryFailedEnrichment();
     expect(retried, 1);
     expect(store.enrichmentFailedIds, isEmpty);
     expect(store.enrichmentFailureMessage('fail-1'), isNull);
+
+    final afterRetry = (await local.loadItems())
+        .firstWhere((e) => e.id == item.id);
+    expect(afterRetry.enrichmentErrorDetail, isEmpty);
 
     // Let the requeued job finish before disposing so its completion
     // callback does not notify a disposed store.
