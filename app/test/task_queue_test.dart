@@ -1,0 +1,101 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pickclip/services/background/task_queue.dart';
+
+void main() {
+  test('jobs run to completion and report succeeded count', () async {
+    final queue = TaskQueue(maxConcurrency: 2, maxRetries: 0);
+    var ran = 0;
+
+    await Future.wait([
+      queue.submit('a', () async => ran++),
+      queue.submit('b', () async => ran++),
+    ]);
+
+    expect(ran, 2);
+    expect(queue.succeededCount, 2);
+    expect(queue.failedCount, 0);
+    expect(queue.isIdle, isTrue);
+  });
+
+  test('concurrency limit keeps extra jobs pending until a slot frees',
+      () async {
+    final gate = Completer<void>();
+    final queue = TaskQueue(maxConcurrency: 1, maxRetries: 0);
+
+    final first = queue.submit('a', () => gate.future);
+    await Future.delayed(Duration.zero);
+    expect(queue.activeCount, 1);
+    expect(queue.pendingCount, 0);
+
+    final second = queue.submit('b', () async {});
+    await Future.delayed(Duration.zero);
+    expect(queue.pendingCount, 1);
+    expect(queue.activeCount, 1);
+
+    gate.complete();
+    await first;
+    await second;
+    expect(queue.isIdle, isTrue);
+  });
+
+  test('retry succeeds after transient failures within the retry budget',
+      () async {
+    var calls = 0;
+    final queue = TaskQueue(
+      maxConcurrency: 1,
+      maxRetries: 2,
+      retryDelay: Duration.zero,
+    );
+
+    await queue.submit('x', () async {
+      calls++;
+      if (calls <= 2) throw StateError('transient');
+    });
+
+    expect(calls, 3);
+    expect(queue.succeededCount, 1);
+    expect(queue.failedCount, 0);
+  });
+
+  test('final failure exhausts the retry budget and reports the error',
+      () async {
+    var calls = 0;
+    final queue = TaskQueue(
+      maxConcurrency: 1,
+      maxRetries: 1,
+      retryDelay: Duration.zero,
+    );
+
+    await expectLater(
+      queue.submit('y', () async {
+        calls++;
+        throw Exception('permanent');
+      }),
+      throwsException,
+    );
+
+    expect(calls, 2);
+    expect(queue.succeededCount, 0);
+    expect(queue.failedCount, 1);
+    expect(queue.isIdle, isTrue);
+  });
+
+  test('duplicate job ids are not enqueued twice', () async {
+    final gate = Completer<void>();
+    final queue = TaskQueue(maxConcurrency: 1, maxRetries: 0);
+
+    final first = queue.submit('dup', () => gate.future);
+    final second = queue.submit('dup', () async {});
+    await Future.delayed(Duration.zero);
+
+    expect(queue.activeCount, 1);
+    expect(queue.pendingCount, 0);
+
+    gate.complete();
+    await first;
+    await second;
+    expect(queue.isIdle, isTrue);
+  });
+}

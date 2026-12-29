@@ -18,6 +18,7 @@ import '../data/remote/supabase_client.dart';
 import '../data/remote/supabase_items_api.dart';
 import '../data/repositories/item_repository.dart';
 import '../data/sync/attachment_paths.dart';
+import '../services/background/task_queue.dart';
 import '../services/ai/ai_service.dart';
 import '../services/ai/embedding_provider.dart';
 import '../services/import_export/bookmark_importer.dart';
@@ -116,6 +117,7 @@ class ClipStore extends ChangeNotifier {
         _fetcher = fetcher,
         _remoteReloadDelay = remoteReloadDebounce ??
             const Duration(milliseconds: 500) {
+    _enrichQueue.onChanged = notifyListeners;
     _authSub = _auth.authStateChanges.listen((_) {
       if (!_loading) load();
     });
@@ -129,6 +131,7 @@ class ClipStore extends ChangeNotifier {
   final Exporter exporter;
   final BookmarkImporter bookmarkImporter;
   final Duration _remoteReloadDelay;
+  final TaskQueue _enrichQueue = TaskQueue();
 
   final _uuid = const Uuid();
   List<ClipItem> _items = [];
@@ -366,6 +369,12 @@ class ClipStore extends ChangeNotifier {
   Map<String, double> get semanticScore =>
       Map.unmodifiable(_semanticMatches);
 
+  /// Background enrichment queue visibility: jobs waiting to run, currently
+  /// running, and those that failed after the bounded retry budget.
+  int get enrichmentPendingCount => _enrichQueue.pendingCount;
+  int get enrichmentActiveCount => _enrichQueue.activeCount;
+  int get enrichmentFailedCount => _enrichQueue.failedCount;
+
   bool get isSignedIn => _auth.isSignedIn;
   String? get signedInEmail => _auth.email;
   Object? get lastSyncError => _repository.lastError;
@@ -553,7 +562,7 @@ class ClipStore extends ChangeNotifier {
     await _refreshLocal();
     notifyListeners();
 
-    unawaited(_enrichInBackground(item.id));
+    unawaited(_enqueueEnrichment(item.id));
     return item;
   }
 
@@ -578,47 +587,56 @@ class ClipStore extends ChangeNotifier {
     _ftsResults = [];
   }
 
-  /// Background enrichment: organize summary/tags, then embedding. Errors
-  /// are recorded on the item's metadata; the item stays in the library.
-  Future<void> _enrichInBackground(String itemId) async {
-    ClipItem? item = await _repository.getById(itemId);
-    if (item == null) return;
-    try {
-      final aiResult = await ai.organize(
-        title: item.title,
-        content: item.content ?? '',
-        siteName: item.siteName ?? '',
-      );
-      item = item.copyWith(
-        excerpt: aiResult.summary.isEmpty ? item.excerpt : aiResult.summary,
-        categoryPath: aiResult.categoryPath,
-        tagIds: aiResult.tags,
-        metadata: _mergeMetadata(item, const {'enrichmentPending': false}),
-      );
-      await _repository.update(item);
+  /// Submits the organize + embedding pipeline to the bounded background
+  /// queue. Final failures are recorded on the item's metadata; the item
+  /// stays in the library.
+  Future<void> _enqueueEnrichment(String itemId) {
+    return _enrichQueue
+        .submit(itemId, () => _enrichInBackground(itemId))
+        .catchError((Object error) async {
+          final current = await _repository.getById(itemId);
+          if (current != null) {
+            await _repository.update(current.copyWith(
+              metadata: _mergeMetadata(current, const {
+                'enrichmentPending': false,
+                'enrichmentError': true,
+              }),
+            ));
+          }
+        })
+        .whenComplete(() async {
+          await _refreshLocal();
+          notifyListeners();
+        });
+  }
 
-      final vector = await embedder.embed(_embeddingText(item));
-      if (vector.isNotEmpty && vector.length == Env.cloudEmbeddingDims) {
-        await _repository.upsertEmbedding(
-          itemId: item.id,
-          vector: vector,
-          model: Env.cloudEmbeddingModel,
-          dims: Env.cloudEmbeddingDims,
-        );
-      }
-    } catch (_) {
-      final current = await _repository.getById(itemId);
-      if (current != null) {
-        await _repository.update(current.copyWith(
-          metadata: _mergeMetadata(current, const {
-            'enrichmentPending': false,
-            'enrichmentError': true,
-          }),
-        ));
-      }
-    } finally {
-      await _refreshLocal();
-      notifyListeners();
+  /// Background enrichment: organize summary/tags, persist the item, then
+  /// produce the embedding vector. Errors propagate to the queue, which
+  /// retries within its bounded budget before reporting final failure.
+  Future<void> _enrichInBackground(String itemId) async {
+    final item = await _repository.getById(itemId);
+    if (item == null) return;
+    final aiResult = await ai.organize(
+      title: item.title,
+      content: item.content ?? '',
+      siteName: item.siteName ?? '',
+    );
+    final next = item.copyWith(
+      excerpt: aiResult.summary.isEmpty ? item.excerpt : aiResult.summary,
+      categoryPath: aiResult.categoryPath,
+      tagIds: aiResult.tags,
+      metadata: _mergeMetadata(item, const {'enrichmentPending': false}),
+    );
+    await _repository.update(next);
+
+    final vector = await embedder.embed(_embeddingText(next));
+    if (vector.isNotEmpty && vector.length == Env.cloudEmbeddingDims) {
+      await _repository.upsertEmbedding(
+        itemId: next.id,
+        vector: vector,
+        model: Env.cloudEmbeddingModel,
+        dims: Env.cloudEmbeddingDims,
+      );
     }
   }
 
