@@ -383,6 +383,42 @@ void main() {
     expect(store.filtered.map((e) => e.title), ['Alpha', 'Beta', 'Gamma']);
   });
 
+  test('sort cycle wraps source back to newest after all four orders',
+      () async {
+    final older = DateTime.utc(2026, 12, 20, 8);
+    final newer = DateTime.utc(2026, 12, 21, 8);
+    ClipItem named(String id, String title, DateTime updatedAt) => ClipItem(
+          id: id,
+          userId: 'local-user',
+          canonicalUrl: 'https://example.com/$id',
+          url: 'https://example.com/$id',
+          title: title,
+          clippedAt: updatedAt,
+          createdAt: updatedAt,
+          updatedAt: updatedAt,
+        );
+    final local = _FakeLocalStore();
+    await local.saveItems([
+      named('b', 'Beta', older),
+      named('a', 'Alpha', newer),
+    ]);
+    final repo = _CountingRepository(local: local, remote: _FakeRemote());
+    final store = ClipStore(repository: repo);
+    await store.load();
+
+    expect(store.sortOrder, SortOrder.newest);
+    store.cycleSortOrder();
+    expect(store.sortOrder, SortOrder.oldest);
+    store.cycleSortOrder();
+    expect(store.sortOrder, SortOrder.title);
+    store.cycleSortOrder();
+    expect(store.sortOrder, SortOrder.source);
+    // The fourth transition wraps source back to the default newest order.
+    store.cycleSortOrder();
+    expect(store.sortOrder, SortOrder.newest);
+    expect(store.filtered.map((e) => e.id).first, 'a');
+  });
+
   test('sort tie-breakers keep the order deterministic on equal dates',
       () async {
     final sameUpdated = DateTime.utc(2026, 12, 21, 8);
