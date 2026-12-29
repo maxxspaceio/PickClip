@@ -59,8 +59,10 @@ abstract class LocalStore {
     }
   }
 
-  /// Items changed strictly after [since] (UTC ms epoch), newest first. Used
-  /// by incremental sync; stores without a cursor table return the full list.
+  /// Items changed at or after [since] (UTC ms epoch), newest first. The
+  /// inclusive boundary replays same-ms rows; upsert-by-id and idempotent
+  /// merge keep the replay free of duplicates. Used by incremental sync;
+  /// stores without a cursor table return the full list.
   Future<List<ClipItem>> loadItemsChangedSince(int sinceMs) => loadItems();
 
   /// Highest `updated_at` (UTC ms epoch) currently cached, or 0 when empty.
@@ -472,7 +474,7 @@ class JsonLocalStore implements LocalStore {
   @override
   Future<List<ClipItem>> loadItemsChangedSince(int sinceMs) async {
     return (await loadItems())
-        .where((e) => e.updatedAt.millisecondsSinceEpoch > sinceMs)
+        .where((e) => e.updatedAt.millisecondsSinceEpoch >= sinceMs)
         .toList();
   }
 }

@@ -31,9 +31,11 @@ class SupabaseItemsApi implements RemoteItemStore {
   String get _userId => _client.auth.currentUser!.id;
 
   /// Pulls non-deleted items, flattening embedded tag / collection links.
-  /// When [sinceMs] is set, only rows updated after that cursor are returned
-  /// (incremental sync); the first sign-in / empty local cache still pulls
-  /// the full library.
+  /// When [sinceMs] is set, rows updated at or after that cursor are returned
+  /// (incremental sync). The inclusive boundary replays same-timestamp rows;
+  /// remote upsert-by-id and idempotent merge absorb the replay without
+  /// duplicates. The first sign-in / empty local cache still pulls the full
+  /// library.
   @override
   Future<List<ClipItem>> fetchItems({int? sinceMs}) async {
     final base = _client
@@ -45,7 +47,7 @@ class SupabaseItemsApi implements RemoteItemStore {
     final query = sinceMs == null
         ? base.order('updated_at', ascending: false)
         : base
-            .gt(
+            .gte(
               'updated_at',
               DateTime.fromMillisecondsSinceEpoch(sinceMs, isUtc: true)
                   .toIso8601String(),
@@ -72,7 +74,7 @@ class SupabaseItemsApi implements RemoteItemStore {
     final query = sinceMs == null
         ? base.order('updated_at', ascending: false)
         : base
-            .gt(
+            .gte(
               'updated_at',
               DateTime.fromMillisecondsSinceEpoch(sinceMs, isUtc: true)
                   .toIso8601String(),

@@ -193,9 +193,13 @@ class SqliteLocalStore implements LocalStore {
 
   @override
   Future<List<ClipItem>> loadItemsChangedSince(int sinceMs) async {
+    // Inclusive boundary: rows sharing the cursor millisecond are replayed.
+    // Upsert keys on id and the conflict merge is idempotent, so a repeated
+    // boundary row overwrites the existing copy instead of duplicating it;
+    // a strict `>` cursor could otherwise miss rows stamped the same ms.
     final rows = await _db.query(
       _table,
-      where: 'updated_at > ?',
+      where: 'updated_at >= ?',
       whereArgs: [sinceMs],
       orderBy: 'updated_at DESC',
     );

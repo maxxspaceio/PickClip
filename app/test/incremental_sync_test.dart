@@ -69,7 +69,7 @@ void main() {
       expect(await store.getItemById('missing'), isNull);
     });
 
-    test('changed-since cursor filters by updated_at and latest cursor tracks max',
+    test('changed-since cursor tracks max and filters rows below the gap',
         () async {
       final store = await openInMemory();
       final older = DateTime.utc(2026, 12, 20, 8);
@@ -80,10 +80,37 @@ void main() {
       final latest = await store.latestUpdatedAtMs();
       expect(latest, greaterThan(older.millisecondsSinceEpoch));
 
-      final changed = await store.loadItemsChangedSince(older.millisecondsSinceEpoch);
+      // Cursor between the two stamps: only the newer row qualifies.
+      final gap = older.millisecondsSinceEpoch + 1;
+      final changed = await store.loadItemsChangedSince(gap);
       final changedIds = changed.map((e) => e.id).toSet();
       expect(changedIds, contains('new'));
       expect(changedIds, isNot(contains('old')));
+    });
+
+    test('inclusive cursor replays rows stamped the same millisecond',
+        () async {
+      final store = await openInMemory();
+      final stamp = DateTime.utc(2026, 12, 21, 8, 0, 0, 500);
+      await store.upsert(_item('first', updatedAt: stamp));
+      await store.upsert(_item('second', updatedAt: stamp));
+
+      // Cursor equals the shared stamp (what latestUpdatedAtMs returns on a
+      // clean cache); the inclusive boundary must still return both rows.
+      final cursor = stamp.millisecondsSinceEpoch;
+      final changed = await store.loadItemsChangedSince(cursor);
+      final changedIds = changed.map((e) => e.id).toSet();
+
+      // Strict `>` would drop the second same-ms row; inclusive keeps both.
+      expect(changedIds, containsAll(['first', 'second']));
+
+      // Replaying the same rows a second time must not duplicate local rows.
+      await store.upsert(_item('first', updatedAt: stamp));
+      await store.upsert(_item('second', updatedAt: stamp));
+      final all = await store.loadItems();
+      final replay = all.where((e) => e.id == 'first' || e.id == 'second');
+      expect(replay.map((e) => e.id).toSet(), {'first', 'second'});
+      expect(replay.length, 2);
     });
 
     test('sync bases are read and written in batches', () async {
@@ -118,6 +145,21 @@ void main() {
 
       final cached = await local.loadItems();
       expect(cached.map((e) => e.id).toSet(), {'remote-1', 'remote-2'});
+    });
+
+    test('replaying an already-cached row across pulls keeps a single local copy',
+        () async {
+      final local = _FakeLocalStore();
+      final remote = _RecordingRemote(remoteItems: [_item('shared')]);
+      final repo = ItemRepository(local: local, remote: remote);
+
+      await repo.fetchChangedSinceLocalCursor();
+      // The remote replays the same row on the next incremental pull.
+      await repo.fetchChangedSinceLocalCursor();
+
+      final cached = await local.loadItems();
+      expect(cached.map((e) => e.id).toSet(), {'shared'});
+      expect(cached.length, 1);
     });
   });
 }
