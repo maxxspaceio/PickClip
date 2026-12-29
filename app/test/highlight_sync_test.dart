@@ -321,6 +321,21 @@ void main() {
       expect(remote.pushed.length, 1);
     });
 
+    test('syncHighlights skips highlights of local-only items', () async {
+      final local = _FakeLocalStore();
+      final remote = _FakeRemote();
+      final localOnly =
+          _item('offline').copyWith(metadata: const {'localOnly': true});
+      await local.saveItems([localOnly]);
+      await local.saveHighlight(_hl('h-offline', 'offline', '本地引文'));
+      final repo = ItemRepository(local: local, remote: remote);
+
+      final pushed = await repo.syncHighlights();
+
+      expect(pushed, 0);
+      expect(remote.pushed, isEmpty);
+    });
+
     test('deleteHighlight removes local and soft-deletes remote', () async {
       final local = _FakeLocalStore();
       final remote = _FakeRemote();

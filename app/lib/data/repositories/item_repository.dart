@@ -432,9 +432,14 @@ class ItemRepository {
         }
       }
 
-      // Backfill local-only highlights missing on the remote.
+      // Backfill local highlights missing on the remote. Highlights of a
+      // soft-deleted or local-only item stay local so no child rows are
+      // pushed for an item that never leaves the device.
       var pushed = 0;
+      final localItems = {for (final e in await _local.loadItems()) e.id: e};
       for (final h in localRows) {
+        final parent = localItems[h.itemId];
+        if (parent == null || parent.isDeleted || isLocalOnly(parent)) continue;
         if (!remoteIds.contains(h.id)) {
           await remote.upsertHighlight(h);
           pushed++;
@@ -544,8 +549,13 @@ class ItemRepository {
         }
       }
 
+      // Attachments of a soft-deleted or local-only item stay local; only
+      // uploaded rows for a synced parent are backfilled to the remote.
       var pushed = 0;
+      final localItems = {for (final e in await _local.loadItems()) e.id: e};
       for (final a in localRows) {
+        final parent = localItems[a.itemId];
+        if (parent == null || parent.isDeleted || isLocalOnly(parent)) continue;
         if (!remoteIds.contains(a.id) && a.isUploaded) {
           await remote.upsertAttachment(a);
           pushed++;

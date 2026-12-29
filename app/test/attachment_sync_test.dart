@@ -371,6 +371,21 @@ void main() {
       expect(remote.pushed.length, 1);
     });
 
+    test('syncAttachments skips attachments of local-only items', () async {
+      final local = _FakeLocalStore();
+      final remote = _FakeRemote();
+      final localOnly =
+          _item('offline').copyWith(metadata: const {'localOnly': true});
+      await local.saveItems([localOnly]);
+      await local.saveAttachment(_att('a-offline', 'offline', '本地.png'));
+      final repo = ItemRepository(local: local, remote: remote);
+
+      final pushed = await repo.syncAttachments();
+
+      expect(pushed, 0);
+      expect(remote.pushed, isEmpty);
+    });
+
     test('syncAttachments skips local-only placeholder rows', () async {
       final local = _FakeLocalStore();
       final remote = _FakeRemote()..uploadSupported = false;
