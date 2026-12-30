@@ -1265,7 +1265,7 @@ class ClipStore extends ChangeNotifier {
         skipped++;
         continue;
       }
-      final (entry, duplicate) = await _importQueue.submit(
+      final (entry, outcome) = await _importQueue.submit(
         canonicalUrl: item.canonicalUrl,
         title: item.title,
         sourceFile: sourceFile,
@@ -1277,7 +1277,10 @@ class ClipStore extends ChangeNotifier {
           ),
         ),
       );
-      if (!duplicate) entries.add(entry);
+      // Only records that actually ran in this import call — new entries or
+      // retained failures retried via resubmission — contribute to the
+      // per-file result. A queue-level duplicate was not executed here.
+      if (outcome != ImportSubmitOutcome.duplicate) entries.add(entry);
     }
     await _importQueue.drain();
     var added = 0;

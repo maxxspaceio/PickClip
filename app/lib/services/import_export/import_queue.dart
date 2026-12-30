@@ -60,6 +60,18 @@ class ImportEntry {
   };
 }
 
+/// Outcome of registering one record with [ImportQueue.submit].
+enum ImportSubmitOutcome {
+  /// A new entry was registered and scheduled for execution.
+  scheduled,
+
+  /// An active or already-succeeded entry was reused; no new run was started.
+  duplicate,
+
+  /// A retained failed/cancelled entry was reset and requeued.
+  retried,
+}
+
 /// A bounded, sequential-by-default queue for batch import records.
 ///
 /// Unlike [TaskQueue] (AI organization / embedding jobs), import entries are
@@ -133,9 +145,9 @@ class ImportQueue {
   /// Duplicate suppression: an entry with the same [ImportEntry.canonicalUrl]
   /// that is pending, running or already succeeded returns the existing entry
   /// and does not schedule a second task. A retained failed entry is reused
-  /// and requeued for another attempt. Returns the registered entry; the
-  /// second element reports whether this submission was a duplicate.
-  Future<(ImportEntry, bool)> submit({
+  /// and requeued for another attempt. Returns the registered entry and an
+  /// [ImportSubmitOutcome] describing whether a fresh run was scheduled.
+  Future<(ImportEntry, ImportSubmitOutcome)> submit({
     required String canonicalUrl,
     String? title,
     required String sourceFile,
@@ -150,14 +162,14 @@ class ImportQueue {
           existing.status == ImportEntryStatus.pending ||
           existing.status == ImportEntryStatus.running;
       if (active || existing.status == ImportEntryStatus.succeeded) {
-        return (existing, true);
+        return (existing, ImportSubmitOutcome.duplicate);
       }
       // Retry a retained failure or a cancelled entry on this resubmission.
       _resetForRun(existing);
       _tasks[canonicalUrl] = task;
       _pending.add(existing);
       _pump();
-      return (existing, true);
+      return (existing, ImportSubmitOutcome.retried);
     }
 
     final entry = ImportEntry(
@@ -173,7 +185,7 @@ class ImportQueue {
     _tasks[canonicalUrl] = task;
     _pending.add(entry);
     _pump();
-    return (entry, false);
+    return (entry, ImportSubmitOutcome.scheduled);
   }
 
   /// Moves pending entries onto a worker up to [maxConcurrency].

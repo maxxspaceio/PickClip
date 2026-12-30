@@ -11,7 +11,7 @@ void main() {
         final queue = ImportQueue();
         var runs = 0;
 
-        final (entry, duplicate) = await queue.submit(
+        final (entry, outcome) = await queue.submit(
           canonicalUrl: 'https://example.com/a',
           title: 'A',
           sourceFile: 'bookmarks.csv',
@@ -20,7 +20,7 @@ void main() {
         );
         await queue.drain();
 
-        expect(duplicate, isFalse);
+        expect(outcome, ImportSubmitOutcome.scheduled);
         expect(entry.status, ImportEntryStatus.succeeded);
         expect(runs, 1);
         expect(queue.succeededCount, 1);
@@ -35,13 +35,13 @@ void main() {
       var runs = 0;
 
       Future<void> task(ImportEntry _) async => runs++;
-      final (first, dup1) = await queue.submit(
+      final (first, outcome1) = await queue.submit(
         canonicalUrl: 'https://example.com/x',
         sourceFile: 'a.txt',
         sourceIndex: 0,
         task: task,
       );
-      final (second, dup2) = await queue.submit(
+      final (second, outcome2) = await queue.submit(
         canonicalUrl: 'https://example.com/x',
         sourceFile: 'b.txt',
         sourceIndex: 3,
@@ -49,8 +49,8 @@ void main() {
       );
       await queue.drain();
 
-      expect(dup1, isFalse);
-      expect(dup2, isTrue);
+      expect(outcome1, ImportSubmitOutcome.scheduled);
+      expect(outcome2, ImportSubmitOutcome.duplicate);
       expect(second, same(first));
       expect(runs, 1);
       expect(queue.totalCount, 1);

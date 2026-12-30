@@ -314,5 +314,36 @@ https://example.com/good/one,成功行''';
       expect(store.items.length, 2);
       expect(store.importFailedCount, 0);
     });
+
+    test('re-importing a retained failure counts the retry result and '
+        'reloads the library on success', () async {
+      final local = _FakeLocalStore();
+      final repo = _FlakyRepository(local);
+      final store = ClipStore(repository: repo);
+      await store.load();
+
+      const text = '''https://example.com/bad/one,失败行
+https://example.com/good/one,成功行''';
+      final first = await store.importFromText(text, fileName: 'links.txt');
+      expect(first.added, 1);
+      expect(first.failedItems, 1);
+      expect(store.items.length, 1);
+
+      // The same row is imported again (e.g. user re-picks the file) while the
+      // failed entry is still retained in the queue. The repository write now
+      // succeeds; the retry must be counted and the in-memory list refreshed.
+      final second = await store.importFromText(text, fileName: 'links.txt');
+
+      expect(second.parsed, 2);
+      expect(second.added, 1);
+      expect(second.skippedDuplicates, 1);
+      expect(second.failedItems, 0);
+      expect(store.items.length, 2);
+      expect(store.importFailedCount, 0);
+      expect(
+        store.items.any((e) => e.canonicalUrl.contains('/bad/')),
+        isTrue,
+      );
+    });
   });
 }
