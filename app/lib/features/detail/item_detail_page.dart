@@ -828,6 +828,55 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
   List<ReaderMetaEntry> _provenanceEntries(ClipItem item) =>
       ReaderMeta.provenanceEntries(item);
 
+  /// Pinned provenance / reading-metadata strip rendered above the scrollable
+  /// body. Kept outside the reader [SingleChildScrollView] so the source,
+  /// author, date, word count and reading-minute entries stay visible while
+  /// the article body scrolls; it mirrors the body's 720px reading column.
+  Widget _buildMetaHeader(ClipItem item) {
+    final entries = _provenanceEntries(item);
+    if (entries.isEmpty) return const SizedBox.shrink();
+    return Container(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.section,
+        AppSpacing.sm,
+        AppSpacing.section,
+        AppSpacing.sm,
+      ),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: AppColors.outlineVariant)),
+      ),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: Wrap(
+            spacing: AppSpacing.md,
+            runSpacing: AppSpacing.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              for (final entry in entries)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      entry.icon,
+                      size: 13,
+                      color: AppColors.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                    Text(
+                      entry.display,
+                      style: AppTextStyles.monoSm
+                          .copyWith(color: AppColors.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   /// Builds the YAML Frontmatter block shown at the end of the article.
   String _frontmatter(ClipItem item) {
     String quote(String? v) =>
@@ -1089,6 +1138,7 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
             : Column(
                 children: [
                   _buildReaderToolbar(item),
+                  _buildMetaHeader(item),
                   Expanded(
                     child: KeyedSubtree(
                       key: _scrollKey,
@@ -1117,35 +1167,6 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                                   tertiary: true,
                                 ),
                               const SizedBox(height: AppSpacing.xs),
-                              // Structured provenance / reading-metadata row
-                              Wrap(
-                                spacing: AppSpacing.md,
-                                runSpacing: AppSpacing.xs,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  for (final entry
-                                      in _provenanceEntries(item))
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          entry.icon,
-                                          size: 13,
-                                          color: AppColors.onSurfaceVariant,
-                                        ),
-                                        const SizedBox(width: AppSpacing.xs),
-                                        Text(
-                                          entry.display,
-                                          style: AppTextStyles.monoSm
-                                              .copyWith(
-                                            color: AppColors.onSurfaceVariant,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                ],
-                              ),
-                              const SizedBox(height: AppSpacing.md),
                               Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
