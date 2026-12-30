@@ -36,6 +36,45 @@ export function truncateSummary(content: string, max = 140): string {
   return normalized.slice(0, max).trimEnd() + '…';
 }
 
+/**
+ * Normalizes a tag list: trims each entry, drops blanks, and de-duplicates
+ * preserving the first spelling and the input order. Matching is
+ * case-insensitive so `AI` and `ai` collapse to a single tag, mirroring the
+ * Flutter store's label merge (`_mergeLabels` / `normalizeCollectionNames`).
+ */
+export function normalizeTagList(tags: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of tags) {
+    const name = raw.trim();
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(name);
+  }
+  return out;
+}
+
+/**
+ * Splits a free-text tag field on commas (`,，`), the Chinese enumeration
+ * mark `、` and semicolons (`;；`), then normalizes the result through
+ * [normalizeTagList]. Whitespace around each tag is trimmed and blanks are
+ * dropped; repeated tags collapse to the first spelling.
+ */
+export function parseTagsInput(input: string): string[] {
+  return normalizeTagList(input.split(/[,，、;；]/));
+}
+
+/**
+ * Merges AI-provided tags with manually entered tags. AI tags keep priority
+ * (their spelling and order come first); manual tags follow, with case-
+ * insensitive duplicate suppression across the two lists.
+ */
+export function mergeTags(aiTags: string[], manualTags: string[]): string[] {
+  return normalizeTagList([...aiTags, ...manualTags]);
+}
+
 /** 预览块的视图模型，供 popup.ts 直接填充 DOM。 */
 export interface PreviewModel {
   title: string;

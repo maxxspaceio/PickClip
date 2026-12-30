@@ -10,7 +10,13 @@ import type { PageExtract } from './content';
 import { PENDING_KEY } from './background';
 import { buildClipPayload } from './payload';
 import { chromeQueueStore, enqueue, flushQueue } from './queue';
-import { isBackendConfigured, clipButtonLabel, buildPreviewModel } from './popup-core';
+import {
+  isBackendConfigured,
+  clipButtonLabel,
+  buildPreviewModel,
+  parseTagsInput,
+  mergeTags,
+} from './popup-core';
 
 interface ExtensionConfig {
   supabaseUrl: string;
@@ -299,11 +305,8 @@ async function main(): Promise<void> {
       }
     }
 
-    const manualTags = ($('manual-tags') as HTMLInputElement).value
-      .split(/[,，、]/)
-      .map((t) => t.trim())
-      .filter(Boolean);
-    const allTags = [...new Set([...tags, ...manualTags])];
+    const manualTags = parseTagsInput(($('manual-tags') as HTMLInputElement).value);
+    const allTags = mergeTags(tags, manualTags);
     const enrichment = freshCfg.aiKey ? { summary, category } : null;
     const built = await buildClipPayload(page, allTags, enrichment, crypto.randomUUID());
     const queueStore = chromeQueueStore();
