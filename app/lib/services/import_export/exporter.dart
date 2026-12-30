@@ -10,8 +10,14 @@ import '../../data/models/clip_item.dart';
 
 /// Exports the local item library to portable open formats.
 class Exporter {
-  String toJson(List<ClipItem> items) =>
-      jsonEncode(items.map((e) => e.toRow()).toList());
+  String toJson(List<ClipItem> items) => jsonEncode(
+        items.map((e) {
+          final row = e.toRow()
+            ..['tags'] = e.tagIds
+            ..['collections'] = e.collectionIds;
+          return row;
+        }).toList(),
+      );
 
   String toMarkdown(List<ClipItem> items) {
     final buffer = StringBuffer('# PickClip Export\n\n');
@@ -37,7 +43,7 @@ class Exporter {
 
   String toCsv(List<ClipItem> items) {
     final rows = <String>[
-      'title,url,site,author,category,tags,clipped_at,excerpt',
+      'title,url,site,author,category,collections,tags,clipped_at,excerpt',
     ];
     String esc(String? v) =>
         '"${(v ?? '').replaceAll('"', '""')}"';
@@ -48,6 +54,7 @@ class Exporter {
         esc(e.siteName),
         esc(e.author),
         esc(e.categoryPath),
+        esc(e.collectionIds.join(';')),
         esc(e.tagIds.join(';')),
         esc(e.clippedAt.toIso8601String()),
         esc(e.excerpt),

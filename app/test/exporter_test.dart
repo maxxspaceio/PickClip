@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pickclip/data/models/clip_item.dart';
 import 'package:pickclip/services/import_export/exporter.dart';
@@ -10,6 +12,7 @@ ClipItem _item({
   String? excerpt = '摘要内容',
   String? content = '第一段正文。\n\n第二段正文。',
   List<String> tagIds = const ['AI'],
+  List<String> collectionIds = const ['阅读清单'],
 }) {
   final now = DateTime.utc(2026, 12, 15, 1, 0);
   return ClipItem(
@@ -23,6 +26,7 @@ ClipItem _item({
     excerpt: excerpt,
     content: content,
     tagIds: tagIds,
+    collectionIds: collectionIds,
     clippedAt: now,
     createdAt: now,
     updatedAt: now,
@@ -31,6 +35,23 @@ ClipItem _item({
 
 void main() {
   final exporter = Exporter();
+
+  group('Exporter backup formats', () {
+    test('JSON export preserves tags and collections', () {
+      final decoded = jsonDecode(exporter.toJson([_item()])) as List<dynamic>;
+      final restored = ClipItem.fromRow(
+        Map<String, dynamic>.from(decoded.first as Map<String, dynamic>),
+      );
+      expect(restored.tagIds, ['AI']);
+      expect(restored.collectionIds, ['阅读清单']);
+    });
+
+    test('CSV export includes a collections column', () {
+      final csv = exporter.toCsv([_item()]);
+      expect(csv, contains('collections'));
+      expect(csv, contains('阅读清单'));
+    });
+  });
 
   group('Exporter HTML archive', () {
     test('renders title link, metadata, excerpt and body', () {
