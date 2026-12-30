@@ -70,6 +70,24 @@ class _FakeEmbedder implements EmbeddingProvider {
   Future<List<double>> embed(String text) async => const [];
 }
 
+class _RecordingStore extends ClipStore {
+  _RecordingStore({
+    super.repository,
+    super.aiService,
+    super.embedder,
+  });
+
+  bool retryEnrichmentCalled = false;
+
+  @override
+  Future<int> retryFailedEnrichment() async {
+    retryEnrichmentCalled = true;
+    // Do not call super: the widget test only verifies the button wiring;
+    // requeue and retained-record lifecycle are covered at the store layer.
+    return 0;
+  }
+}
+
 ClipItem _seedPanelItem(String id) {
   final now = DateTime.utc(2026, 12, 21, 10);
   return ClipItem(
@@ -145,6 +163,41 @@ void main() {
     await tester.pump();
     expect(store.enrichmentFailedCount, 0);
     expect(find.text('清除失败'), findsNothing);
+
+    store.dispose();
+  });
+
+  testWidgets('retry button invokes the store retry action for enrichment '
+      'failures', (tester) async {
+    final local = _FakeLocalStore();
+    await local.saveItems([_seedPanelItem('panel-retry')]);
+    final store = _RecordingStore(
+      repository: ItemRepository(local: local),
+      aiService: AiService(provider: _ThrowingAiProvider()),
+      embedder: _FakeEmbedder(),
+    );
+    await store.load();
+
+    var elapsed = Duration.zero;
+    while (store.enrichmentFailedCount == 0 &&
+        elapsed < const Duration(seconds: 2)) {
+      await tester.pump(const Duration(milliseconds: 50));
+      elapsed += const Duration(milliseconds: 50);
+    }
+    expect(store.enrichmentFailedCount, 1);
+
+    await tester.pumpWidget(MaterialApp(home: SyncExportPage(store: store)));
+    await tester.pump();
+    expect(find.text('重试失败'), findsOneWidget);
+    expect(store.retryEnrichmentCalled, isFalse);
+
+    await tester.ensureVisible(find.text('重试失败'));
+    await tester.tap(find.text('重试失败'));
+    await tester.pump();
+
+    // The button delegates to the store's existing retry action; the retained
+    // record drop and requeue lifecycle are covered at the store layer.
+    expect(store.retryEnrichmentCalled, isTrue);
 
     store.dispose();
   });
