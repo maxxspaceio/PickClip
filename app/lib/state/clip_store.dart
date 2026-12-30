@@ -24,6 +24,7 @@ import '../services/ai/embedding_provider.dart';
 import '../services/import_export/bookmark_importer.dart';
 import '../services/import_export/exporter.dart';
 import '../services/import_export/import_queue.dart';
+import '../services/library/library_view_preferences.dart';
 import '../services/link_preview/link_fetcher.dart';
 import '../services/link_preview/link_metadata.dart';
 import '../services/link_preview/preview_outcome.dart';
@@ -126,8 +127,11 @@ class ClipStore extends ChangeNotifier {
     Exporter? exporter,
     BookmarkImporter? bookmarkImporter,
     LinkFetcher? fetcher,
+    LibraryViewPreferences? viewPreferences,
     Duration? remoteReloadDebounce,
   }) : _auth = auth ?? AuthService(),
+       // ignore: prefer_initializing_formals
+       _viewPreferences = viewPreferences,
        _repository =
            repository ?? ItemRepository(remote: ClipStore._defaultRemote()),
        ai = aiService ?? AiService(),
@@ -165,6 +169,9 @@ class ClipStore extends ChangeNotifier {
   /// Per-record queue for bulk imports: dedup by canonical URL, per-item
   /// failure retention, pending/running counters and explicit retry.
   final ImportQueue _importQueue = ImportQueue();
+
+  /// Persists the selected sort order and library filters across restarts.
+  final LibraryViewPreferences? _viewPreferences;
 
   final _uuid = const Uuid();
   List<ClipItem> _items = [];
@@ -422,6 +429,7 @@ class ClipStore extends ChangeNotifier {
     _activeTag = next;
     resetPaging();
     notifyListeners();
+    _persistViewPreferences();
   }
 
   /// Selects the collection used to narrow the home list; null clears it.
@@ -431,6 +439,7 @@ class ClipStore extends ChangeNotifier {
     _activeCollection = next;
     resetPaging();
     notifyListeners();
+    _persistViewPreferences();
   }
 
   /// Selects the AI category path used to narrow the home list; null clears
@@ -442,6 +451,7 @@ class ClipStore extends ChangeNotifier {
     _activeCategory = next;
     resetPaging();
     notifyListeners();
+    _persistViewPreferences();
   }
 
   /// Selects the source (site name / device source) used to narrow the
@@ -452,6 +462,7 @@ class ClipStore extends ChangeNotifier {
     _activeSource = next;
     resetPaging();
     notifyListeners();
+    _persistViewPreferences();
   }
 
   /// Selects the enrichment status used to narrow the home list; null
@@ -462,6 +473,7 @@ class ClipStore extends ChangeNotifier {
     _activeStatus = status;
     resetPaging();
     notifyListeners();
+    _persistViewPreferences();
   }
 
   /// Clears tag, collection, category, source and status filters.
@@ -480,6 +492,7 @@ class ClipStore extends ChangeNotifier {
     _activeStatus = null;
     resetPaging();
     notifyListeners();
+    _persistViewPreferences();
   }
 
   static String? _normalizeFilter(String? value) {
@@ -503,6 +516,7 @@ class ClipStore extends ChangeNotifier {
     };
     resetPaging();
     notifyListeners();
+    _persistViewPreferences();
   }
 
   /// Visible sync state for the title-bar badge.
@@ -663,6 +677,48 @@ class ClipStore extends ChangeNotifier {
   static SupabaseItemsApi? _defaultRemote() {
     final client = SupabaseClientHolder.client;
     return client == null ? null : SupabaseItemsApi(client);
+  }
+
+  /// Restores the last selected library sort order and filters. Safe to call
+  /// before [load]; malformed or unavailable preferences leave defaults.
+  Future<void> hydrateViewPreferences() async {
+    final preferences = _viewPreferences;
+    if (preferences == null) return;
+
+    final state = await preferences.load();
+    if (state == null || _disposed) return;
+
+    _sortOrder = SortOrder.values.firstWhere(
+      (order) => order.name == state.sortOrder,
+      orElse: () => SortOrder.newest,
+    );
+    _activeTag = state.tag;
+    _activeCollection = state.collection;
+    _activeCategory = state.category;
+    _activeSource = state.source;
+    for (final status in ItemStatusFilter.values) {
+      if (status.name == state.status) {
+        _activeStatus = status;
+        break;
+      }
+    }
+    resetPaging();
+    notifyListeners();
+  }
+
+  LibraryViewState _currentViewState() => LibraryViewState(
+        sortOrder: _sortOrder.name,
+        tag: _activeTag,
+        collection: _activeCollection,
+        category: _activeCategory,
+        source: _activeSource,
+        status: _activeStatus?.name,
+      );
+
+  void _persistViewPreferences() {
+    final preferences = _viewPreferences;
+    if (preferences == null) return;
+    unawaited(preferences.save(_currentViewState()));
   }
 
   Future<void> load() async {
