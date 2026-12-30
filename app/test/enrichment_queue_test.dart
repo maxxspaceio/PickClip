@@ -108,6 +108,15 @@ class _FakeEmbeddingProvider implements EmbeddingProvider {
   Future<List<double>> embed(String text) async => const [];
 }
 
+class _ThrowingEmbeddingProvider implements EmbeddingProvider {
+  @override
+  String get id => 'throwing-embed';
+
+  @override
+  Future<List<double>> embed(String text) async =>
+      throw FormatException('embedder unavailable');
+}
+
 class _EmptyAiProvider implements AiProvider {
   @override
   String get id => 'empty';
@@ -461,6 +470,45 @@ void main() {
     expect(reloaded.enrichmentPending, isFalse);
     expect(reloaded.enrichmentFailed, isFalse);
     // Empty embedding vector must not reach the remote upsert path.
+    expect(remote.embeddingUpserts, 0);
+    store.dispose();
+  });
+
+  test('embedding failure keeps the persisted AI result and does not mark '
+      'enrichment failed', () async {
+    final local = _FakeLocalStore();
+    final remote = _FakeRemote();
+    final item = _seed(
+      'embed-fail-1',
+      metadata: const {'enrichmentPending': true},
+    );
+    await local.saveItems([item]);
+
+    final store = ClipStore(
+      repository: ItemRepository(local: local, remote: remote),
+      aiService: AiService(provider: _FakeAiProvider()),
+      embedder: _ThrowingEmbeddingProvider(),
+    );
+    await store.load();
+    // Allow the detached enrichment job to run against the failing embedder.
+    await Future.delayed(const Duration(milliseconds: 30));
+
+    final saved = await local.loadItems();
+    final reloaded = saved.firstWhere((e) => e.id == item.id);
+
+    // AI organize result is persisted despite the vectorization failure.
+    expect(reloaded.excerpt, '测试摘要');
+    expect(reloaded.tagIds, ['测试']);
+    expect(reloaded.enrichmentPending, isFalse);
+    // The item is not reported as an enrichment failure; only an
+    // embedding-only detail is recorded for a later vector pass.
+    expect(reloaded.enrichmentFailed, isFalse);
+    expect(reloaded.enrichmentErrorDetail, isEmpty);
+    expect(reloaded.embeddingErrorDetail, contains('embedder unavailable'));
+    expect(store.enrichmentFailedCount, 0);
+    expect(store.enrichmentFailedIds, isEmpty);
+    // The throwing embedder never produced a vector, so nothing reached
+    // the remote embedding upsert.
     expect(remote.embeddingUpserts, 0);
     store.dispose();
   });
