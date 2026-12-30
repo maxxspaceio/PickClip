@@ -42,6 +42,7 @@ class BookmarkRecord {
     this.tags = const [],
     this.collections = const [],
     this.savedAt,
+    this.publishedAt,
   });
 
   final String url;
@@ -51,7 +52,21 @@ class BookmarkRecord {
   final String? siteName;
   final List<String> tags;
   final List<String> collections;
+
+  /// Time the bookmark was saved / clipped in the source service; maps to
+  /// [ClipItem.clippedAt] / [ClipItem.createdAt].
   final DateTime? savedAt;
+
+  /// Article publication date when the export exposes one separately from the
+  /// save time; maps to [ClipItem.publishedAt]. Null when absent.
+  final DateTime? publishedAt;
+}
+
+/// Pair returned by the JSON parser: parsed records and detected format.
+class _JsonParse {
+  const _JsonParse(this.records, this.format);
+  final List<BookmarkRecord> records;
+  final String format;
 }
 
 class BookmarkImporter {
@@ -70,37 +85,40 @@ class BookmarkImporter {
     if (trimmed.isEmpty) return const [];
 
     if (name.endsWith('.json') || _looksLikeJson(trimmed)) {
-      final records = _parseJson(trimmed);
-      return _toItems(records, userId);
+      final parsed = _parseJson(trimmed);
+      return _toItems(parsed.records, userId, sourceFormat: parsed.format);
     }
     if (name.endsWith('.html') || name.endsWith('.htm')) {
       final records = parseBookmarkHtml(trimmed);
-      return _toItems(records, userId);
+      return _toItems(records, userId, sourceFormat: 'netscape-html');
     }
     if (name.endsWith('.csv')) {
       final records = _parseCsvExport(trimmed);
-      return _toItems(records, userId);
+      return _toItems(records, userId, sourceFormat: 'csv');
     }
     final records = _parseUrlList(trimmed);
-    return _toItems(records, userId);
+    return _toItems(records, userId, sourceFormat: 'url-list');
+  }
+
+  /// Result of a JSON export parse: records plus the detected source format.
+  _JsonParse _parseJson(String text) {
+    final decoded = jsonDecode(text);
+    if (decoded is List) {
+      return _JsonParse(_parseRaindropArray(decoded), 'raindrop-json');
+    }
+    if (decoded is Map<String, dynamic>) {
+      final items = decoded['items'];
+      if (items is List) {
+        return _JsonParse(_parseRaindropArray(items), 'raindrop-json');
+      }
+      return _JsonParse(_parsePinboardMap(decoded), 'pinboard-json');
+    }
+    return const _JsonParse([], 'json');
   }
 
   // ---------------------------------------------------------------------------
   // JSON: Raindrop array export and Pinboard object export
   // ---------------------------------------------------------------------------
-
-  List<BookmarkRecord> _parseJson(String text) {
-    final decoded = jsonDecode(text);
-    if (decoded is List) return _parseRaindropArray(decoded);
-    if (decoded is Map<String, dynamic>) {
-      // Raindrop exports an object wrapping an `items` array; Pinboard exports
-      // a flat map keyed by URL.
-      final items = decoded['items'];
-      if (items is List) return _parseRaindropArray(items);
-      return _parsePinboardMap(decoded);
-    }
-    return const [];
-  }
 
   List<BookmarkRecord> _parseRaindropArray(List<dynamic> list) {
     final records = <BookmarkRecord>[];
@@ -117,6 +135,9 @@ class BookmarkImporter {
           ? _string(authorRaw['name'])
           : _string(authorRaw);
       final savedAt = _parseDate(raw['created'] ?? raw['createdAt'] ?? raw['added']);
+      final publishedAt = _parseDate(
+        raw['datePublished'] ?? raw['published'] ?? raw['publishedDate'] ?? raw['publicationDate'],
+      );
       records.add(BookmarkRecord(
         url: link,
         title: _string(raw['title']),
@@ -125,6 +146,7 @@ class BookmarkImporter {
         tags: tags,
         collections: collectionTitle == null ? const [] : [collectionTitle],
         savedAt: savedAt,
+        publishedAt: publishedAt,
       ));
     }
     return records;
@@ -247,6 +269,7 @@ class BookmarkImporter {
     var siteCol = -1;
     var authorCol = -1;
     var dateCol = -1;
+    var publishedCol = -1;
     var hasHeader = false;
 
     final firstRow = rows.first;
@@ -275,6 +298,9 @@ class BookmarkImporter {
           siteCol = i;
         } else if (h.contains('author') || h.contains('作者')) {
           authorCol = i;
+        } else if (h.contains('published') || h.contains('publish') ||
+            h.contains('发布') || h.contains('发表')) {
+          publishedCol = i;
         } else if (h.contains('time') || h.contains('date') || h.contains('saved')) {
           dateCol = i;
         }
@@ -301,6 +327,7 @@ class BookmarkImporter {
         tags: _splitTags(cell(tagsCol)),
         collections: folder.isEmpty ? const [] : [folder],
         savedAt: _parseDate(cell(dateCol)),
+        publishedAt: publishedCol >= 0 ? _parseDate(cell(publishedCol)) : null,
       ));
     }
     return records;
@@ -339,11 +366,16 @@ class BookmarkImporter {
   // Record → ClipItem
   // ---------------------------------------------------------------------------
 
-  List<ClipItem> _toItems(List<BookmarkRecord> records, String userId) {
+  List<ClipItem> _toItems(
+    List<BookmarkRecord> records,
+    String userId, {
+    required String sourceFormat,
+  }) {
     final now = DateTime.now().toUtc();
     return records.map((record) {
       final canonical = UrlNormalizer.canonicalize(record.url);
       final savedAt = record.savedAt?.toUtc() ?? now;
+      final publishedAt = record.publishedAt?.toUtc();
       final tags = _normalize(record.tags);
       final collections = _normalize(record.collections);
       return ClipItem(
@@ -357,12 +389,13 @@ class BookmarkImporter {
         siteName: _siteName(record.siteName, record.url),
         author: record.author,
         excerpt: record.excerpt?.trim().isEmpty == true ? null : record.excerpt?.trim(),
+        publishedAt: publishedAt,
         tagIds: tags,
         collectionIds: collections,
         clippedAt: savedAt,
         createdAt: savedAt,
         updatedAt: now,
-        metadata: const {'imported': true},
+        metadata: {'imported': true, 'sourceFormat': sourceFormat},
       );
     }).toList();
   }

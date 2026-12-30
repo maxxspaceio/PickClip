@@ -57,8 +57,37 @@ void main() {
       expect(items[1].author, '李四');
     });
 
-    test('skips non-http links and malformed rows', () {
-      final payload = jsonEncode([
+    test('maps article publication date separately from save date and records format', () {
+      final payload = jsonEncode({
+        'items': [
+          {
+            'link': 'https://example.com/a',
+            'title': '文章 A',
+            'created': '2026-12-01T08:30:00Z',
+            'datePublished': '2026-11-15T12:00:00Z',
+          },
+          {
+            'link': 'https://example.com/b',
+            'title': '文章 B',
+            'created': '2026-12-02T08:30:00Z',
+          },
+        ],
+      });
+      final items = importer.parse(payload, fileName: 'raindrop.json');
+      expect(items.length, 2);
+
+      final first = items[0];
+      // Save time stays on clippedAt/createdAt; publication date lands on
+      // publishedAt instead of being merged into the save timestamp.
+      expect(first.clippedAt.toIso8601String(), '2026-12-01T08:30:00.000Z');
+      expect(first.publishedAt!.toIso8601String(), '2026-11-15T12:00:00.000Z');
+      expect(first.metadata['sourceFormat'], 'raindrop-json');
+
+      final second = items[1];
+      expect(second.publishedAt, isNull);
+    });
+
+    test('skips non-http links and malformed rows', () {      final payload = jsonEncode([
         {'link': 'https://example.com/ok', 'title': 'OK'},
         {'link': 'javascript:alert(1)'},
         {'title': 'no link'},
@@ -86,6 +115,8 @@ void main() {
       expect(item.excerpt, '长备注');
       expect(item.tagIds, ['research', 'flutter']);
       expect(item.clippedAt.toIso8601String(), '2026-11-20T10:00:00.000Z');
+      expect(item.metadata['sourceFormat'], 'pinboard-json');
+      expect(item.publishedAt, isNull);
     });
   });
 
@@ -197,6 +228,15 @@ void main() {
       );
       expect(millis.single.clippedAt.year, 2024);
       expect(millis.single.clippedAt.millisecondsSinceEpoch, 1733049000000);
+    });
+
+    test('separates published column from saved timestamp in CSV', () {
+      final csv = 'url,title,time,published\n'
+          'https://example.com/a,文章 A,2026-12-01T08:30:00Z,2026-11-15T12:00:00Z';
+      final item = importer.parse(csv, fileName: 'data.csv').single;
+      expect(item.clippedAt.toIso8601String(), '2026-12-01T08:30:00.000Z');
+      expect(item.publishedAt!.toIso8601String(), '2026-11-15T12:00:00.000Z');
+      expect(item.metadata['sourceFormat'], 'csv');
     });
 
     test('keeps explicit source name and falls back to the URL host', () {
