@@ -28,11 +28,13 @@ class HttpLinkFetcher implements LinkFetcher {
     this.timeout = const Duration(seconds: 10),
     this.maxBytes = 512 * 1024,
     this.userAgent = 'PickClip/1.0',
+    this.acceptLanguage = 'zh-CN,zh;q=0.9,en;q=0.8',
   });
 
   final Duration timeout;
   final int maxBytes;
   final String userAgent;
+  final String acceptLanguage;
 
   @override
   Future<FetchedPage?> fetch(String url) async {
@@ -44,6 +46,11 @@ class HttpLinkFetcher implements LinkFetcher {
       client.connectionTimeout = timeout;
       final request = await client.getUrl(uri);
       request.headers.set(HttpHeaders.userAgentHeader, userAgent);
+      // Browser-like headers so ordinary blogs, news and doc sites serve the
+      // full HTML article instead of a bot/consent shell.
+      request.headers.set(HttpHeaders.acceptHeader,
+          'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8');
+      request.headers.set(HttpHeaders.acceptLanguageHeader, acceptLanguage);
       request.followRedirects = true;
       request.maxRedirects = 5;
 
@@ -73,7 +80,13 @@ class HttpLinkFetcher implements LinkFetcher {
       final finalUrl = response.redirects.isNotEmpty
           ? response.redirects.last.location.toString()
           : uri.toString();
-      return FetchedPage(finalUrl: finalUrl, html: html);
+      // The redirect location may itself be relative to the previous hop;
+      // resolve it against the current uri so relative assets on the final
+      // page resolve correctly after a chain of redirects.
+      final resolvedFinal = Uri.tryParse(finalUrl) == null
+          ? finalUrl
+          : uri.resolve(finalUrl).toString();
+      return FetchedPage(finalUrl: resolvedFinal, html: html);
     } catch (_) {
       return null;
     } finally {

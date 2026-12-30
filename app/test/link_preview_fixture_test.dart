@@ -376,6 +376,73 @@ void main() {
     expect(meta.hasContent, isTrue);
   });
 
+  test('JSON-LD @graph array and array author/headline/description parse', () {
+    const html = '''
+    <html>
+      <head>
+        <meta charset="utf-8">
+        <title>@graph 兜底页面标题</title>
+        <link rel="icon" href="/graph-icon.svg">
+        <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "WebSite",
+              "name": "示例站点"
+            },
+            {
+              "@type": "Article",
+              "headline": ["@graph 文章标题"],
+              "description": ["@graph 数组描述作为普通文章的兜底来源。"],
+              "author": [
+                { "@type": "Person", "name": "第一作者" },
+                { "@type": "Organization", "name": "编辑组" }
+              ],
+              "datePublished": ["2026-12-19T05:10:00Z"]
+            }
+          ]
+        }
+        </script>
+      </head>
+      <body><article><p>文章正文段落，用于确认 @graph 兜底不影响正文提取流程。</p></article></body>
+    </html>
+    ''';
+    final meta = LinkMetadata.parseHtml(html, baseUrl: 'https://blog.example.org/graph/7');
+
+    expect(meta.title, '@graph 文章标题');
+    expect(meta.author, '第一作者');
+    expect(meta.description, '@graph 数组描述作为普通文章的兜底来源。');
+    expect(meta.publishedAt, '2026-12-19T05:10:00Z');
+    expect(meta.favicon, 'https://blog.example.org/graph-icon.svg');
+    expect(meta.hasContent, isTrue);
+  });
+
+  test('microdata itemprop tags supply author, date, title and description fallback', () {
+    const html = '''
+    <html>
+      <head>
+        <meta charset="utf-8">
+        <title>微数据兜底页面标题</title>
+        <meta itemprop="headline" content="itemprop 标题兜底">
+        <meta itemprop="author" content="微数据作者">
+        <meta itemprop="description" content="itemprop 描述作为缺少 og 标签时的兜底。">
+        <meta itemprop="datePublished" content="2026-12-20T09:00:00Z">
+        <link rel="icon" href="/itemprop-icon.png">
+      </head>
+      <body><article><p>普通文章正文段落，没有 Open Graph，仅靠 microdata 暴露元数据。</p></article></body>
+    </html>
+    ''';
+    final meta = LinkMetadata.parseHtml(html, baseUrl: 'https://news.example.net/itemprop/3');
+
+    expect(meta.title, 'itemprop 标题兜底');
+    expect(meta.author, '微数据作者');
+    expect(meta.description, 'itemprop 描述作为缺少 og 标签时的兜底。');
+    expect(meta.publishedAt, '2026-12-20T09:00:00Z');
+    expect(meta.favicon, 'https://news.example.net/itemprop-icon.png');
+    expect(meta.hasContent, isTrue);
+  });
+
   test('malformed or empty HTML returns null-ish metadata without throwing', () {
     final empty = LinkMetadata.parseHtml('', baseUrl: 'https://example.com');
     expect(empty.title, isEmpty);

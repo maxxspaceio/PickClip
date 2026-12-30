@@ -158,3 +158,63 @@ test('parseHtmlPreview ignores malformed JSON-LD blocks without throwing', () =>
   assert.equal(preview.title, 'Malformed LD page');
   assert.ok(preview.content.includes('Body text'));
 });
+
+test('parseHtmlPreview parses JSON-LD @graph array and array author/headline', () => {
+  const html = `
+  <html><head>
+    <meta charset="utf-8">
+    <title>@graph fallback title</title>
+    <link rel="icon" href="/graph-icon.svg">
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        { "@type": "WebSite", "name": "Example Site" },
+        {
+          "@type": "Article",
+          "headline": ["@graph article headline"],
+          "description": ["@graph array description fallback for a plain article."],
+          "author": [
+            { "@type": "Person", "name": "First Author" },
+            { "@type": "Organization", "name": "Editorial Team" }
+          ],
+          "datePublished": ["2026-12-19T05:10:00Z"]
+        }
+      ]
+    }
+    </script>
+  </head>
+  <body><article><p>Article body paragraph so the main text region is extracted.</p></article></body>
+  </html>
+  `;
+  const preview = parseHtmlPreview(html, 'https://blog.example.org/graph/7');
+  assert.equal(preview.title, '@graph article headline');
+  assert.equal(preview.author, 'First Author');
+  assert.equal(preview.description, '@graph array description fallback for a plain article.');
+  assert.equal(preview.publishedAt, '2026-12-19T05:10:00Z');
+  assert.equal(preview.favicon, 'https://blog.example.org/graph-icon.svg');
+  assert.ok(preview.content.includes('Article body paragraph'));
+});
+
+test('parseHtmlPreview falls back to microdata itemprop tags for author, date, title and description', () => {
+  const html = `
+  <html><head>
+    <meta charset="utf-8">
+    <title>Microdata fallback title</title>
+    <meta itemprop="headline" content="itemprop headline fallback">
+    <meta itemprop="author" content="Microdata Author">
+    <meta itemprop="description" content="itemprop description when og tags are absent.">
+    <meta itemprop="datePublished" content="2026-12-20T09:00:00Z">
+    <link rel="icon" href="/itemprop-icon.png">
+  </head>
+  <body><article><p>Plain article paragraph with no Open Graph, only microdata metadata.</p></article></body>
+  </html>
+  `;
+  const preview = parseHtmlPreview(html, 'https://news.example.net/itemprop/3');
+  assert.equal(preview.title, 'itemprop headline fallback');
+  assert.equal(preview.author, 'Microdata Author');
+  assert.equal(preview.description, 'itemprop description when og tags are absent.');
+  assert.equal(preview.publishedAt, '2026-12-20T09:00:00Z');
+  assert.equal(preview.favicon, 'https://news.example.net/itemprop-icon.png');
+  assert.ok(preview.content.includes('Plain article paragraph'));
+});

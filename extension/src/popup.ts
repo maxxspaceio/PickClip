@@ -130,7 +130,12 @@ async function extractFromTab(): Promise<PageExtract | null> {
  */
 async function extractFromUrl(url: string): Promise<PageExtract | null> {
   try {
-    const res = await fetch(url, { headers: { Accept: 'text/html' } });
+    const res = await fetch(url, {
+      headers: {
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+      },
+    });
     if (!res.ok) return null;
     const html = await res.text();
     const preview = parseHtmlPreview(html, url);

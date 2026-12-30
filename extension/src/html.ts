@@ -60,6 +60,16 @@ function metaContent(html: string, names: string[]): string {
       if (content.trim()) return content;
     }
   }
+  // Microdata fallback: <meta itemprop="…"> on plain article pages.
+  META_TAG.lastIndex = 0;
+  while ((match = META_TAG.exec(html))) {
+    const tag = match[0];
+    const itemprop = attr(tag, 'itemprop').toLowerCase();
+    if (wanted.has(itemprop)) {
+      const content = attr(tag, 'content');
+      if (content.trim()) return content;
+    }
+  }
   return '';
 }
 
@@ -68,16 +78,50 @@ function jsonLd(html: string): Record<string, string> {
   const out: Record<string, string> = {};
   let match: RegExpExecArray | null;
   JSONLD_SCRIPT.lastIndex = 0;
-  const pick = (node: Record<string, unknown>, key: string): string | null => {
-    const value = node[key];
+
+  /** Display name for a string, Person/Organization object, or array of them. */
+  const pickAuthor = (value: unknown): string | null => {
     if (value == null) return null;
-    if (typeof value === 'string') return value;
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        const picked = pickAuthor(item);
+        if (picked) return picked;
+      }
+      return null;
+    }
+    if (typeof value === 'string') return value.trim() || null;
     if (typeof value === 'object' && value !== null) {
       const name = (value as Record<string, unknown>).name;
-      return typeof name === 'string' ? name : null;
+      return typeof name === 'string' && name.trim() ? name : null;
     }
     return null;
   };
+
+  /** Scalar string field, accepting a single value or a one-item list. */
+  const pickScalar = (value: unknown): string | null => {
+    if (value == null) return null;
+    if (Array.isArray(value)) return value.length ? pickScalar(value[0]) : null;
+    if (typeof value === 'string') return value.trim() || null;
+    return null;
+  };
+
+  const absorb = (node: Record<string, unknown>): void => {
+    const author = pickAuthor(node.author ?? node.creator);
+    if (author != null && out.author == null) out.author = author;
+    const datePublished = pickScalar(node.datePublished ?? node.dateCreated);
+    if (datePublished != null && out.datePublished == null) out.datePublished = datePublished;
+    const nodeHeadline = pickScalar(node.headline) ?? pickScalar(node.name);
+    // An explicit headline on a later article node overrides a website name
+    // picked from an earlier graph entry; name stays a last resort.
+    if (node.headline != null) {
+      out.headline = nodeHeadline ?? out.headline;
+    } else if (nodeHeadline != null && out.headline == null) {
+      out.headline = nodeHeadline;
+    }
+    const description = pickScalar(node.description);
+    if (description != null && out.description == null) out.description = description;
+  };
+
   while ((match = JSONLD_SCRIPT.exec(html))) {
     let decoded: unknown;
     try {
@@ -89,14 +133,13 @@ function jsonLd(html: string): Record<string, string> {
     for (const raw of nodes) {
       if (typeof raw !== 'object' || raw === null) continue;
       const node = raw as Record<string, unknown>;
-      const author = pick(node, 'author');
-      if (author != null && out.author == null) out.author = author;
-      const datePublished = pick(node, 'datePublished');
-      if (datePublished != null && out.datePublished == null) out.datePublished = datePublished;
-      const headline = pick(node, 'headline') ?? pick(node, 'name');
-      if (headline != null && out.headline == null) out.headline = headline;
-      const description = pick(node, 'description');
-      if (description != null && out.description == null) out.description = description;
+      const graph = node['@graph'];
+      if (Array.isArray(graph)) {
+        for (const entry of graph) {
+          if (typeof entry === 'object' && entry !== null) absorb(entry as Record<string, unknown>);
+        }
+      }
+      absorb(node);
     }
   }
   return out;
@@ -150,19 +193,19 @@ function extractMainText(html: string): string {
 export function parseHtmlPreview(html: string, baseUrl: string): PagePreview {
   const ld = jsonLd(html);
   const title =
-    metaContent(html, ['og:title', 'twitter:title']) ||
+    metaContent(html, ['og:title', 'twitter:title', 'title', 'headline']) ||
     ld.headline ||
     TITLE_TAG.exec(html)?.[1] ||
     '';
   const siteName = metaContent(html, ['og:site_name']) || siteNameFromUrl(baseUrl);
   const author =
-    metaContent(html, ['article:author', 'og:author', 'author', 'twitter:creator']) ||
+    metaContent(html, ['article:author', 'og:author', 'author', 'twitter:creator', 'dc.creator']) ||
     ld.author ||
     '';
   const description =
-    metaContent(html, ['og:description', 'description']) || ld.description || '';
+    metaContent(html, ['og:description', 'description', 'twitter:description']) || ld.description || '';
   const publishedAt =
-    metaContent(html, ['article:published_time', 'og:article:published_time', 'date', 'publishdate']) ||
+    metaContent(html, ['article:published_time', 'og:article:published_time', 'date', 'publishdate', 'article:published', 'dc.date', 'datepublished', 'datecreated']) ||
     ld.datePublished ||
     '';
 

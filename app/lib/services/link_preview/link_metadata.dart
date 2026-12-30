@@ -119,7 +119,7 @@ class _HtmlParser {
 
   LinkMetadata parse({SiteAdapter? adapter}) {
     final ld = _jsonLd();
-    final title = _firstMeta(['og:title', 'twitter:title'])
+    final title = _firstMeta(['og:title', 'twitter:title', 'title', 'headline'])
         .ifEmpty(ld['headline'] ?? '')
         .ifEmpty(_titleFromTag());
     final siteName =
@@ -129,14 +129,22 @@ class _HtmlParser {
       'og:author',
       'author',
       'twitter:creator',
+      'dc.creator',
     ]).ifEmpty(ld['author'] ?? '');
-    final description = _firstMeta(['og:description', 'description'])
-        .ifEmpty(ld['description'] ?? '');
+    final description = _firstMeta([
+      'og:description',
+      'description',
+      'twitter:description',
+    ]).ifEmpty(ld['description'] ?? '');
     final publishedAt = _firstMeta([
       'article:published_time',
       'og:article:published_time',
       'date',
       'publishdate',
+      'article:published',
+      'dc.date',
+      'datepublished',
+      'datecreated',
     ]).ifEmpty(ld['datePublished'] ?? '');
     final favicon = _faviconUrl();
     final content = _mainText();
@@ -172,6 +180,11 @@ class _HtmlParser {
   /// Reads the `content` attribute of the first `<meta>` whose `name` or
   /// `property` matches one of [names] (case-insensitive). Attribute values
   /// may use single or double quotes and extra whitespace around `=`.
+  ///
+  /// Microdata `<meta itemprop="…">` tags (e.g. `<meta itemprop="author">`,
+  /// `itemprop="datePublished"`) are scanned after the named meta tags so
+  /// plain article pages that emit only microdata still resolve author,
+  /// date, title and description.
   String _firstMeta(List<String> names) {
     final wanted = names.map((n) => n.toLowerCase()).toSet();
     for (final match in _metaTag.allMatches(html)) {
@@ -179,6 +192,15 @@ class _HtmlParser {
       final key = (_attr(tag, 'property').ifEmpty(_attr(tag, 'name')))
           .toLowerCase();
       if (wanted.contains(key)) {
+        final content = _attr(tag, 'content');
+        if (content.trim().isNotEmpty) return content;
+      }
+    }
+    // Microdata fallback: itemprop attribute on the same <meta> tag.
+    for (final match in _metaTag.allMatches(html)) {
+      final tag = match.group(0) ?? '';
+      final itemprop = _attr(tag, 'itemprop').toLowerCase();
+      if (wanted.contains(itemprop)) {
         final content = _attr(tag, 'content');
         if (content.trim().isNotEmpty) return content;
       }
@@ -200,21 +222,60 @@ class _HtmlParser {
   /// source for author, publication date, headline and description.
   /// Malformed JSON-LD blocks are skipped silently; missing fields stay
   /// absent so the caller can fall back to host/title heuristics.
+  ///
+  /// Supports the common shapes emitted by blogs, news and doc sites:
+  /// * a top-level `"@graph"` array whose entries each describe a node;
+  /// * author as an array of `Person` / `Organization` objects or names;
+  /// * `headline`, `description` and `datePublished` appearing as arrays.
   Map<String, String> _jsonLd() {
     String? author;
     String? datePublished;
     String? headline;
     String? description;
 
-    String? pickField(Map<dynamic, dynamic> node, String key) {
-      final value = node[key];
+    /// Extracts a display name from a JSON-LD node: a plain string, a
+    /// `Person`/`Organization` object's `name`, or the first entry of an
+    /// array of either. Nested arrays are flattened one level.
+    String? pickField(Object? value) {
       if (value == null) return null;
-      if (value is String) return value;
+      if (value is List) {
+        for (final item in value) {
+          final picked = pickField(item);
+          if (picked != null && picked.trim().isNotEmpty) return picked;
+        }
+        return null;
+      }
+      if (value is String) return value.trim().isEmpty ? null : value;
       if (value is Map) {
         final name = value['name'];
-        return name is String ? name : null;
+        if (name is String) return name.trim().isEmpty ? null : name;
+        return null;
       }
       return null;
+    }
+
+    /// Reads a scalar string field, accepting a single value or a one-item list.
+    String? pickScalar(Object? value) {
+      if (value == null) return null;
+      if (value is List) {
+        return value.isEmpty ? null : pickScalar(value.first);
+      }
+      if (value is String) return value.trim().isEmpty ? null : value;
+      return null;
+    }
+
+    void absorbNode(Map<dynamic, dynamic> node) {
+      author ??= pickField(node['author'] ?? node['creator']);
+      datePublished ??= pickScalar(node['datePublished'] ?? node['dateCreated']);
+      final nodeHeadline = pickScalar(node['headline']) ?? pickScalar(node['name']);
+      // An explicit `headline` on a later article node overrides a website
+      // `name` picked from an earlier graph entry; name stays a last resort.
+      if (node.containsKey('headline')) {
+        headline = nodeHeadline ?? headline;
+      } else {
+        headline ??= nodeHeadline;
+      }
+      description ??= pickScalar(node['description']);
     }
 
     for (final match in _jsonLdScript.allMatches(html)) {
@@ -228,18 +289,25 @@ class _HtmlParser {
       final nodes = decoded is List ? decoded : [decoded];
       for (final node in nodes) {
         if (node is! Map) continue;
-        author ??= pickField(node, 'author');
-        datePublished ??= pickField(node, 'datePublished');
-        headline ??= pickField(node, 'headline') ?? pickField(node, 'name');
-        description ??= pickField(node, 'description');
+        final graph = node['@graph'];
+        if (graph is List) {
+          for (final entry in graph) {
+            if (entry is Map) absorbNode(entry);
+          }
+        }
+        absorbNode(node);
       }
     }
 
     final result = <String, String>{};
-    if (author != null) result['author'] = author;
-    if (datePublished != null) result['datePublished'] = datePublished;
-    if (headline != null) result['headline'] = headline;
-    if (description != null) result['description'] = description;
+    final authorLocal = author;
+    if (authorLocal != null) result['author'] = authorLocal;
+    final datePublishedLocal = datePublished;
+    if (datePublishedLocal != null) result['datePublished'] = datePublishedLocal;
+    final headlineLocal = headline;
+    if (headlineLocal != null) result['headline'] = headlineLocal;
+    final descriptionLocal = description;
+    if (descriptionLocal != null) result['description'] = descriptionLocal;
     return result;
   }
 
