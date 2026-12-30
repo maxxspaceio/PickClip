@@ -192,6 +192,71 @@ void main() {
     store.dispose();
   });
 
+  testWidgets('empty result list shows no load-more footer', (tester) async {
+    final store = await _makeStore([]);
+    await store.load();
+
+    await tester.pumpWidget(MaterialApp(home: SearchPage(store: store)));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('加载更多'), findsNothing);
+    expect(find.text('0 条结果'), findsOneWidget);
+    store.dispose();
+  });
+
+  testWidgets('results below one page show no load-more footer', (tester) async {
+    final store = await _makeStore([
+      for (var i = 0; i < 12; i++) _item('u$i', title: '条目 $i'),
+    ]);
+    await store.load();
+
+    await tester.pumpWidget(MaterialApp(home: SearchPage(store: store)));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('加载更多'), findsNothing);
+    expect(find.text('12 条结果'), findsOneWidget);
+    store.dispose();
+  });
+
+  testWidgets('exactly one page of results shows no load-more footer',
+      (tester) async {
+    final store = await _makeStore([
+      for (var i = 0; i < 50; i++) _item('p$i', title: '条目 $i'),
+    ]);
+    await store.load();
+
+    await tester.pumpWidget(MaterialApp(home: SearchPage(store: store)));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('加载更多'), findsNothing);
+    expect(find.text('50 条结果'), findsOneWidget);
+    store.dispose();
+  });
+
+  testWidgets('deleting items below the disclosed count clamps the visible '
+      'subset', (tester) async {
+    final store = await _makeStore([
+      for (var i = 0; i < 60; i++) _item('d$i', title: '条目 $i'),
+    ]);
+    await store.load();
+
+    await tester.pumpWidget(MaterialApp(home: SearchPage(store: store)));
+    await tester.pumpAndSettle();
+    expect(find.text('加载更多（剩余 10 条）'), findsOneWidget);
+
+    // Remove enough rows that the remaining total drops under the first-page
+    // disclosure; the visible subset must clamp to the new total with no
+    // footer and no negative remainder.
+    for (var i = 25; i < 60; i++) {
+      await store.delete('d$i');
+    }
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('加载更多'), findsNothing);
+    expect(find.text('25 条结果'), findsOneWidget);
+    store.dispose();
+  });
+
   testWidgets('typing narrows results through the store query', (tester) async {
     final store = await _makeStore([
       _item('a', title: 'Agent 上下文管理'),
