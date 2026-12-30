@@ -87,7 +87,7 @@ class _HtmlParser {
   );
   static final _comment = RegExp(r'<!--.*?-->', dotAll: true);
   static final _droppedBlock = RegExp(
-    r'<(script|style|noscript|svg|template)\b[^>]*>.*?</\1>',
+    r'<(script|style|noscript|svg|template|header|footer|nav|aside|form)\b[^>]*>.*?</\1>',
     dotAll: true,
     caseSensitive: false,
   );

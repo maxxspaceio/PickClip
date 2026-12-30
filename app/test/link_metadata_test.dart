@@ -54,6 +54,28 @@ void main() {
     expect(meta.readingMinutes, greaterThanOrEqualTo(1));
   });
 
+  test('drops navigation, header, aside and footer from plain body extraction', () {
+    const html = '''
+    <html>
+      <head><title>页面框架测试</title></head>
+      <body>
+        <header>站点横幅 推广信息</header>
+        <nav>导航菜单 首页 关于我们</nav>
+        <aside>侧边推荐 相关阅读</aside>
+        <p>页面主体段落，保留框架辅助区域之外的正文内容。</p>
+        <footer>页脚版权信息 联系方式</footer>
+      </body>
+    </html>
+    ''';
+    final meta = LinkMetadata.parseHtml(html, baseUrl: 'https://example.com/frame/2');
+
+    expect(meta.content, contains('页面主体段落'));
+    expect(meta.content, isNot(contains('站点横幅')));
+    expect(meta.content, isNot(contains('导航菜单')));
+    expect(meta.content, isNot(contains('侧边推荐')));
+    expect(meta.content, isNot(contains('页脚版权信息')));
+  });
+
   test('falls back to title tag and host-derived site name', () {
     const html = '''
     <html>
