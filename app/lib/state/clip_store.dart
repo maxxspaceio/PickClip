@@ -94,6 +94,11 @@ enum SortOrder { newest, oldest, title, source }
 /// Visible sync state shown in the title-bar status badge.
 enum SyncStatus { synced, syncing, pending, failed }
 
+/// Item-level enrichment status used by the library status filter.
+/// [ready] means the item is neither awaiting organization nor retained as
+/// a failed enrichment job.
+enum ItemStatusFilter { pending, failed, ready }
+
 /// Application-level state: item library, search query, auth, AI and IO
 /// services.
 class ClipStore extends ChangeNotifier {
@@ -151,6 +156,10 @@ class ClipStore extends ChangeNotifier {
   /// top of the tag / collection filters.
   String? _activeSource;
 
+  /// Active enrichment-status filter, intersected with the label/source
+  /// filters; null leaves status unrestricted.
+  ItemStatusFilter? _activeStatus;
+
   /// Semantic hits from the last RPC search, itemId -> similarity.
   final Map<String, double> _semanticMatches = {};
   /// Local FTS5 hits from the last debounced search, in rank order.
@@ -173,15 +182,17 @@ class ClipStore extends ChangeNotifier {
   String? get activeCollection => _activeCollection;
   String? get activeCategory => _activeCategory;
   String? get activeSource => _activeSource;
+  ItemStatusFilter? get activeStatusFilter => _activeStatus;
 
-  /// True when any tag / collection / category / source filter is active;
-  /// lets the empty state distinguish "no match under filters" from an empty
-  /// library.
+  /// True when any tag / collection / category / source / status filter is
+  /// active; lets the empty state distinguish "no match under filters" from
+  /// an empty library.
   bool get hasActiveFilter =>
       _activeTag != null ||
       _activeCollection != null ||
       _activeCategory != null ||
-      _activeSource != null;
+      _activeSource != null ||
+      _activeStatus != null;
 
   List<ClipItem> get filtered {
     final cached = _filteredCache;
@@ -254,6 +265,19 @@ class ClipStore extends ChangeNotifier {
       result = result
           .where((e) => sourceLabel(e) == activeSource)
           .toList();
+    }
+    final status = _activeStatus;
+    if (status != null) {
+      result = result.where((e) {
+        switch (status) {
+          case ItemStatusFilter.pending:
+            return e.enrichmentPending;
+          case ItemStatusFilter.failed:
+            return e.enrichmentFailed;
+          case ItemStatusFilter.ready:
+            return !e.enrichmentPending && !e.enrichmentFailed;
+        }
+      }).toList();
     }
     return _sort(result);
   }
@@ -359,18 +383,30 @@ class ClipStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Clears tag, collection, category and source filters.
+  /// Selects the enrichment status used to narrow the home list; null
+  /// clears the status filter. It intersects with the tag / collection /
+  /// category / source filters rather than replacing them.
+  void setStatusFilter(ItemStatusFilter? status) {
+    if (_activeStatus == status) return;
+    _activeStatus = status;
+    resetPaging();
+    notifyListeners();
+  }
+
+  /// Clears tag, collection, category, source and status filters.
   void clearFilters() {
     if (_activeTag == null &&
         _activeCollection == null &&
         _activeCategory == null &&
-        _activeSource == null) {
+        _activeSource == null &&
+        _activeStatus == null) {
       return;
     }
     _activeTag = null;
     _activeCollection = null;
     _activeCategory = null;
     _activeSource = null;
+    _activeStatus = null;
     resetPaging();
     notifyListeners();
   }
