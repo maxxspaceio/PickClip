@@ -4,6 +4,7 @@ import 'package:pickclip/data/models/clip_item.dart';
 import 'package:pickclip/data/models/item_revision.dart';
 import 'package:pickclip/data/repositories/item_repository.dart';
 import 'package:pickclip/services/link_preview/link_fetcher.dart';
+import 'package:pickclip/services/link_preview/preview_outcome.dart';
 import 'package:pickclip/state/clip_store.dart';
 
 class _FakeLocalStore extends LocalStore {
@@ -87,5 +88,73 @@ void main() {
   test('previewLink returns null when fetcher cannot fetch the page', () async {
     final store = buildStore(_StubFetcher(null));
     expect(await store.previewLink('https://example.com'), isNull);
+  });
+
+  const metadataOnlyHtml = '''
+  <html>
+  <head>
+  <title>仅可读取标题的页面</title>
+  <meta property="og:site_name" content="登录墙站点">
+  </head>
+  <body></body>
+  </html>
+  ''';
+
+  test('previewLinkOutcome classifies an invalid URL', () async {
+    final store = buildStore(_StubFetcher(
+      const FetchedPage(finalUrl: 'https://example.com', html: _html),
+    ));
+    final outcome = await store.previewLinkOutcome('mailto:a@example.com');
+    expect(outcome.failed, isTrue);
+    expect(outcome.metadata, isNull);
+    expect(outcome.reason, PreviewFailureReason.invalidUrl);
+  });
+
+  test('previewLinkOutcome classifies a missing fetcher as unreachable', () async {
+    final store = ClipStore(repository: ItemRepository(local: _FakeLocalStore()));
+    final outcome = await store.previewLinkOutcome('https://example.com');
+    expect(outcome.failed, isTrue);
+    expect(outcome.reason, PreviewFailureReason.unreachable);
+  });
+
+  test('previewLinkOutcome classifies a null fetched page as unreachable', () async {
+    final store = buildStore(_StubFetcher(null));
+    final outcome = await store.previewLinkOutcome('https://example.com');
+    expect(outcome.failed, isTrue);
+    expect(outcome.reason, PreviewFailureReason.unreachable);
+  });
+
+  test('previewLinkOutcome classifies an empty decoded body', () async {
+    final store = buildStore(_StubFetcher(
+      const FetchedPage(finalUrl: 'https://example.com', html: '   '),
+    ));
+    final outcome = await store.previewLinkOutcome('https://example.com');
+    expect(outcome.failed, isTrue);
+    expect(outcome.reason, PreviewFailureReason.emptyBody);
+  });
+
+  test('previewLinkOutcome retains metadata on a body-less login-walled page',
+      () async {
+    final store = buildStore(_StubFetcher(
+      const FetchedPage(finalUrl: 'https://example.com/post/1', html: metadataOnlyHtml),
+    ));
+    final outcome = await store.previewLinkOutcome('https://example.com/post/1');
+    expect(outcome.hasMetadata, isTrue);
+    expect(outcome.failed, isFalse);
+    expect(outcome.hasBody, isFalse);
+    expect(outcome.reason, PreviewFailureReason.metadataOnly);
+    expect(outcome.metadata!.title, '仅可读取标题的页面');
+    expect(outcome.metadata!.siteName, '登录墙站点');
+  });
+
+  test('previewLinkOutcome reports a clean success with body text', () async {
+    final store = buildStore(_StubFetcher(
+      const FetchedPage(finalUrl: 'https://example.com/a/1', html: _html),
+    ));
+    final outcome = await store.previewLinkOutcome('example.com/a/1');
+    expect(outcome.failed, isFalse);
+    expect(outcome.reason, isNull);
+    expect(outcome.hasBody, isTrue);
+    expect(outcome.metadata, isNotNull);
   });
 }

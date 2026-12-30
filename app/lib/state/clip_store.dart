@@ -25,6 +25,7 @@ import '../services/import_export/bookmark_importer.dart';
 import '../services/import_export/exporter.dart';
 import '../services/link_preview/link_fetcher.dart';
 import '../services/link_preview/link_metadata.dart';
+import '../services/link_preview/preview_outcome.dart';
 import '../services/share/share_bridge.dart';
 import '../services/share/share_payload.dart';
 
@@ -686,17 +687,43 @@ class ClipStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Fetches [rawUrl] and parses its HTML into a classified outcome.
+  ///
+  /// Unlike [previewLink], the outcome keeps a [PreviewFailureReason] for the
+  /// stage that stopped the attempt, and retains recovered metadata on a
+  /// metadata-only (login-walled / client-rendered) page. All classification
+  /// uses local signals only; no network status or remote row is asserted.
+  Future<PreviewOutcome> previewLinkOutcome(String rawUrl) async {
+    final url = UrlNormalizer.validateUrl(rawUrl);
+    if (url == null) {
+      return const PreviewOutcome(reason: PreviewFailureReason.invalidUrl);
+    }
+    final fetcher = _fetcher;
+    if (fetcher == null) {
+      return const PreviewOutcome(reason: PreviewFailureReason.unreachable);
+    }
+    final page = await fetcher.fetch(url);
+    if (page == null) {
+      return const PreviewOutcome(reason: PreviewFailureReason.unreachable);
+    }
+    if (page.html.trim().isEmpty) {
+      return const PreviewOutcome(reason: PreviewFailureReason.emptyBody);
+    }
+    final meta = LinkMetadata.parseHtml(page.html, baseUrl: page.finalUrl);
+    if (!meta.hasContent) {
+      return PreviewOutcome(
+        metadata: meta,
+        reason: PreviewFailureReason.metadataOnly,
+      );
+    }
+    return PreviewOutcome(metadata: meta);
+  }
+
   /// Fetches [rawUrl] and parses its HTML into metadata. Returns null when
   /// the URL is invalid, no fetcher was injected, or the page could not be
   /// fetched; callers fall back to a manual / URL-only clip in that case.
-  Future<LinkMetadata?> previewLink(String rawUrl) async {
-    final url = UrlNormalizer.validateUrl(rawUrl);
-    final fetcher = _fetcher;
-    if (url == null || fetcher == null) return null;
-    final page = await fetcher.fetch(url);
-    if (page == null || page.html.trim().isEmpty) return null;
-    return LinkMetadata.parseHtml(page.html, baseUrl: page.finalUrl);
-  }
+  Future<LinkMetadata?> previewLink(String rawUrl) async =>
+      (await previewLinkOutcome(rawUrl)).metadata;
 
   Future<ClipItem> capture({
     required String url,
