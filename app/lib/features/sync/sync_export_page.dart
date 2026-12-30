@@ -475,6 +475,20 @@ class _SyncExportPageState extends State<SyncExportPage> {
                     const SizedBox(width: AppSpacing.sm),
                     TextButton.icon(
                       onPressed: () {
+                        final messenger = ScaffoldMessenger.of(context);
+                        store.retryFailedEnrichment().then((retried) {
+                          messenger.showSnackBar(
+                            SnackBar(
+                              content: Text('已重新排队 $retried 条整理任务'),
+                            ),
+                          );
+                        });
+                      },
+                      icon: const Icon(Icons.refresh_outlined, size: 18),
+                      label: const Text('重试失败'),
+                    ),
+                    TextButton.icon(
+                      onPressed: () {
                         final count = store.enrichmentFailedCount;
                         store.clearAllFailedEnrichment();
                         ScaffoldMessenger.of(context).showSnackBar(
