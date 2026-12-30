@@ -1219,6 +1219,35 @@ class ClipStore extends ChangeNotifier {
     await load();
   }
 
+  /// Adds a collection label to an item, keeping the existing links and
+  /// de-duplicating against the current list case-insensitively. A blank
+  /// label is ignored and an unknown item id is a no-op.
+  Future<void> addCollectionToItem(String itemId, String name) async {
+    final canonical = _canonicalLabel(name);
+    if (canonical == null) return;
+    final item = await _repository.getById(itemId);
+    if (item == null) return;
+    final merged = _mergeLabels(item.collectionIds, canonical);
+    if (_sameLabels(item.collectionIds, merged)) return;
+    await _repository.update(item.copyWith(collectionIds: merged));
+    await load();
+  }
+
+  /// Removes a collection link from an item; other collections and the item
+  /// itself are kept. A blank label or unknown item id is a no-op.
+  Future<void> removeCollectionFromItem(String itemId, String name) async {
+    final target = _canonicalLabel(name);
+    if (target == null) return;
+    final item = await _repository.getById(itemId);
+    if (item == null) return;
+    final next = normalizeCollectionNames(
+      item.collectionIds.where((c) => !_sameLabel(c, target)).toList(),
+    );
+    if (_sameLabels(item.collectionIds, next)) return;
+    await _repository.update(item.copyWith(collectionIds: next));
+    await load();
+  }
+
   /// Sets the tags attached to an item, persisting through the repository
   /// (tags are stored on the item row and synced remotely when signed in).
   Future<void> setItemTags(String itemId, List<String> tags) async {
@@ -1226,6 +1255,35 @@ class ClipStore extends ChangeNotifier {
     if (item == null) return;
     final normalized = normalizeCollectionNames(tags);
     await _repository.update(item.copyWith(tagIds: normalized));
+    await load();
+  }
+
+  /// Adds a tag to an item, keeping the existing links and de-duplicating
+  /// against the current list case-insensitively. A blank label is ignored
+  /// and an unknown item id is a no-op.
+  Future<void> addTagToItem(String itemId, String tag) async {
+    final canonical = _canonicalLabel(tag);
+    if (canonical == null) return;
+    final item = await _repository.getById(itemId);
+    if (item == null) return;
+    final merged = _mergeLabels(item.tagIds, canonical);
+    if (_sameLabels(item.tagIds, merged)) return;
+    await _repository.update(item.copyWith(tagIds: merged));
+    await load();
+  }
+
+  /// Removes a tag link from an item; other tags and the item itself are
+  /// kept. A blank label or unknown item id is a no-op.
+  Future<void> removeTagFromItem(String itemId, String tag) async {
+    final target = _canonicalLabel(tag);
+    if (target == null) return;
+    final item = await _repository.getById(itemId);
+    if (item == null) return;
+    final next = normalizeCollectionNames(
+      item.tagIds.where((t) => !_sameLabel(t, target)).toList(),
+    );
+    if (_sameLabels(item.tagIds, next)) return;
+    await _repository.update(item.copyWith(tagIds: next));
     await load();
   }
 
@@ -1323,6 +1381,27 @@ class ClipStore extends ChangeNotifier {
 
   static bool _sameLabels(List<String> a, List<String> b) =>
       a.length == b.length && a.every((e) => b.contains(e));
+
+  /// Trims a label and returns null for blank input; shared by tag and
+  /// collection create / remove flows.
+  static String? _canonicalLabel(String? name) {
+    final n = name?.trim();
+    return (n == null || n.isEmpty) ? null : n;
+  }
+
+  /// Adds [incoming] to [existing], treating labels equal case-insensitively
+  /// as duplicates; the first stored spelling and existing order are kept.
+  static List<String> _mergeLabels(List<String> existing, String incoming) {
+    final lower = existing.map((e) => e.toLowerCase()).toSet();
+    final base = lower.contains(incoming.toLowerCase())
+        ? existing
+        : [...existing, incoming];
+    return normalizeCollectionNames(base);
+  }
+
+  /// Case-insensitive label equality after trimming.
+  static bool _sameLabel(String a, String b) =>
+      a.trim().toLowerCase() == b.trim().toLowerCase();
 
   /// Active highlights for an item, newest first.
   Future<List<Highlight>> listHighlights(String itemId) =>
