@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pickclip/core/utils/clip_format.dart';
 import 'package:pickclip/data/local/local_store.dart';
@@ -230,6 +231,57 @@ void main() {
     store.dispose();
   });
 
+  testWidgets('copy-body button copies the flattened body and confirms',
+      (tester) async {
+    String? copied;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        final args = call.arguments as Map<dynamic, dynamic>;
+        copied = args['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    final now = DateTime.now().toUtc();
+    await repo.add(ClipItem(
+      id: 'copy-body-1',
+      userId: 'user-1',
+      canonicalUrl: 'https://example.com/body',
+      url: 'https://example.com/body',
+      title: '正文复制条目',
+      clippedAt: now,
+      createdAt: now,
+      updatedAt: now,
+      content: '第一段正文，介绍背景。\n\n第二段正文，展开细节。',
+    ));
+    await store.load();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ItemDetailPage(
+            store: store, itemId: 'copy-body-1', embedded: true),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byIcon(Icons.description_outlined), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.description_outlined));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('正文已复制'), findsOneWidget);
+    expect(
+      copied,
+      '第一段正文，介绍背景。\n\n第二段正文，展开细节。',
+    );
+    store.dispose();
+  });
+
   testWidgets('reader shows placeholder when the item has no body content',
       (tester) async {
     final local = _FakeLocalStore();
@@ -258,6 +310,7 @@ void main() {
 
     expect(find.text('暂无正文内容。'), findsOneWidget);
     expect(find.textContaining('阅读时长'), findsNothing);
+    expect(find.byIcon(Icons.description_outlined), findsNothing);
     store.dispose();
   });
 

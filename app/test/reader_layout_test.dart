@@ -78,4 +78,38 @@ void main() {
       expect(paragraphs.first.lead, 0);
     });
   });
+
+  group('ReaderLayout.plainText', () {
+    test('joins trimmed paragraphs with a blank line between them', () {
+      const content = '第一段正文，介绍背景。\n\n第二段正文，展开细节。\n\n';
+
+      expect(
+        ReaderLayout.plainText(content),
+        '第一段正文，介绍背景。\n\n第二段正文，展开细节。',
+      );
+    });
+
+    test('returns empty string for blank or whitespace-only content', () {
+      expect(ReaderLayout.plainText(''), '');
+      expect(ReaderLayout.plainText('   \n\t  \n '), '');
+    });
+
+    test('keeps single-line breaks in a body without blank lines', () {
+      const content = '第一行。\n第二行。\n第三行。';
+
+      expect(
+        ReaderLayout.plainText(content),
+        '第一行。\n\n第二行。\n\n第三行。',
+      );
+    });
+
+    test('trims leading indentation on each paragraph before joining', () {
+      const content = '   缩进的第一段。\n\n  缩进的第二段。';
+
+      expect(
+        ReaderLayout.plainText(content),
+        '缩进的第一段。\n\n缩进的第二段。',
+      );
+    });
+  });
 }
