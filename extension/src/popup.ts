@@ -9,13 +9,15 @@ import { callChat, buildClipPrompt, parseAiResult, type AiConfig } from './ai';
 import type { PageExtract } from './content';
 import { PENDING_KEY } from './background';
 import { buildClipPayload } from './payload';
-import { chromeQueueStore, enqueue, flushQueue } from './queue';
+import { chromeQueueStore, enqueue, flushQueue, listEntries, cancelEntry } from './queue';
 import {
   isBackendConfigured,
   clipButtonLabel,
   buildPreviewModel,
   parseTagsInput,
   mergeTags,
+  buildQueueEntryModel,
+  QUEUE_EMPTY_TEXT,
 } from './popup-core';
 
 interface ExtensionConfig {
@@ -175,6 +177,70 @@ function urlOnlyPage(url: string): PageExtract {
   };
 }
 
+/**
+ * Renders the offline queue list: title/URL, retry count and retained failure
+ * message per entry, with a cancel button per row; an empty queue shows a
+ * dedicated status message. Rebuilt after flush, enqueue and cancel so the
+ * panel always reflects the persisted store.
+ */
+async function renderQueue(): Promise<void> {
+  const store = chromeQueueStore();
+  const entries = await listEntries(store);
+  const models = entries.map(buildQueueEntryModel);
+
+  const list = $el('queue-list') as HTMLUListElement;
+  const empty = $el('queue-empty');
+  const count = $el('queue-count') as HTMLElement;
+  count.textContent = String(models.length);
+  list.replaceChildren();
+
+  if (models.length === 0) {
+    empty.textContent = QUEUE_EMPTY_TEXT;
+    empty.hidden = false;
+    list.hidden = true;
+    return;
+  }
+
+  empty.hidden = true;
+  list.hidden = false;
+  for (const model of models) {
+    const item = document.createElement('li');
+    item.className = 'queue-item';
+
+    const title = document.createElement('div');
+    title.className = 'queue-item-title';
+    title.textContent = model.title;
+
+    const url = document.createElement('div');
+    url.className = 'queue-item-url';
+    url.textContent = model.host ? `${model.host} · ${model.url}` : model.url;
+
+    const meta = document.createElement('div');
+    meta.className = 'queue-item-meta';
+    const retry = document.createElement('span');
+    retry.className = 'queue-retry';
+    retry.textContent = model.retryLabel;
+    meta.appendChild(retry);
+    if (model.hasError) {
+      const err = document.createElement('span');
+      err.className = 'queue-error';
+      err.textContent = model.error;
+      meta.appendChild(err);
+    }
+
+    const cancel = document.createElement('button');
+    cancel.className = 'queue-cancel';
+    cancel.textContent = '取消';
+    cancel.addEventListener('click', async () => {
+      await cancelEntry(store, model.id);
+      await renderQueue();
+    });
+
+    item.append(title, url, meta, cancel);
+    list.appendChild(item);
+  }
+}
+
 async function main(): Promise<void> {
   const cfg = await loadConfig();
   const storage = new ChromeStorage();
@@ -209,6 +275,8 @@ async function main(): Promise<void> {
     ($('login-panel') as HTMLDivElement).style.display = 'block';
     ($('clip-panel') as HTMLDivElement).style.display = 'none';
   }
+
+  await renderQueue();
 
   $('save-config').addEventListener('click', async () => {
     const next: ExtensionConfig = {
@@ -319,6 +387,7 @@ async function main(): Promise<void> {
     if (!client.getSession()) {
       // Signed out: stage in the persistent offline queue instead of dropping.
       await enqueue(queueStore, built.item, built.tags);
+      await renderQueue();
       setStatus('已加入离线队列，登录后自动同步', true);
       return;
     }
@@ -330,6 +399,7 @@ async function main(): Promise<void> {
     } catch (e) {
       // Network failure / remote rejection: keep the clip queued for retry.
       await enqueue(queueStore, built.item, built.tags);
+      await renderQueue();
       setStatus(`上传失败，已转入离线队列：${(e as Error).message}`, false);
     }
   });

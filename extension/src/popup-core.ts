@@ -6,6 +6,7 @@
  */
 import { validateHttpUrl, siteNameFromUrl } from './url';
 import type { PageExtract } from './content';
+import type { QueuedEntry } from './queue';
 
 /** 后端所需的最小配置字段。 */
 export interface BackendConfig {
@@ -106,5 +107,47 @@ export function buildPreviewModel(page: PageExtract, fallbackOnly: boolean): Pre
     wordCount: page.wordCount,
     readingMinutes: page.readingMinutes,
     fallbackOnly,
+  };
+}
+
+/** 离线队列表条目的视图模型，供 popup.ts 直接填充 DOM。 */
+export interface QueueEntryModel {
+  id: string;
+  title: string;
+  url: string;
+  host: string;
+  /** Number of failed flush attempts so far; 0 before the first failure. */
+  attempts: number;
+  /** Whether a retained failure message is present. */
+  hasError: boolean;
+  /** Trimmed most-recent failure message; empty when none. */
+  error: string;
+  /** Short retry / status label shown next to the entry. */
+  retryLabel: string;
+}
+
+/** Empty-queue status message shown when no entry is pending. */
+export const QUEUE_EMPTY_TEXT = '离线队列为空，暂无待同步条目。';
+
+/**
+ * Assembles a queue list model from a persisted [QueuedEntry]. Title falls
+ * back to the host, then the raw URL; the retry label distinguishes a fresh
+ * pending entry from one that has already failed at least once.
+ */
+export function buildQueueEntryModel(entry: QueuedEntry): QueueEntryModel {
+  const item = entry.item;
+  const host = item.site_name?.trim() || siteNameFromUrl(item.url);
+  const title = item.title.trim() || host || item.url;
+  const attempts = entry.attempts ?? 0;
+  const error = entry.error?.trim() ?? '';
+  return {
+    id: entry.id,
+    title,
+    url: item.url,
+    host,
+    attempts,
+    hasError: error.length > 0,
+    error,
+    retryLabel: attempts > 0 ? `重试 ${attempts} 次` : '待同步',
   };
 }

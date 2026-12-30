@@ -45,6 +45,12 @@
     <button id="clip-btn" class="primary big">剪藏当前页</button>
   </section>
 
+  <section id="queue-panel" class="panel">
+    <div class="queue-head">离线队列（<span id="queue-count">0</span>）</div>
+    <div id="queue-empty" class="queue-empty">离线队列为空，暂无待同步条目。</div>
+    <ul id="queue-list" class="queue-list" hidden></ul>
+  </section>
+
   <section class="panel config">
     <details>
       <summary>设置（Supabase / AI）</summary>

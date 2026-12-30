@@ -8,8 +8,37 @@ import {
   parseTagsInput,
   mergeTags,
   normalizeTagList,
+  buildQueueEntryModel,
+  QUEUE_EMPTY_TEXT,
 } from '../src/popup-core';
 import type { PageExtract } from '../src/content';
+import type { QueuedEntry } from '../src/queue';
+import type { ClipPayload } from '../src/supabase';
+
+function makeItem(overrides: Partial<ClipPayload> = {}): ClipPayload {
+  return {
+    id: 'q1',
+    canonical_url: 'https://example.com/article',
+    url: 'https://example.com/article',
+    title: '队列文章标题',
+    site_name: 'example.com',
+    clipped_at: '2026-12-21T01:00:00Z',
+    revision: 1,
+    device_source: 'extension',
+    ...overrides,
+  };
+}
+
+function makeEntry(overrides: Partial<QueuedEntry> = {}): QueuedEntry {
+  return {
+    id: 'q1',
+    item: makeItem(),
+    tags: [],
+    queuedAt: '2026-12-21T01:00:00Z',
+    dedupeKey: 'https://example.com/article::h1',
+    ...overrides,
+  };
+}
 
 function makePage(overrides: Partial<PageExtract> = {}): PageExtract {
   return {
@@ -104,4 +133,48 @@ test('mergeTags keeps AI tag order and spelling, suppressing manual case-insensi
 test('mergeTags drops blank manual tags and returns manual tags alone when AI list is empty', () => {
   assert.deepEqual(mergeTags([], ['  ', '前端', '前端']), ['前端']);
   assert.deepEqual(mergeTags(['阅读'], []), ['阅读']);
+});
+
+test('buildQueueEntryModel maps title, host, retry label and failure message', () => {
+  const model = buildQueueEntryModel(
+    makeEntry({ attempts: 2, error: '  network timeout  ' }),
+  );
+  assert.equal(model.id, 'q1');
+  assert.equal(model.title, '队列文章标题');
+  assert.equal(model.url, 'https://example.com/article');
+  assert.equal(model.host, 'example.com');
+  assert.equal(model.attempts, 2);
+  assert.equal(model.hasError, true);
+  assert.equal(model.error, 'network timeout');
+  assert.equal(model.retryLabel, '重试 2 次');
+});
+
+test('buildQueueEntryModel labels a fresh pending entry and falls title back to host then URL', () => {
+  const fresh = buildQueueEntryModel(makeEntry());
+  assert.equal(fresh.attempts, 0);
+  assert.equal(fresh.hasError, false);
+  assert.equal(fresh.error, '');
+  assert.equal(fresh.retryLabel, '待同步');
+
+  const noTitle = buildQueueEntryModel(
+    makeEntry({ item: makeItem({ title: '', site_name: '' }) }),
+  );
+  assert.equal(noTitle.host, 'example.com');
+  assert.equal(noTitle.title, 'example.com');
+
+  const bare = buildQueueEntryModel(
+    makeEntry({ item: makeItem({ title: '', site_name: '', url: 'https://bare.dev/x' }) }),
+  );
+  assert.equal(bare.host, 'bare.dev');
+  assert.equal(bare.title, 'bare.dev');
+
+  const unparseable = buildQueueEntryModel(
+    makeEntry({ item: makeItem({ title: '', site_name: '', url: 'not-a-url' }) }),
+  );
+  assert.equal(unparseable.host, '');
+  assert.equal(unparseable.title, 'not-a-url');
+});
+
+test('queue empty text is a non-empty status message', () => {
+  assert.ok(QUEUE_EMPTY_TEXT.trim().length > 0);
 });
