@@ -10,6 +10,7 @@ import '../../data/models/clip_item.dart';
 import '../../state/clip_store.dart';
 import '../collections/collections_page.dart';
 import '../detail/item_detail_page.dart';
+import '../detail/reader_meta.dart';
 import '../quick_panel/quick_panel.dart';
 import '../tags/tags_page.dart';
 
@@ -1066,7 +1067,7 @@ class _ClipCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final excerpt = item.excerpt?.trim() ?? '';
+    final excerpt = ReaderMeta.summaryExcerpt(item);
     final pending = item.enrichmentPending;
     final failed = item.enrichmentFailed;
     final errorDetail = failed ? item.enrichmentErrorDetail : '';

@@ -452,6 +452,7 @@ void main() {
       String? url,
       DateTime? publishedAt,
       String? content,
+      String? excerpt,
       int? wordCount,
       int? readingMinutes,
     }) {
@@ -464,6 +465,7 @@ void main() {
         title: '标题',
         siteName: siteName,
         author: author,
+        excerpt: excerpt,
         publishedAt: publishedAt,
         clippedAt: now,
         createdAt: now,
@@ -525,6 +527,51 @@ void main() {
       expect(ReaderMeta.excerptLines(null), isEmpty);
       expect(ReaderMeta.excerptLines('   \n\t '), isEmpty);
       expect(ReaderMeta.excerptLines('单行摘要'), ['单行摘要']);
+    });
+
+    test('summaryExcerpt prefers excerpt, falls back to first body paragraph',
+        () {
+      expect(
+        ReaderMeta.summaryExcerpt(metaItem(
+          excerpt: '已保存的 AI 概要。',
+          content: '第一段正文。\n\n第二段正文。',
+        )),
+        '已保存的 AI 概要。',
+      );
+      expect(
+        ReaderMeta.summaryExcerpt(metaItem(
+          content: '第一段正文。\n\n第二段正文。',
+        )),
+        '第一段正文。',
+      );
+      expect(ReaderMeta.summaryExcerpt(metaItem()), '');
+      expect(
+        ReaderMeta.summaryExcerpt(metaItem(content: '   ')),
+        '',
+      );
+    });
+
+    test('summaryExcerpt truncates a long body lead with an ellipsis', () {
+      final longBody = '正' * 200;
+      final summary = ReaderMeta.summaryExcerpt(
+        metaItem(content: longBody),
+        maxChars: 40,
+      );
+      expect(summary.length, 41);
+      expect(summary.endsWith('…'), isTrue);
+      expect(summary.startsWith('正' * 40), isTrue);
+      expect(summary.substring(0, 40), '正' * 40);
+    });
+
+    test('provenance values collapse internal line breaks to one space', () {
+      final entries = ReaderMeta.provenanceEntries(metaItem(
+        siteName: '掘金\n前端专栏',
+        author: '张\n三',
+      ));
+      final source = entries.firstWhere((e) => e.label == '来源');
+      final author = entries.firstWhere((e) => e.label == '作者');
+      expect(source.value, '掘金 前端专栏');
+      expect(author.value, '张 三');
     });
 
     test('frontmatter includes published_at when present and omits it otherwise',

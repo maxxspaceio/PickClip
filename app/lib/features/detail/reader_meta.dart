@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/utils/clip_format.dart';
 import '../../core/utils/url_normalizer.dart';
 import '../../data/models/clip_item.dart';
+import 'reader_layout.dart';
 
 /// One provenance / reading-metadata entry shown in the reader meta row.
 ///
@@ -65,13 +66,32 @@ class ReaderMeta {
     return (count / 400).ceil().clamp(1, 999);
   }
 
+  /// Collapses internal line breaks and runs of whitespace into one space so
+  /// a provenance value stays on a single meta row.
+  static String _oneLine(String value) =>
+      value.trim().replaceAll(RegExp(r'\s+'), ' ');
+
   /// Display name for the source provenance entry: the trimmed stored site
   /// name when present, otherwise the URL host with any `www.` prefix
   /// removed. Returns an empty string when neither can provide a value.
   static String sourceLabel(ClipItem item) {
-    final site = item.siteName?.trim() ?? '';
+    final site = _oneLine(item.siteName ?? '');
     if (site.isNotEmpty) return site;
     return UrlNormalizer.hostOf(item.url);
+  }
+
+  /// Summary / description text for list tiles and the reader card: the
+  /// trimmed AI excerpt when present, otherwise the first non-empty body
+  /// paragraph truncated to [maxChars]; empty when neither provides content.
+  static String summaryExcerpt(ClipItem item, {int maxChars = 160}) {
+    final excerpt = (item.excerpt ?? '').trim();
+    if (excerpt.isNotEmpty) return excerpt;
+
+    final paragraphs = ReaderLayout.split(item.content ?? '');
+    if (paragraphs.isEmpty) return '';
+    final lead = paragraphs.first.text;
+    if (lead.length <= maxChars) return lead;
+    return '${lead.substring(0, maxChars).trimRight()}…';
   }
 
   /// Non-empty trimmed lines of the AI excerpt/description, split on line
@@ -139,8 +159,8 @@ class ReaderMeta {
       ));
     }
 
-    final author = item.author?.trim();
-    if (author != null && author.isNotEmpty) {
+    final author = _oneLine(item.author ?? '');
+    if (author.isNotEmpty) {
       entries.add(ReaderMetaEntry(
         label: '作者',
         value: author,
