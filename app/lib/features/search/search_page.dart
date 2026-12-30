@@ -96,7 +96,9 @@ class _SearchPageState extends State<SearchPage> {
 
   void _loadMore() {
     if (!_hasMore || !mounted) return;
-    setState(() => _visibleCount += _pageSize);
+    setState(() {
+      _visibleCount = (_visibleCount + _pageSize).clamp(0, _totalCount);
+    });
   }
 
   /// Returns disclosure to the first page after query, mode or source filter
@@ -132,6 +134,12 @@ class _SearchPageState extends State<SearchPage> {
           final raw = store.filtered;
           final items = _hybrid ? raw : SearchPage.exactMatch(raw, store.query);
           _totalCount = items.length;
+          // A deleted or filtered-down list can shrink below the currently
+          // disclosed count; keep the visible subset inside the result bounds
+          // so the footer never computes a negative remainder.
+          if (_visibleCount > _totalCount) {
+            _visibleCount = _totalCount;
+          }
           final visibleItems = items.take(_visibleCount).toList();
           return SafeArea(
             child: Column(
@@ -413,8 +421,8 @@ class _ResultList extends StatelessWidget {
         rows.add(_ResultRow.card(item));
       }
     }
-    final hasMore = items.length < totalCount;
-    final remaining = totalCount - items.length;
+    final remaining = (totalCount - items.length).clamp(0, totalCount);
+    final hasMore = remaining > 0;
     return Column(
       children: [
         Expanded(
