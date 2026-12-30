@@ -1556,7 +1556,9 @@ class ClipStore extends ChangeNotifier {
       oldName: old,
       newName: next,
     );
-    if (_activeCollection == old) _activeCollection = next;
+    if (_activeCollection != null && _sameLabel(_activeCollection!, old)) {
+      _activeCollection = next;
+    }
     notifyListeners();
     await load();
   }
@@ -1572,7 +1574,10 @@ class ClipStore extends ChangeNotifier {
       oldName: target,
       newName: null,
     );
-    if (_activeCollection == target) _activeCollection = null;
+    if (_activeCollection != null &&
+        _sameLabel(_activeCollection!, target)) {
+      _activeCollection = null;
+    }
     notifyListeners();
     await load();
   }
@@ -1589,7 +1594,9 @@ class ClipStore extends ChangeNotifier {
       oldName: old,
       newName: next,
     );
-    if (_activeTag == old) _activeTag = next;
+    if (_activeTag != null && _sameLabel(_activeTag!, old)) {
+      _activeTag = next;
+    }
     notifyListeners();
     await load();
   }
@@ -1605,14 +1612,19 @@ class ClipStore extends ChangeNotifier {
       oldName: target,
       newName: null,
     );
-    if (_activeTag == target) _activeTag = null;
+    if (_activeTag != null && _sameLabel(_activeTag!, target)) {
+      _activeTag = null;
+    }
     notifyListeners();
     await load();
   }
 
   /// Shared bulk relabel: walks active items, swaps [oldName] for [newName]
   /// (or drops it when [newName] is null), normalizes/dedupes the remaining
-  /// labels, and persists only rows whose label list changed.
+  /// labels, and persists only rows whose label list changed. Matching and
+  /// dedupe are case/whitespace-insensitive, matching the filter, add and
+  /// merge paths, so a stored spelling such as "Work" is still relabeled when
+  /// the operation arrives as "work".
   Future<void> _relabel({
     required List<String> Function(ClipItem item) labelsOf,
     required ClipItem Function(ClipItem item, List<String> labels) withLabels,
@@ -1622,17 +1634,32 @@ class ClipStore extends ChangeNotifier {
     for (final item in List<ClipItem>.from(_items)) {
       if (item.isDeleted) continue;
       final labels = labelsOf(item);
-      if (!labels.contains(oldName)) continue;
-      final mapped = labels
-          .map((label) => label == oldName ? (newName ?? label) : label)
-          .toList();
-      final kept = newName == null
-          ? mapped.where((label) => label != oldName).toList()
-          : mapped;
-      final nextLabels = normalizeCollectionNames(kept);
+      if (!_hasLabel(labels, oldName)) continue;
+      final nextLabels = <String>[];
+      for (final label in labels) {
+        if (_sameLabel(label, oldName)) {
+          if (newName != null) {
+            // Fold the replacement in through the same case-insensitive
+            // merge used by add flows, so a collision with an existing
+            // spelling (e.g. "Work" vs "work") leaves one label.
+            _appendLabelCaseInsensitive(nextLabels, newName);
+          }
+          // Deletion: the matched label is dropped entirely.
+        } else {
+          _appendLabelCaseInsensitive(nextLabels, label);
+        }
+      }
       if (_sameLabels(labels, nextLabels)) continue;
       await _repository.update(withLabels(item, nextLabels));
     }
+  }
+
+  /// Appends [label] unless an existing entry matches case-insensitively
+  /// after trimming; the first stored spelling and order are preserved.
+  void _appendLabelCaseInsensitive(List<String> labels, String label) {
+    final canonical = _canonicalLabel(label);
+    if (canonical == null || _hasLabel(labels, canonical)) return;
+    labels.add(canonical);
   }
 
   static bool _sameLabels(List<String> a, List<String> b) =>

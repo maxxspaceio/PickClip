@@ -177,6 +177,46 @@ void main() {
     expect(local._rows['i4']?.tagIds, ['AI']);
   });
 
+  test('renameTag matches case/whitespace variants and follows a '
+      'case-variant filter', () async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    await local.saveItems([
+      tagItem('i1', ['AI', '设计']),
+      tagItem('i2', [' ai ']),
+    ]);
+    await store.load();
+    store.setTagFilter('ai');
+
+    await store.renameTag('AI', '智能');
+
+    expect(store.activeTag, '智能');
+    expect(store.tagCounts, {'智能': 2, '设计': 1});
+    expect((await repo.getById('i1'))?.tagIds, ['智能', '设计']);
+    expect((await repo.getById('i2'))?.tagIds, ['智能']);
+  });
+
+  test('deleteTag removes case/whitespace-variant links and clears the '
+      'matching filter', () async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    await local.saveItems([
+      tagItem('i1', ['AI', '设计']),
+      tagItem('i2', ['ai']),
+    ]);
+    await store.load();
+    store.setTagFilter('  AI ');
+
+    await store.deleteTag('ai');
+
+    expect(store.activeTag, isNull);
+    expect(store.tagCounts, {'设计': 1});
+    expect((await repo.getById('i1'))?.tagIds, ['设计']);
+    expect((await repo.getById('i2'))?.tagIds, isEmpty);
+  });
+
   test('blank or equal tag rename is a no-op', () async {
     final local = _FakeLocalStore();
     final repo = ItemRepository(local: local);

@@ -242,6 +242,68 @@ void main() {
     expect((await repo.getById('i1'))?.collectionIds, ['读书']);
   });
 
+  test('renameCollection matches case/whitespace variants and follows a '
+      'case-variant filter', () async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    await local.saveItems([
+      colItem('i1', ['Work', '工作']),
+      colItem('i2', ['Work ']),
+      colItem('i3', ['设计']),
+    ]);
+    await store.load();
+    // Filter spelling differs in case/whitespace from the stored labels.
+    store.setCollectionFilter('  work ');
+
+    await store.renameCollection('work', '阅读');
+
+    expect(store.activeCollection, '阅读');
+    expect(store.collectionCounts, {'阅读': 2, '工作': 1, '设计': 1});
+    expect((await repo.getById('i1'))?.collectionIds, ['阅读', '工作']);
+    expect((await repo.getById('i2'))?.collectionIds, ['阅读']);
+    expect((await repo.getById('i3'))?.collectionIds, ['设计']);
+  });
+
+  test('deleteCollection removes case/whitespace-variant links and clears '
+      'the matching filter', () async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    await local.saveItems([
+      colItem('i1', ['Work', '工作']),
+      colItem('i2', [' work ']),
+    ]);
+    await store.load();
+    store.setCollectionFilter('WORK');
+
+    await store.deleteCollection('work');
+
+    expect(store.activeCollection, isNull);
+    expect(store.collectionCounts, {'工作': 1});
+    expect((await repo.getById('i1'))?.collectionIds, ['工作']);
+    expect((await repo.getById('i2'))?.collectionIds, isEmpty);
+  });
+
+  test('renameCollection merges a case-variant collision into one label',
+      () async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    await local.saveItems([
+      colItem('i1', ['工作', 'Work']),
+      colItem('i2', ['读书', '阅读']),
+    ]);
+    await store.load();
+
+    await store.renameCollection('工作', 'Work');
+    await store.renameCollection('读书', ' 阅读 ');
+
+    expect(store.collectionCounts, {'Work': 1, '阅读': 1});
+    expect((await repo.getById('i1'))?.collectionIds, ['Work']);
+    expect((await repo.getById('i2'))?.collectionIds, ['阅读']);
+  });
+
   test('addCollectionToItem keeps existing links and de-duplicates case variants',
       () async {
     final local = _FakeLocalStore();
