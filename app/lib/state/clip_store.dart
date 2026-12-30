@@ -294,6 +294,9 @@ class ClipStore extends ChangeNotifier {
   /// or the underlying data reloads.
   void resetPaging() {
     if (_visibleCount != pageSize) _visibleCount = pageSize;
+    // Drop the disclosed prefix so the first page is rebuilt against the
+    // reset count even when the caller does not notify listeners afterward.
+    _pagedCache = null;
   }
 
   List<ClipItem> _applyFilters(List<ClipItem> source) {

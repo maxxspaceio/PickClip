@@ -762,6 +762,25 @@ void main() {
     expect(store.pagedItems.length, 55);
   });
 
+  test('resetPaging rebuilds the first disclosed page without notifying',
+      () async {
+    final local = _FakeLocalStore();
+    await local.saveItems([
+      for (var i = 0; i < 55; i++) _item('n$i'),
+    ]);
+    final repo = _CountingRepository(local: local, remote: _FakeRemote());
+    final store = ClipStore(repository: repo);
+    await store.load();
+
+    store.showMore();
+    expect(store.pagedItems.length, 55);
+
+    store.resetPaging();
+    expect(store.pagedItems.length, ClipStore.pageSize);
+    expect(store.hasMore, isTrue);
+    store.dispose();
+  });
+
   test('paged disclosure clamps to the remainder after deletion shrinks the '
       'library', () async {
     final local = _FakeLocalStore();
