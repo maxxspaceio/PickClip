@@ -207,6 +207,14 @@ class ClipStore extends ChangeNotifier {
 
   List<ClipItem> get items => List.unmodifiable(_items);
 
+  /// Locates a listed item by id, or null when it is no longer listed.
+  ClipItem? itemById(String id) {
+    for (final item in _items) {
+      if (item.id == id) return item;
+    }
+    return null;
+  }
+
   String? get activeTag => _activeTag;
   String? get activeCollection => _activeCollection;
   String? get activeCategory => _activeCategory;

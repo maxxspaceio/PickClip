@@ -366,6 +366,10 @@ class _SyncExportPageState extends State<SyncExportPage> {
             embeddingFailed > 0 && embeddingFailedIds.isNotEmpty
             ? store.embeddingFailureMessage(embeddingFailedIds.first)
             : null;
+        final enrichmentPending = store.enrichmentPendingIds;
+        final enrichmentActive = store.enrichmentActiveIds;
+        final embeddingPending = store.embeddingPendingIds;
+        final embeddingActive = store.embeddingActiveIds;
         final busy = pending + active > 0;
         final statusLabel = failed > 0
             ? '失败 $failed'
@@ -459,6 +463,46 @@ class _SyncExportPageState extends State<SyncExportPage> {
                   ),
                 ],
               ),
+              if (enrichmentPending.isNotEmpty ||
+                  enrichmentActive.isNotEmpty ||
+                  embeddingPending.isNotEmpty ||
+                  embeddingActive.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.sm),
+                for (final id in enrichmentPending.take(3))
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppSpacing.xs),
+                    child: _QueueJobRow(
+                      label: _queueJobLabel(id),
+                      active: false,
+                      onCancel: () => store.cancelEnrichment(id),
+                    ),
+                  ),
+                for (final id in enrichmentActive.take(3))
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppSpacing.xs),
+                    child: _QueueJobRow(
+                      label: _queueJobLabel(id),
+                      active: true,
+                    ),
+                  ),
+                for (final id in embeddingPending.take(3))
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppSpacing.xs),
+                    child: _QueueJobRow(
+                      label: _queueJobLabel(id),
+                      active: false,
+                      onCancel: () => store.cancelEmbedding(id),
+                    ),
+                  ),
+                for (final id in embeddingActive.take(3))
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppSpacing.xs),
+                    child: _QueueJobRow(
+                      label: _queueJobLabel(id),
+                      active: true,
+                    ),
+                  ),
+              ],
               if (failed > 0) ...[
                 const SizedBox(height: AppSpacing.sm),
                 Row(
@@ -538,6 +582,19 @@ class _SyncExportPageState extends State<SyncExportPage> {
         );
       },
     );
+  }
+
+  /// Readable label for a background queue job: the listed item's title,
+  /// its URL, or a short id when the item is no longer listed.
+  String _queueJobLabel(String id) {
+    final item = store.itemById(id);
+    if (item == null) {
+      return id.length <= 8 ? id : '${id.substring(0, 8)}…';
+    }
+    final title = item.title.trim();
+    if (title.isNotEmpty) return title;
+    final url = item.canonicalUrl.trim();
+    return url.isEmpty ? id : url;
   }
 
   Widget _buildImportCard() {
@@ -970,6 +1027,55 @@ class _QueueStat extends StatelessWidget {
             color: AppColors.onSurfaceVariant,
           ),
         ),
+      ],
+    );
+  }
+}
+
+/// One waiting or running background queue job row. Active jobs show a
+/// running marker only; waiting jobs expose a single cancel action.
+class _QueueJobRow extends StatelessWidget {
+  const _QueueJobRow({
+    required this.label,
+    required this.active,
+    this.onCancel,
+  });
+
+  final String label;
+  final bool active;
+  final VoidCallback? onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTextStyles.bodySm.copyWith(
+              color: AppColors.onSurfaceVariant,
+            ),
+          ),
+        ),
+        if (active)
+          Padding(
+            padding: const EdgeInsets.only(right: AppSpacing.sm),
+            child: Text(
+              '处理中',
+              style: AppTextStyles.bodySm.copyWith(
+                color: AppColors.onSurfaceVariant,
+              ),
+            ),
+          )
+        else
+          IconButton(
+            tooltip: '取消该记录',
+            onPressed: onCancel,
+            icon: const Icon(Icons.close, size: 18),
+            visualDensity: VisualDensity.compact,
+          ),
       ],
     );
   }

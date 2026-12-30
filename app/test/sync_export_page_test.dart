@@ -171,6 +171,59 @@ class _RecordingImportStore extends ClipStore {
   }
 }
 
+class _RecordingQueueStore extends ClipStore {
+  _RecordingQueueStore({super.repository});
+
+  bool enrichmentCancelled = false;
+  bool embeddingCancelled = false;
+  String? lastEnrichmentCancelId;
+  String? lastEmbeddingCancelId;
+
+  @override
+  List<String> get enrichmentPendingIds => ['enrich-wait'];
+
+  @override
+  List<String> get enrichmentActiveIds => ['enrich-run'];
+
+  @override
+  List<String> get embeddingPendingIds => ['embed-wait'];
+
+  @override
+  List<String> get embeddingActiveIds => ['embed-run'];
+
+  @override
+  bool cancelEnrichment(String itemId) {
+    enrichmentCancelled = true;
+    lastEnrichmentCancelId = itemId;
+    return true;
+  }
+
+  @override
+  bool cancelEmbedding(String itemId) {
+    embeddingCancelled = true;
+    lastEmbeddingCancelId = itemId;
+    return true;
+  }
+}
+
+class _GhostIdQueueStore extends ClipStore {
+  _GhostIdQueueStore(this.ghostId);
+
+  final String ghostId;
+
+  @override
+  List<String> get enrichmentPendingIds => [ghostId];
+
+  @override
+  List<String> get enrichmentActiveIds => const [];
+
+  @override
+  List<String> get embeddingPendingIds => const [];
+
+  @override
+  List<String> get embeddingActiveIds => const [];
+}
+
 ClipItem _seedPanelItem(String id) {
   final now = DateTime.utc(2026, 12, 21, 10);
   return ClipItem(
@@ -360,5 +413,95 @@ void main() {
     expect(store.clearImportCalled, isTrue);
 
     store.dispose();
+  });
+
+  testWidgets('queue panel lists pending and active jobs and delegates '
+      'pending cancel to the matching store queue', (tester) async {
+    final local = _FakeLocalStore();
+    final seeds = [
+      'enrich-wait',
+      'enrich-run',
+      'embed-wait',
+      'embed-run',
+    ].map(_seedPanelItem).toList();
+    await local.saveItems(seeds);
+    final store = _RecordingQueueStore(
+      repository: ItemRepository(local: local),
+    );
+    await store.load();
+
+    await tester.pumpWidget(MaterialApp(home: SyncExportPage(store: store)));
+    await tester.pump();
+
+    expect(find.text('文章 enrich-wait'), findsOneWidget);
+    expect(find.text('文章 enrich-run'), findsOneWidget);
+    expect(find.text('文章 embed-wait'), findsOneWidget);
+    expect(find.text('文章 embed-run'), findsOneWidget);
+    // Waiting jobs keep a cancel row; active jobs show a running marker only.
+    expect(find.byTooltip('取消该记录'), findsNWidgets(2));
+
+    final enrichRunRow = find
+        .ancestor(of: find.text('文章 enrich-run'), matching: find.byType(Row))
+        .first;
+    expect(
+      find.descendant(of: enrichRunRow, matching: find.text('处理中')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: enrichRunRow, matching: find.byTooltip('取消该记录')),
+      findsNothing,
+    );
+
+    final embedRunRow = find
+        .ancestor(of: find.text('文章 embed-run'), matching: find.byType(Row))
+        .first;
+    expect(
+      find.descendant(of: embedRunRow, matching: find.text('处理中')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: embedRunRow, matching: find.byTooltip('取消该记录')),
+      findsNothing,
+    );
+
+    await tester.ensureVisible(find.text('文章 enrich-wait'));
+    final enrichWaitRow = find
+        .ancestor(of: find.text('文章 enrich-wait'), matching: find.byType(Row))
+        .first;
+    await tester.tap(
+      find.descendant(of: enrichWaitRow, matching: find.byIcon(Icons.close)),
+    );
+    await tester.pump();
+    expect(store.enrichmentCancelled, isTrue);
+    expect(store.lastEnrichmentCancelId, 'enrich-wait');
+    expect(store.embeddingCancelled, isFalse);
+
+    await tester.ensureVisible(find.text('文章 embed-wait'));
+    final embedWaitRow = find
+        .ancestor(of: find.text('文章 embed-wait'), matching: find.byType(Row))
+        .first;
+    await tester.tap(
+      find.descendant(of: embedWaitRow, matching: find.byIcon(Icons.close)),
+    );
+    await tester.pump();
+    expect(store.embeddingCancelled, isTrue);
+    expect(store.lastEmbeddingCancelId, 'embed-wait');
+
+    store.dispose();
+  });
+
+  testWidgets('a missing listed queue job falls back to a short id label', (
+    tester,
+  ) async {
+    final ghost = 'ghost-abcdefghijkl';
+    final ghostStore = _GhostIdQueueStore(ghost);
+    await tester.pumpWidget(
+      MaterialApp(home: SyncExportPage(store: ghostStore)),
+    );
+    await tester.pump();
+
+    expect(find.text('${ghost.substring(0, 8)}…'), findsOneWidget);
+    expect(find.byTooltip('取消该记录'), findsOneWidget);
+    ghostStore.dispose();
   });
 }
