@@ -6,7 +6,8 @@ import 'package:pickclip/data/local/local_store.dart';
 import 'package:pickclip/data/models/clip_item.dart';
 import 'package:pickclip/data/models/item_revision.dart';
 import 'package:pickclip/data/remote/remote_item_store.dart';
-import 'package:pickclip/data/remote/supabase_items_api.dart' show SemanticMatch;
+import 'package:pickclip/data/remote/supabase_items_api.dart'
+    show SemanticMatch;
 import 'package:pickclip/data/repositories/item_repository.dart';
 import 'package:pickclip/services/ai/ai_provider.dart';
 import 'package:pickclip/services/ai/ai_result.dart';
@@ -74,8 +75,7 @@ class _FakeRemote extends RemoteItemStore {
     required List<double> queryEmbedding,
     int matchCount = 20,
     double minSimilarity = 0.35,
-  }) async =>
-      [];
+  }) async => [];
 
   @override
   Future<void> upsertRevision(ItemRevision revision) async {}
@@ -93,12 +93,11 @@ class _FakeAiProvider implements AiProvider {
     required String title,
     required String content,
     String? siteName,
-  }) async =>
-      const AiOrganizeResult(
-        summary: '测试摘要',
-        categoryPath: 'AI/测试',
-        tags: ['测试'],
-      );
+  }) async => const AiOrganizeResult(
+    summary: '测试摘要',
+    categoryPath: 'AI/测试',
+    tags: ['测试'],
+  );
 }
 
 class _FakeEmbeddingProvider implements EmbeddingProvider {
@@ -146,8 +145,7 @@ class _EmptyAiProvider implements AiProvider {
     required String title,
     required String content,
     String? siteName,
-  }) async =>
-      AiOrganizeResult.empty();
+  }) async => AiOrganizeResult.empty();
 }
 
 class _ThrowingAiProvider implements AiProvider {
@@ -159,8 +157,7 @@ class _ThrowingAiProvider implements AiProvider {
     required String title,
     required String content,
     String? siteName,
-  }) async =>
-      throw FormatException('organizer unavailable');
+  }) async => throw FormatException('organizer unavailable');
 }
 
 /// Throws on the first [throwCount] organize calls, then succeeds; lets a
@@ -206,8 +203,7 @@ class _HangingAiProvider implements AiProvider {
     required String title,
     required String content,
     String? siteName,
-  }) =>
-      gate.future;
+  }) => gate.future;
 }
 
 ClipItem _seed(
@@ -236,61 +232,65 @@ ClipItem _seed(
 }
 
 ClipStore _store(_FakeLocalStore local) => ClipStore(
-      repository: ItemRepository(local: local, remote: _FakeRemote()),
-      aiService: AiService(provider: _FakeAiProvider()),
-      embedder: _FakeEmbeddingProvider(),
-    );
+  repository: ItemRepository(local: local, remote: _FakeRemote()),
+  aiService: AiService(provider: _FakeAiProvider()),
+  embedder: _FakeEmbeddingProvider(),
+);
 
 void main() {
-  test('load() re-enqueues an item left pending by a previous session',
-      () async {
-    final local = _FakeLocalStore();
-    final item = _seed(
-      'pending-1',
-      metadata: const {'enrichmentPending': true},
-    );
-    await local.saveItems([item]);
+  test(
+    'load() re-enqueues an item left pending by a previous session',
+    () async {
+      final local = _FakeLocalStore();
+      final item = _seed(
+        'pending-1',
+        metadata: const {'enrichmentPending': true},
+      );
+      await local.saveItems([item]);
 
-    final store = _store(local);
-    await store.load();
-    // Allow the detached enrichment job to run against the fake provider.
-    await Future.delayed(const Duration(milliseconds: 30));
+      final store = _store(local);
+      await store.load();
+      // Allow the detached enrichment job to run against the fake provider.
+      await Future.delayed(const Duration(milliseconds: 30));
 
-    final saved = await local.loadItems();
-    final reloaded = saved.firstWhere((e) => e.id == item.id);
-    expect(reloaded.enrichmentPending, isFalse);
-    expect(reloaded.enrichmentFailed, isFalse);
-    expect(reloaded.excerpt, '测试摘要');
-    store.dispose();
-  });
+      final saved = await local.loadItems();
+      final reloaded = saved.firstWhere((e) => e.id == item.id);
+      expect(reloaded.enrichmentPending, isFalse);
+      expect(reloaded.enrichmentFailed, isFalse);
+      expect(reloaded.excerpt, '测试摘要');
+      store.dispose();
+    },
+  );
 
-  test('retryFailedEnrichment clears the failure marker and requeues the item',
-      () async {
-    final local = _FakeLocalStore();
-    final item = _seed(
-      'failed-1',
-      metadata: const {'enrichmentPending': false, 'enrichmentError': true},
-    );
-    await local.saveItems([item]);
+  test(
+    'retryFailedEnrichment clears the failure marker and requeues the item',
+    () async {
+      final local = _FakeLocalStore();
+      final item = _seed(
+        'failed-1',
+        metadata: const {'enrichmentPending': false, 'enrichmentError': true},
+      );
+      await local.saveItems([item]);
 
-    final store = _store(local);
-    await store.load();
+      final store = _store(local);
+      await store.load();
 
-    final retried = await store.retryFailedEnrichment();
-    expect(retried, 1);
+      final retried = await store.retryFailedEnrichment();
+      expect(retried, 1);
 
-    var saved = await local.loadItems();
-    var reloaded = saved.firstWhere((e) => e.id == item.id);
-    expect(reloaded.enrichmentFailed, isFalse);
-    expect(reloaded.enrichmentPending, isTrue);
+      var saved = await local.loadItems();
+      var reloaded = saved.firstWhere((e) => e.id == item.id);
+      expect(reloaded.enrichmentFailed, isFalse);
+      expect(reloaded.enrichmentPending, isTrue);
 
-    await Future.delayed(const Duration(milliseconds: 30));
-    saved = await local.loadItems();
-    reloaded = saved.firstWhere((e) => e.id == item.id);
-    expect(reloaded.enrichmentPending, isFalse);
-    expect(reloaded.excerpt, '测试摘要');
-    store.dispose();
-  });
+      await Future.delayed(const Duration(milliseconds: 30));
+      saved = await local.loadItems();
+      reloaded = saved.firstWhere((e) => e.id == item.id);
+      expect(reloaded.enrichmentPending, isFalse);
+      expect(reloaded.excerpt, '测试摘要');
+      store.dispose();
+    },
+  );
 
   test('retryFailedEnrichment returns zero when nothing failed', () async {
     final local = _FakeLocalStore();
@@ -304,10 +304,7 @@ void main() {
 
   test('retains failed job id and failure message, cleared on retry', () async {
     final local = _FakeLocalStore();
-    final item = _seed(
-      'fail-1',
-      metadata: const {'enrichmentPending': true},
-    );
+    final item = _seed('fail-1', metadata: const {'enrichmentPending': true});
     await local.saveItems([item]);
 
     final store = ClipStore(
@@ -344,8 +341,9 @@ void main() {
     expect(store.enrichmentFailedIds, isEmpty);
     expect(store.enrichmentFailureMessage('fail-1'), isNull);
 
-    final afterRetry = (await local.loadItems())
-        .firstWhere((e) => e.id == item.id);
+    final afterRetry = (await local.loadItems()).firstWhere(
+      (e) => e.id == item.id,
+    );
     expect(afterRetry.enrichmentErrorDetail, isEmpty);
 
     // Let the requeued job finish before disposing so its completion
@@ -354,44 +352,46 @@ void main() {
     store.dispose();
   });
 
-  test('clearFailedEnrichment drops a retained failure without requeuing it',
-      () async {
-    final local = _FakeLocalStore();
-    final item = _seed(
-      'fail-clear',
-      metadata: const {'enrichmentPending': true},
-    );
-    await local.saveItems([item]);
+  test(
+    'clearFailedEnrichment drops a retained failure without requeuing it',
+    () async {
+      final local = _FakeLocalStore();
+      final item = _seed(
+        'fail-clear',
+        metadata: const {'enrichmentPending': true},
+      );
+      await local.saveItems([item]);
 
-    final store = ClipStore(
-      repository: ItemRepository(local: local, remote: _FakeRemote()),
-      aiService: AiService(provider: _ThrowingAiProvider()),
-      embedder: _FakeEmbeddingProvider(),
-    );
-    await store.load();
+      final store = ClipStore(
+        repository: ItemRepository(local: local, remote: _FakeRemote()),
+        aiService: AiService(provider: _ThrowingAiProvider()),
+        embedder: _FakeEmbeddingProvider(),
+      );
+      await store.load();
 
-    final start = DateTime.now();
-    while (store.enrichmentFailedCount == 0 &&
-        DateTime.now().difference(start) < const Duration(seconds: 2)) {
-      await Future.delayed(const Duration(milliseconds: 50));
-    }
+      final start = DateTime.now();
+      while (store.enrichmentFailedCount == 0 &&
+          DateTime.now().difference(start) < const Duration(seconds: 2)) {
+        await Future.delayed(const Duration(milliseconds: 50));
+      }
 
-    expect(store.enrichmentFailedCount, 1);
-    expect(store.enrichmentFailedIds, ['fail-clear']);
+      expect(store.enrichmentFailedCount, 1);
+      expect(store.enrichmentFailedIds, ['fail-clear']);
 
-    expect(store.clearFailedEnrichment('fail-clear'), isTrue);
-    expect(store.enrichmentFailedCount, 0);
-    expect(store.enrichmentFailedIds, isEmpty);
-    expect(store.enrichmentFailureMessage('fail-clear'), isNull);
-    expect(store.clearFailedEnrichment('fail-clear'), isFalse);
+      expect(store.clearFailedEnrichment('fail-clear'), isTrue);
+      expect(store.enrichmentFailedCount, 0);
+      expect(store.enrichmentFailedIds, isEmpty);
+      expect(store.enrichmentFailureMessage('fail-clear'), isNull);
+      expect(store.clearFailedEnrichment('fail-clear'), isFalse);
 
-    // Queue dismissal leaves the persisted item failure marker untouched.
-    final saved = await local.loadItems();
-    final reloaded = saved.firstWhere((e) => e.id == item.id);
-    expect(reloaded.enrichmentFailed, isTrue);
-    await Future.delayed(const Duration(milliseconds: 80));
-    store.dispose();
-  });
+      // Queue dismissal leaves the persisted item failure marker untouched.
+      final saved = await local.loadItems();
+      final reloaded = saved.firstWhere((e) => e.id == item.id);
+      expect(reloaded.enrichmentFailed, isTrue);
+      await Future.delayed(const Duration(milliseconds: 80));
+      store.dispose();
+    },
+  );
 
   test('clearAllFailedEnrichment empties every retained failure', () async {
     final local = _FakeLocalStore();
@@ -423,76 +423,134 @@ void main() {
     store.dispose();
   });
 
-  test('cancelEnrichment returns false for an unknown id on an idle store',
-      () async {
-    final local = _FakeLocalStore();
-    final store = _store(local);
-    await store.load();
+  test(
+    'cancelEnrichment returns false for an unknown id on an idle store',
+    () async {
+      final local = _FakeLocalStore();
+      final store = _store(local);
+      await store.load();
 
-    expect(store.cancelEnrichment('nope'), isFalse);
-    expect(store.enrichmentFailedIds, isEmpty);
-    expect(store.enrichmentFailureMessage('nope'), isNull);
-    store.dispose();
-  });
+      expect(store.cancelEnrichment('nope'), isFalse);
+      expect(store.enrichmentFailedIds, isEmpty);
+      expect(store.enrichmentFailureMessage('nope'), isNull);
+      store.dispose();
+    },
+  );
 
-  test('empty AI result keeps existing tags and category instead of wiping them',
-      () async {
-    final local = _FakeLocalStore();
-    final item = _seed(
-      'empty-ai-1',
-      tagIds: ['手工'],
-      categoryPath: '收藏/待读',
-      metadata: const {'enrichmentPending': true},
-    );
-    await local.saveItems([item]);
+  test(
+    'embedding cancel rejects unknown ids and exposes empty job id lists',
+    () async {
+      final local = _FakeLocalStore();
+      final store = _store(local);
+      await store.load();
 
-    final store = ClipStore(
-      repository: ItemRepository(local: local, remote: _FakeRemote()),
-      aiService: AiService(provider: _EmptyAiProvider()),
-      embedder: _FakeEmbeddingProvider(),
-    );
-    await store.load();
-    // Allow the detached enrichment job to run against the empty provider.
-    await Future.delayed(const Duration(milliseconds: 30));
+      expect(store.cancelEmbedding('missing'), isFalse);
+      expect(store.embeddingPendingIds, isEmpty);
+      expect(store.embeddingActiveIds, isEmpty);
+      expect(store.enrichmentPendingIds, isEmpty);
+      expect(store.enrichmentActiveIds, isEmpty);
+      store.dispose();
+    },
+  );
 
-    final saved = await local.loadItems();
-    final reloaded = saved.firstWhere((e) => e.id == item.id);
-    expect(reloaded.tagIds, ['手工']);
-    expect(reloaded.categoryPath, '收藏/待读');
-    expect(reloaded.enrichmentPending, isFalse);
-    expect(reloaded.enrichmentFailed, isFalse);
-    store.dispose();
-  });
+  test(
+    'enrichment pending and active id lists expose jobs in queue order',
+    () async {
+      final local = _FakeLocalStore();
+      await local.saveItems([
+        _seed('hang-1', metadata: const {'enrichmentPending': true}),
+        _seed('hang-2', metadata: const {'enrichmentPending': true}),
+        _seed('hang-3', metadata: const {'enrichmentPending': true}),
+      ]);
+      final gate = Completer<AiOrganizeResult>();
+      final remote = _FakeRemote();
+      final store = ClipStore(
+        repository: ItemRepository(local: local, remote: remote),
+        aiService: AiService(provider: _HangingAiProvider(gate)),
+        embedder: _FakeEmbeddingProvider(),
+      );
+      await store.load();
 
-  test('empty summary keeps the existing excerpt and skips empty embeddings',
-      () async {
-    final local = _FakeLocalStore();
-    final remote = _FakeRemote();
-    final item = _seed(
-      'empty-summary-1',
-      excerpt: '原有离线摘录',
-      metadata: const {'enrichmentPending': true},
-    );
-    await local.saveItems([item]);
+      // Two worker slots are active; the third job waits behind them.
+      expect(store.enrichmentActiveCount, 2);
+      expect(store.enrichmentPendingCount, 1);
+      expect(store.enrichmentActiveIds.toSet(), {'hang-1', 'hang-2'});
+      expect(store.enrichmentPendingIds, ['hang-3']);
 
-    final store = ClipStore(
-      repository: ItemRepository(local: local, remote: remote),
-      aiService: AiService(provider: _EmptyAiProvider()),
-      embedder: _FakeEmbeddingProvider(),
-    );
-    await store.load();
-    // Allow the detached enrichment job to finish against the empty provider.
-    await Future.delayed(const Duration(milliseconds: 30));
+      gate.complete(
+        const AiOrganizeResult(
+          summary: '摘要',
+          categoryPath: 'AI/测试',
+          tags: ['测试'],
+        ),
+      );
+      await Future.delayed(const Duration(milliseconds: 30));
+      store.dispose();
+    },
+  );
 
-    final saved = await local.loadItems();
-    final reloaded = saved.firstWhere((e) => e.id == item.id);
-    expect(reloaded.excerpt, '原有离线摘录');
-    expect(reloaded.enrichmentPending, isFalse);
-    expect(reloaded.enrichmentFailed, isFalse);
-    // Empty embedding vector must not reach the remote upsert path.
-    expect(remote.embeddingUpserts, 0);
-    store.dispose();
-  });
+  test(
+    'empty AI result keeps existing tags and category instead of wiping them',
+    () async {
+      final local = _FakeLocalStore();
+      final item = _seed(
+        'empty-ai-1',
+        tagIds: ['手工'],
+        categoryPath: '收藏/待读',
+        metadata: const {'enrichmentPending': true},
+      );
+      await local.saveItems([item]);
+
+      final store = ClipStore(
+        repository: ItemRepository(local: local, remote: _FakeRemote()),
+        aiService: AiService(provider: _EmptyAiProvider()),
+        embedder: _FakeEmbeddingProvider(),
+      );
+      await store.load();
+      // Allow the detached enrichment job to run against the empty provider.
+      await Future.delayed(const Duration(milliseconds: 30));
+
+      final saved = await local.loadItems();
+      final reloaded = saved.firstWhere((e) => e.id == item.id);
+      expect(reloaded.tagIds, ['手工']);
+      expect(reloaded.categoryPath, '收藏/待读');
+      expect(reloaded.enrichmentPending, isFalse);
+      expect(reloaded.enrichmentFailed, isFalse);
+      store.dispose();
+    },
+  );
+
+  test(
+    'empty summary keeps the existing excerpt and skips empty embeddings',
+    () async {
+      final local = _FakeLocalStore();
+      final remote = _FakeRemote();
+      final item = _seed(
+        'empty-summary-1',
+        excerpt: '原有离线摘录',
+        metadata: const {'enrichmentPending': true},
+      );
+      await local.saveItems([item]);
+
+      final store = ClipStore(
+        repository: ItemRepository(local: local, remote: remote),
+        aiService: AiService(provider: _EmptyAiProvider()),
+        embedder: _FakeEmbeddingProvider(),
+      );
+      await store.load();
+      // Allow the detached enrichment job to finish against the empty provider.
+      await Future.delayed(const Duration(milliseconds: 30));
+
+      final saved = await local.loadItems();
+      final reloaded = saved.firstWhere((e) => e.id == item.id);
+      expect(reloaded.excerpt, '原有离线摘录');
+      expect(reloaded.enrichmentPending, isFalse);
+      expect(reloaded.enrichmentFailed, isFalse);
+      // Empty embedding vector must not reach the remote upsert path.
+      expect(remote.embeddingUpserts, 0);
+      store.dispose();
+    },
+  );
 
   test('embedding failure keeps the persisted AI result and does not mark '
       'enrichment failed', () async {
@@ -553,8 +611,9 @@ void main() {
 
     // Local-first: the row is already persisted and listed before enrichment
     // settles, and the pending marker marks it as awaiting organization.
-    final persisted =
-        (await local.loadItems()).firstWhere((e) => e.id == item.id);
+    final persisted = (await local.loadItems()).firstWhere(
+      (e) => e.id == item.id,
+    );
     expect(store.items.any((e) => e.id == item.id), isTrue);
     expect(persisted.enrichmentPending, isTrue);
     expect(persisted.enrichmentFailed, isFalse);
@@ -568,48 +627,53 @@ void main() {
     // Let the detached enrichment finish; the pending marker clears and the
     // organizer summary lands on the item.
     await Future.delayed(const Duration(milliseconds: 30));
-    final settled =
-        (await local.loadItems()).firstWhere((e) => e.id == item.id);
+    final settled = (await local.loadItems()).firstWhere(
+      (e) => e.id == item.id,
+    );
     expect(settled.enrichmentPending, isFalse);
     expect(settled.enrichmentFailed, isFalse);
     expect(settled.excerpt, '测试摘要');
     store.dispose();
   });
 
-  test('dispose releases waiting enrichment jobs while active jobs finish',
-      () async {
-    final local = _FakeLocalStore();
-    await local.saveItems([
-      _seed('hang-1', metadata: const {'enrichmentPending': true}),
-      _seed('hang-2', metadata: const {'enrichmentPending': true}),
-      _seed('hang-3', metadata: const {'enrichmentPending': true}),
-    ]);
-    final gate = Completer<AiOrganizeResult>();
-    final remote = _FakeRemote();
-    final store = ClipStore(
-      repository: ItemRepository(local: local, remote: remote),
-      aiService: AiService(provider: _HangingAiProvider(gate)),
-      embedder: _FakeEmbeddingProvider(),
-    );
-    await store.load();
+  test(
+    'dispose releases waiting enrichment jobs while active jobs finish',
+    () async {
+      final local = _FakeLocalStore();
+      await local.saveItems([
+        _seed('hang-1', metadata: const {'enrichmentPending': true}),
+        _seed('hang-2', metadata: const {'enrichmentPending': true}),
+        _seed('hang-3', metadata: const {'enrichmentPending': true}),
+      ]);
+      final gate = Completer<AiOrganizeResult>();
+      final remote = _FakeRemote();
+      final store = ClipStore(
+        repository: ItemRepository(local: local, remote: remote),
+        aiService: AiService(provider: _HangingAiProvider(gate)),
+        embedder: _FakeEmbeddingProvider(),
+      );
+      await store.load();
 
-    // Two worker slots are active; the third job waits in the pending queue.
-    expect(store.enrichmentActiveCount, 2);
-    expect(store.enrichmentPendingCount, greaterThan(0));
+      // Two worker slots are active; the third job waits in the pending queue.
+      expect(store.enrichmentActiveCount, 2);
+      expect(store.enrichmentPendingCount, greaterThan(0));
 
-    // Dispose must cancel waiting jobs so the detached queue does not keep
-    // overflow work alive after the store has been released.
-    store.dispose();
-    expect(store.enrichmentPendingCount, 0);
+      // Dispose must cancel waiting jobs so the detached queue does not keep
+      // overflow work alive after the store has been released.
+      store.dispose();
+      expect(store.enrichmentPendingCount, 0);
 
-    // Release the active jobs; their detached completion must not throw.
-    gate.complete(const AiOrganizeResult(
-      summary: '摘要',
-      categoryPath: 'AI/测试',
-      tags: ['测试'],
-    ));
-    await Future.delayed(const Duration(milliseconds: 30));
-  });
+      // Release the active jobs; their detached completion must not throw.
+      gate.complete(
+        const AiOrganizeResult(
+          summary: '摘要',
+          categoryPath: 'AI/测试',
+          tags: ['测试'],
+        ),
+      );
+      await Future.delayed(const Duration(milliseconds: 30));
+    },
+  );
 
   test('embedding failure exhausts the standalone queue budget and is retained '
       'for explicit retry without failing enrichment', () async {
@@ -667,65 +731,69 @@ void main() {
     store.dispose();
   });
 
-  test('dispose releases retained enrichment and embedding failure records',
-      () async {
-    // Enrichment queue retained failure is dropped when the store disposes.
-    final localA = _FakeLocalStore();
-    await localA.saveItems([
-      _seed('fail-a', metadata: const {'enrichmentPending': true}),
-    ]);
-    final storeA = ClipStore(
-      repository: ItemRepository(local: localA, remote: _FakeRemote()),
-      aiService: AiService(provider: _ThrowingAiProvider()),
-      embedder: _FakeEmbeddingProvider(),
-    );
-    await storeA.load();
+  test(
+    'dispose releases retained enrichment and embedding failure records',
+    () async {
+      // Enrichment queue retained failure is dropped when the store disposes.
+      final localA = _FakeLocalStore();
+      await localA.saveItems([
+        _seed('fail-a', metadata: const {'enrichmentPending': true}),
+      ]);
+      final storeA = ClipStore(
+        repository: ItemRepository(local: localA, remote: _FakeRemote()),
+        aiService: AiService(provider: _ThrowingAiProvider()),
+        embedder: _FakeEmbeddingProvider(),
+      );
+      await storeA.load();
 
-    var start = DateTime.now();
-    while (storeA.enrichmentFailedCount == 0 &&
-        DateTime.now().difference(start) < const Duration(seconds: 2)) {
-      await Future.delayed(const Duration(milliseconds: 50));
-    }
-    expect(storeA.enrichmentFailedCount, 1);
+      var start = DateTime.now();
+      while (storeA.enrichmentFailedCount == 0 &&
+          DateTime.now().difference(start) < const Duration(seconds: 2)) {
+        await Future.delayed(const Duration(milliseconds: 50));
+      }
+      expect(storeA.enrichmentFailedCount, 1);
 
-    storeA.dispose();
-    expect(storeA.enrichmentFailedIds, isEmpty);
-    expect(storeA.enrichmentFailedCount, 0);
+      storeA.dispose();
+      expect(storeA.enrichmentFailedIds, isEmpty);
+      expect(storeA.enrichmentFailedCount, 0);
 
-    // Embedding queue retained failure is dropped on the same dispose path.
-    final localB = _FakeLocalStore();
-    await localB.saveItems([
-      _seed('fail-b', metadata: const {'enrichmentPending': true}),
-    ]);
-    final storeB = ClipStore(
-      repository: ItemRepository(local: localB, remote: _FakeRemote()),
-      aiService: AiService(provider: _FakeAiProvider()),
-      embedder: _ThrowingEmbeddingProvider(),
-    );
-    await storeB.load();
+      // Embedding queue retained failure is dropped on the same dispose path.
+      final localB = _FakeLocalStore();
+      await localB.saveItems([
+        _seed('fail-b', metadata: const {'enrichmentPending': true}),
+      ]);
+      final storeB = ClipStore(
+        repository: ItemRepository(local: localB, remote: _FakeRemote()),
+        aiService: AiService(provider: _FakeAiProvider()),
+        embedder: _ThrowingEmbeddingProvider(),
+      );
+      await storeB.load();
 
-    start = DateTime.now();
-    while (storeB.embeddingFailedCount == 0 &&
-        DateTime.now().difference(start) < const Duration(seconds: 2)) {
-      await Future.delayed(const Duration(milliseconds: 50));
-    }
-    expect(storeB.embeddingFailedCount, 1);
+      start = DateTime.now();
+      while (storeB.embeddingFailedCount == 0 &&
+          DateTime.now().difference(start) < const Duration(seconds: 2)) {
+        await Future.delayed(const Duration(milliseconds: 50));
+      }
+      expect(storeB.embeddingFailedCount, 1);
 
-    storeB.dispose();
-    expect(storeB.embeddingFailedIds, isEmpty);
-    expect(storeB.embeddingFailedCount, 0);
-  });
+      storeB.dispose();
+      expect(storeB.embeddingFailedIds, isEmpty);
+      expect(storeB.embeddingFailedCount, 0);
+    },
+  );
 
-  test('retryFailedEmbedding returns zero when no vectorization failed',
-      () async {
-    final local = _FakeLocalStore();
-    await local.saveItems([_seed('ok-embed-1')]);
-    final store = _store(local);
-    await store.load();
+  test(
+    'retryFailedEmbedding returns zero when no vectorization failed',
+    () async {
+      final local = _FakeLocalStore();
+      await local.saveItems([_seed('ok-embed-1')]);
+      final store = _store(local);
+      await store.load();
 
-    expect(await store.retryFailedEmbedding(), 0);
-    store.dispose();
-  });
+      expect(await store.retryFailedEmbedding(), 0);
+      store.dispose();
+    },
+  );
 
   test('a recovering embedder succeeds on a later queue attempt and clears '
       'the persisted embedding detail', () async {

@@ -20,45 +20,49 @@ void main() {
     expect(queue.isIdle, isTrue);
   });
 
-  test('concurrency limit keeps extra jobs pending until a slot frees',
-      () async {
-    final gate = Completer<void>();
-    final queue = TaskQueue(maxConcurrency: 1, maxRetries: 0);
+  test(
+    'concurrency limit keeps extra jobs pending until a slot frees',
+    () async {
+      final gate = Completer<void>();
+      final queue = TaskQueue(maxConcurrency: 1, maxRetries: 0);
 
-    final first = queue.submit('a', () => gate.future);
-    await Future.delayed(Duration.zero);
-    expect(queue.activeCount, 1);
-    expect(queue.pendingCount, 0);
+      final first = queue.submit('a', () => gate.future);
+      await Future.delayed(Duration.zero);
+      expect(queue.activeCount, 1);
+      expect(queue.pendingCount, 0);
 
-    final second = queue.submit('b', () async {});
-    await Future.delayed(Duration.zero);
-    expect(queue.pendingCount, 1);
-    expect(queue.activeCount, 1);
+      final second = queue.submit('b', () async {});
+      await Future.delayed(Duration.zero);
+      expect(queue.pendingCount, 1);
+      expect(queue.activeCount, 1);
 
-    gate.complete();
-    await first;
-    await second;
-    expect(queue.isIdle, isTrue);
-  });
+      gate.complete();
+      await first;
+      await second;
+      expect(queue.isIdle, isTrue);
+    },
+  );
 
-  test('retry succeeds after transient failures within the retry budget',
-      () async {
-    var calls = 0;
-    final queue = TaskQueue(
-      maxConcurrency: 1,
-      maxRetries: 2,
-      retryDelay: Duration.zero,
-    );
+  test(
+    'retry succeeds after transient failures within the retry budget',
+    () async {
+      var calls = 0;
+      final queue = TaskQueue(
+        maxConcurrency: 1,
+        maxRetries: 2,
+        retryDelay: Duration.zero,
+      );
 
-    await queue.submit('x', () async {
-      calls++;
-      if (calls <= 2) throw StateError('transient');
-    });
+      await queue.submit('x', () async {
+        calls++;
+        if (calls <= 2) throw StateError('transient');
+      });
 
-    expect(calls, 3);
-    expect(queue.succeededCount, 1);
-    expect(queue.failedCount, 0);
-  });
+      expect(calls, 3);
+      expect(queue.succeededCount, 1);
+      expect(queue.failedCount, 0);
+    },
+  );
 
   test('active retry reports its attempt count and retrying state', () async {
     final gate = Completer<void>();
@@ -92,52 +96,57 @@ void main() {
     expect(queue.isIdle, isTrue);
   });
 
-  test('final failure exhausts the retry budget and reports the error',
-      () async {
-    var calls = 0;
-    final queue = TaskQueue(
-      maxConcurrency: 1,
-      maxRetries: 1,
-      retryDelay: Duration.zero,
-    );
+  test(
+    'final failure exhausts the retry budget and reports the error',
+    () async {
+      var calls = 0;
+      final queue = TaskQueue(
+        maxConcurrency: 1,
+        maxRetries: 1,
+        retryDelay: Duration.zero,
+      );
 
-    await expectLater(
-      queue.submit('y', () async {
-        calls++;
-        throw Exception('permanent');
-      }),
-      throwsException,
-    );
+      await expectLater(
+        queue.submit('y', () async {
+          calls++;
+          throw Exception('permanent');
+        }),
+        throwsException,
+      );
 
-    expect(calls, 2);
-    expect(queue.succeededCount, 0);
-    expect(queue.failedCount, 1);
-    expect(queue.isIdle, isTrue);
-  });
+      expect(calls, 2);
+      expect(queue.succeededCount, 0);
+      expect(queue.failedCount, 1);
+      expect(queue.isIdle, isTrue);
+    },
+  );
 
-  test('a permanently failed job does not block later independent jobs', () async {
-    final queue = TaskQueue(
-      maxConcurrency: 1,
-      maxRetries: 0,
-      retryDelay: Duration.zero,
-    );
+  test(
+    'a permanently failed job does not block later independent jobs',
+    () async {
+      final queue = TaskQueue(
+        maxConcurrency: 1,
+        maxRetries: 0,
+        retryDelay: Duration.zero,
+      );
 
-    await expectLater(
-      queue.submit('bad', () async => throw Exception('boom')),
-      throwsException,
-    );
-    expect(queue.failedCount, 1);
-    expect(queue.isIdle, isTrue);
+      await expectLater(
+        queue.submit('bad', () async => throw Exception('boom')),
+        throwsException,
+      );
+      expect(queue.failedCount, 1);
+      expect(queue.isIdle, isTrue);
 
-    var laterRan = false;
-    await queue.submit('good', () async {
-      laterRan = true;
-    });
+      var laterRan = false;
+      await queue.submit('good', () async {
+        laterRan = true;
+      });
 
-    expect(laterRan, isTrue);
-    expect(queue.succeededCount, 1);
-    expect(queue.failedJobIds, ['bad']);
-  });
+      expect(laterRan, isTrue);
+      expect(queue.succeededCount, 1);
+      expect(queue.failedJobIds, ['bad']);
+    },
+  );
 
   test('duplicate job ids are not enqueued twice', () async {
     final gate = Completer<void>();
@@ -171,102 +180,90 @@ void main() {
     expect(queue.retryDelayForAttempt(3), const Duration(milliseconds: 250));
   });
 
-  test('active count never exceeds the concurrency quota under a burst',
-      () async {
-    final gate = Completer<void>();
-    final queue = TaskQueue(maxConcurrency: 2, maxRetries: 0);
-    var maxActive = 0;
-    queue.onChanged = () {
-      maxActive = math.max(maxActive, queue.activeCount);
-    };
+  test(
+    'active count never exceeds the concurrency quota under a burst',
+    () async {
+      final gate = Completer<void>();
+      final queue = TaskQueue(maxConcurrency: 2, maxRetries: 0);
+      var maxActive = 0;
+      queue.onChanged = () {
+        maxActive = math.max(maxActive, queue.activeCount);
+      };
 
-    final futures = List.generate(
-      6,
-      (i) => queue.submit('j$i', () => gate.future),
-    );
-    await Future.delayed(Duration.zero);
+      final futures = List.generate(
+        6,
+        (i) => queue.submit('j$i', () => gate.future),
+      );
+      await Future.delayed(Duration.zero);
 
-    expect(queue.activeCount, 2);
-    expect(queue.pendingCount, 4);
-    expect(maxActive, 2);
+      expect(queue.activeCount, 2);
+      expect(queue.pendingCount, 4);
+      expect(maxActive, 2);
 
-    gate.complete();
-    await Future.wait(futures);
-    expect(queue.isIdle, isTrue);
-  });
+      gate.complete();
+      await Future.wait(futures);
+      expect(queue.isIdle, isTrue);
+    },
+  );
 
-  test('retryFailed requeues a failed job and succeeds on the fresh run',
-      () async {
-    var calls = 0;
-    final queue = TaskQueue(
-      maxConcurrency: 1,
-      maxRetries: 0,
-      retryDelay: Duration.zero,
-    );
+  test(
+    'retryFailed requeues a failed job and succeeds on the fresh run',
+    () async {
+      var calls = 0;
+      final queue = TaskQueue(
+        maxConcurrency: 1,
+        maxRetries: 0,
+        retryDelay: Duration.zero,
+      );
 
-    final firstRun = queue.submit('r', () async {
-      calls++;
-      if (calls == 1) throw Exception('boom');
-    });
-    await expectLater(firstRun, throwsException);
-    expect(queue.failedCount, 1);
-    expect(queue.failedJobIds, ['r']);
+      final firstRun = queue.submit('r', () async {
+        calls++;
+        if (calls == 1) throw Exception('boom');
+      });
+      await expectLater(firstRun, throwsException);
+      expect(queue.failedCount, 1);
+      expect(queue.failedJobIds, ['r']);
 
-    final requeued = await queue.retryFailed();
-    expect(requeued, 1);
-    expect(queue.failedJobIds, isEmpty);
+      final requeued = await queue.retryFailed();
+      expect(requeued, 1);
+      expect(queue.failedJobIds, isEmpty);
 
-    await Future.delayed(Duration.zero);
-    expect(calls, 2);
-    expect(queue.succeededCount, 1);
-    expect(queue.failedCount, 0);
-    expect(queue.isIdle, isTrue);
-  });
+      await Future.delayed(Duration.zero);
+      expect(calls, 2);
+      expect(queue.succeededCount, 1);
+      expect(queue.failedCount, 0);
+      expect(queue.isIdle, isTrue);
+    },
+  );
 
-  test('cancel removes a pending job and completes with a cancellation error',
-      () async {
-    final gate = Completer<void>();
-    final queue = TaskQueue(maxConcurrency: 1, maxRetries: 0);
+  test(
+    'cancel removes a pending job and completes with a cancellation error',
+    () async {
+      final gate = Completer<void>();
+      final queue = TaskQueue(maxConcurrency: 1, maxRetries: 0);
 
-    final active = queue.submit('a', () => gate.future);
-    await Future.delayed(Duration.zero);
-    expect(queue.activeCount, 1);
+      final active = queue.submit('a', () => gate.future);
+      await Future.delayed(Duration.zero);
+      expect(queue.activeCount, 1);
 
-    final pending = queue.submit('b', () async {});
-    await Future.delayed(Duration.zero);
-    expect(queue.pendingCount, 1);
+      final pending = queue.submit('b', () async {});
+      await Future.delayed(Duration.zero);
+      expect(queue.pendingCount, 1);
 
-    expect(queue.cancel('b'), isTrue);
-    expect(queue.pendingCount, 0);
-    await expectLater(pending, throwsA(isA<TaskCancelledException>()));
+      expect(queue.cancel('b'), isTrue);
+      expect(queue.pendingCount, 0);
+      await expectLater(pending, throwsA(isA<TaskCancelledException>()));
 
-    // The released id can be resubmitted once a slot frees.
-    gate.complete();
-    await active;
-    final resubmitted = queue.submit('b', () async {});
-    await resubmitted;
-    expect(queue.isIdle, isTrue);
-  });
+      // The released id can be resubmitted once a slot frees.
+      gate.complete();
+      await active;
+      final resubmitted = queue.submit('b', () async {});
+      await resubmitted;
+      expect(queue.isIdle, isTrue);
+    },
+  );
 
-  test('cancel does not interrupt an active job and rejects unknown ids',
-      () async {
-    final gate = Completer<void>();
-    final queue = TaskQueue(maxConcurrency: 1, maxRetries: 0);
-
-    final active = queue.submit('a', () => gate.future);
-    await Future.delayed(Duration.zero);
-
-    expect(queue.cancel('a'), isFalse);
-    expect(queue.cancel('missing'), isFalse);
-    expect(queue.activeCount, 1);
-
-    gate.complete();
-    await active;
-    expect(queue.isIdle, isTrue);
-  });
-
-  test('cancelPending releases all waiting jobs and leaves active jobs running',
-      () async {
+  test('pending and active job ids expose FIFO and start order', () async {
     final gate = Completer<void>();
     final queue = TaskQueue(maxConcurrency: 1, maxRetries: 0);
 
@@ -275,20 +272,65 @@ void main() {
     final pendingC = queue.submit('c', () async {});
     await Future.delayed(Duration.zero);
 
-    expect(queue.activeCount, 1);
-    expect(queue.pendingCount, 2);
+    expect(queue.activeJobIds, ['a']);
+    expect(queue.pendingJobIds, ['b', 'c']);
 
-    expect(queue.cancelPending(), 2);
-    expect(queue.pendingCount, 0);
-    expect(queue.activeCount, 1);
+    expect(queue.cancel('b'), isTrue);
+    expect(queue.pendingJobIds, ['c']);
     await expectLater(pendingB, throwsA(isA<TaskCancelledException>()));
-    await expectLater(pendingC, throwsA(isA<TaskCancelledException>()));
 
     gate.complete();
     await active;
-    expect(queue.isIdle, isTrue);
-    expect(queue.cancelPending(), 0);
+    await pendingC;
+    expect(queue.activeJobIds, isEmpty);
+    expect(queue.pendingJobIds, isEmpty);
   });
+
+  test(
+    'cancel does not interrupt an active job and rejects unknown ids',
+    () async {
+      final gate = Completer<void>();
+      final queue = TaskQueue(maxConcurrency: 1, maxRetries: 0);
+
+      final active = queue.submit('a', () => gate.future);
+      await Future.delayed(Duration.zero);
+
+      expect(queue.cancel('a'), isFalse);
+      expect(queue.cancel('missing'), isFalse);
+      expect(queue.activeCount, 1);
+
+      gate.complete();
+      await active;
+      expect(queue.isIdle, isTrue);
+    },
+  );
+
+  test(
+    'cancelPending releases all waiting jobs and leaves active jobs running',
+    () async {
+      final gate = Completer<void>();
+      final queue = TaskQueue(maxConcurrency: 1, maxRetries: 0);
+
+      final active = queue.submit('a', () => gate.future);
+      final pendingB = queue.submit('b', () async {});
+      final pendingC = queue.submit('c', () async {});
+      await Future.delayed(Duration.zero);
+
+      expect(queue.activeCount, 1);
+      expect(queue.pendingCount, 2);
+
+      expect(queue.cancelPending(), 2);
+      expect(queue.pendingCount, 0);
+      expect(queue.activeCount, 1);
+      await expectLater(pendingB, throwsA(isA<TaskCancelledException>()));
+      await expectLater(pendingC, throwsA(isA<TaskCancelledException>()));
+
+      gate.complete();
+      await active;
+      expect(queue.isIdle, isTrue);
+      expect(queue.cancelPending(), 0);
+    },
+  );
 
   test('retains the last failure error and clears it when requeued', () async {
     var calls = 0;
@@ -341,25 +383,27 @@ void main() {
     expect(queue.clearFailed('drop'), isFalse);
   });
 
-  test('clearAllFailed empties retained failures and resets the counter',
-      () async {
-    final queue = TaskQueue(
-      maxConcurrency: 1,
-      maxRetries: 0,
-      retryDelay: Duration.zero,
-    );
-    for (final id in ['a', 'b']) {
-      await expectLater(
-        queue.submit(id, () async => throw Exception('boom-$id')),
-        throwsException,
+  test(
+    'clearAllFailed empties retained failures and resets the counter',
+    () async {
+      final queue = TaskQueue(
+        maxConcurrency: 1,
+        maxRetries: 0,
+        retryDelay: Duration.zero,
       );
-    }
-    expect(queue.failedCount, 2);
+      for (final id in ['a', 'b']) {
+        await expectLater(
+          queue.submit(id, () async => throw Exception('boom-$id')),
+          throwsException,
+        );
+      }
+      expect(queue.failedCount, 2);
 
-    queue.clearAllFailed();
-    expect(queue.failedCount, 0);
-    expect(queue.failedJobIds, isEmpty);
-    expect(queue.failureMessageFor('a'), isNull);
-    expect(queue.failureMessageFor('b'), isNull);
-  });
+      queue.clearAllFailed();
+      expect(queue.failedCount, 0);
+      expect(queue.failedJobIds, isEmpty);
+      expect(queue.failureMessageFor('a'), isNull);
+      expect(queue.failureMessageFor('b'), isNull);
+    },
+  );
 }

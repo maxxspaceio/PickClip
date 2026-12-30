@@ -511,6 +511,14 @@ class ClipStore extends ChangeNotifier {
   List<String> get enrichmentFailedIds =>
       List.unmodifiable(_enrichQueue.failedJobIds);
 
+  /// Ids of enrichment jobs still waiting in FIFO order.
+  List<String> get enrichmentPendingIds =>
+      List.unmodifiable(_enrichQueue.pendingJobIds);
+
+  /// Ids of enrichment jobs currently running, in start order.
+  List<String> get enrichmentActiveIds =>
+      List.unmodifiable(_enrichQueue.activeJobIds);
+
   /// Retained readable failure message for a failed enrichment job, or null
   /// when the job succeeded, is still queued/running, or was requeued.
   String? enrichmentFailureMessage(String id) =>
@@ -551,10 +559,23 @@ class ClipStore extends ChangeNotifier {
   List<String> get embeddingFailedIds =>
       List.unmodifiable(_embeddingQueue.failedJobIds);
 
+  /// Ids of vectorization jobs still waiting in FIFO order.
+  List<String> get embeddingPendingIds =>
+      List.unmodifiable(_embeddingQueue.pendingJobIds);
+
+  /// Ids of vectorization jobs currently running, in start order.
+  List<String> get embeddingActiveIds =>
+      List.unmodifiable(_embeddingQueue.activeJobIds);
+
   /// Retained readable failure message for a failed embedding job, or null
   /// when the job succeeded, is queued/running, or was requeued.
   String? embeddingFailureMessage(String id) =>
       _embeddingQueue.failureMessageFor(id);
+
+  /// Cancels a still-pending embedding job. Returns true when a waiting job
+  /// was removed; an active job cannot be interrupted. A vectorization job has
+  /// no persisted pending marker to clear, so no item metadata is touched.
+  bool cancelEmbedding(String itemId) => _embeddingQueue.cancel(itemId);
 
   Future<void> _clearPendingMarker(String itemId) async {
     final current = await _repository.getById(itemId);

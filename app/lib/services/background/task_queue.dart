@@ -3,11 +3,7 @@ import 'dart:math' as math;
 
 /// One queued background job identified by a stable id (e.g. an item id).
 class QueuedJob {
-  QueuedJob({
-    required this.id,
-    required this.task,
-    required this.completer,
-  });
+  QueuedJob({required this.id, required this.task, required this.completer});
 
   final String id;
   final Future<void> Function() task;
@@ -44,9 +40,9 @@ class TaskQueue {
     this.retryDelay = const Duration(milliseconds: 120),
     this.backoffFactor = 2.0,
     this.maxRetryDelay,
-  })  : assert(maxConcurrency >= 1),
-        assert(maxRetries >= 0),
-        assert(backoffFactor >= 1);
+  }) : assert(maxConcurrency >= 1),
+       assert(maxRetries >= 0),
+       assert(backoffFactor >= 1);
 
   /// Maximum number of jobs awaited at the same time.
   final int maxConcurrency;
@@ -87,6 +83,13 @@ class TaskQueue {
   List<String> get failedJobIds =>
       List.unmodifiable(_failedJobs.map((j) => j.id));
 
+  /// Ids of jobs still waiting in FIFO order, for queue-state inspection.
+  List<String> get pendingJobIds =>
+      List.unmodifiable(_pending.map((j) => j.id));
+
+  /// Ids of jobs currently running, in start order, for queue-state inspection.
+  List<String> get activeJobIds => List.unmodifiable(_active.map((j) => j.id));
+
   /// Retained error for a job that exhausted the retry budget, or null when
   /// the job succeeded, is still pending/active, or has been requeued.
   Object? failureErrorFor(String id) => _failedErrors[id];
@@ -101,8 +104,7 @@ class TaskQueue {
 
   /// Active jobs that have already failed at least once and are either waiting
   /// through a retry backoff interval or running their next retry attempt.
-  int get retryingCount =>
-      _active.where((job) => job.attempts > 0).length;
+  int get retryingCount => _active.where((job) => job.attempts > 0).length;
 
   /// Executed attempts so far for the job identified by [id]; 0 when the id
   /// is unknown, still unsubmitted, or its record has already been dropped.
