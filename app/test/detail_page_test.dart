@@ -11,6 +11,7 @@ import 'package:pickclip/features/detail/highlight_selection.dart';
 import 'package:pickclip/features/detail/item_detail_page.dart';
 import 'package:pickclip/features/detail/reader_layout.dart';
 import 'package:pickclip/features/detail/reader_meta.dart';
+import 'package:pickclip/services/reader/reader_progress_store.dart';
 import 'package:pickclip/state/clip_store.dart';
 
 /// In-memory local store for widget tests.
@@ -78,6 +79,37 @@ class _FakeLocalStore extends LocalStore {
 
   @override
   Future<List<String>> searchFts(String query, {int limit = 50}) async => const [];
+}
+
+class _FakeReaderProgressStore implements ReaderProgressStore {
+  _FakeReaderProgressStore({this.initialProgress});
+
+  final ReaderProgress? initialProgress;
+  final Map<String, double> savedFractions = {};
+  final List<String> clearedIds = [];
+
+  @override
+  Future<ReaderProgress?> load(
+    String itemId, {
+    String? contentHash,
+  }) async {
+    return initialProgress;
+  }
+
+  @override
+  Future<void> save(
+    String itemId,
+    double fraction, {
+    String? contentHash,
+  }) async {
+    savedFractions[itemId] = fraction;
+  }
+
+  @override
+  Future<void> clear(String itemId) async {
+    clearedIds.add(itemId);
+    savedFractions.remove(itemId);
+  }
 }
 
 /// Keeps one detail State mounted while swapping the selected item id, so
@@ -798,6 +830,102 @@ void main() {
     await tester.tap(find.byTooltip('回到顶部'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('回到顶部'), findsNothing);
+    store.dispose();
+  });
+
+  testWidgets('restores persisted reader fraction after layout',
+      (tester) async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    final progressStore = _FakeReaderProgressStore(
+      initialProgress: const ReaderProgress(fraction: 0.5),
+    );
+    final now = DateTime.now().toUtc();
+    final longBody = List<String>.generate(
+      100,
+      (i) => '第 ${i + 1} 段：用于验证跨重启阅读位置恢复的长正文内容。',
+    ).join('\n\n');
+    await repo.add(ClipItem(
+      id: 'restore-reader-1',
+      userId: 'user-1',
+      canonicalUrl: 'https://example.com/restore',
+      url: 'https://example.com/restore',
+      title: '恢复阅读位置',
+      content: longBody,
+      clippedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    ));
+    await store.load();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ItemDetailPage(
+          store: store,
+          itemId: 'restore-reader-1',
+          embedded: true,
+          progressStore: progressStore,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final position = tester.state<ScrollableState>(
+      find.byType(Scrollable).first,
+    ).position;
+    expect(position.maxScrollExtent, greaterThan(0));
+    expect(
+      position.pixels,
+      closeTo(position.maxScrollExtent * 0.5, 1.0),
+    );
+    store.dispose();
+  });
+
+  testWidgets('persists debounced reader scroll fraction', (tester) async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    final progressStore = _FakeReaderProgressStore();
+    final now = DateTime.now().toUtc();
+    final longBody = List<String>.generate(
+      100,
+      (i) => '第 ${i + 1} 段：用于验证滚动进度持久化的长正文内容。',
+    ).join('\n\n');
+    await repo.add(ClipItem(
+      id: 'save-reader-1',
+      userId: 'user-1',
+      canonicalUrl: 'https://example.com/save',
+      url: 'https://example.com/save',
+      title: '保存阅读位置',
+      content: longBody,
+      clippedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    ));
+    await store.load();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ItemDetailPage(
+          store: store,
+          itemId: 'save-reader-1',
+          embedded: true,
+          progressStore: progressStore,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.drag(
+      find.byType(SingleChildScrollView).first,
+      const Offset(0, -700),
+    );
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 600));
+
+    expect(progressStore.savedFractions['save-reader-1'], isNotNull);
+    expect(progressStore.savedFractions['save-reader-1'], greaterThan(0));
     store.dispose();
   });
 

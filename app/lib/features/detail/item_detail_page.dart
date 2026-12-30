@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../app/ui/pick_components.dart';
+import '../../services/reader/reader_progress_store.dart';
 import '../../core/utils/clip_format.dart';
 import '../../core/utils/share_text.dart';
 import '../../data/models/attachment.dart';
@@ -21,10 +24,15 @@ class ItemDetailPage extends StatefulWidget {
     required this.store,
     required this.itemId,
     this.embedded = false,
+    this.progressStore,
   });
 
   final ClipStore store;
   final String itemId;
+
+  /// Persists normalized reader position across app restarts. Tests inject an
+  /// in-memory store; production uses SharedPreferences.
+  final ReaderProgressStore? progressStore;
 
   /// When true the page is embedded in the wide three-pane workspace: no
   /// AppBar, the reader toolbar doubles as the top bar. When false (pushed
@@ -68,9 +76,22 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
   final _scrollKey = GlobalKey();
   final _bodyKey = GlobalKey();
 
+  Timer? _progressSaveTimer;
+  int _restoreToken = 0;
+  String? _restoreScheduledItemId;
+  bool _progressDirty = false;
+  bool _restoringProgress = false;
+  late final ReaderProgressStore _defaultProgressStore =
+      SharedPreferencesReaderProgressStore();
+
+  ReaderProgressStore? get _progressStore =>
+      widget.progressStore ?? _defaultProgressStore;
+
   @override
   void dispose() {
     _scrollController.removeListener(_updateScrollProgress);
+    _progressSaveTimer?.cancel();
+    unawaited(_persistProgress());
     _scrollController.dispose();
     _scrollProgress.dispose();
     super.dispose();
@@ -108,6 +129,12 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
     // Wide-list selection can swap the item id while this State is reused;
     // reload the new entry instead of showing the previous one's data.
     if (widget.itemId != oldWidget.itemId) {
+      _progressSaveTimer?.cancel();
+      unawaited(_persistProgress());
+      _restoreToken++;
+      _restoreScheduledItemId = null;
+      _progressDirty = false;
+      _restoringProgress = false;
       _highlights = [];
       _attachments = [];
       _selectedContent = null;
@@ -298,6 +325,87 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
     // Avoid rebuilding the progress bar for sub-pixel floating point changes.
     if ((next - _scrollProgress.value).abs() < 0.001 && next != 0) return;
     _scrollProgress.value = next;
+    if (!_restoringProgress) {
+      _progressDirty = true;
+      _scheduleProgressSave();
+    }
+  }
+
+  void _scheduleProgressSave() {
+    if (_progressStore == null) return;
+    _progressSaveTimer?.cancel();
+    _progressSaveTimer = Timer(
+      const Duration(milliseconds: 500),
+      _persistProgress,
+    );
+  }
+
+  Future<void> _persistProgress() async {
+    final store = _progressStore;
+    if (store == null || !_progressDirty) return;
+    final fraction = _scrollProgress.value;
+    await store.save(
+      widget.itemId,
+      fraction,
+      contentHash: _item?.contentHash,
+    );
+    _progressDirty = false;
+  }
+
+  void _scheduleRestoreIfNeeded() {
+    if (_item == null || _restoreScheduledItemId == widget.itemId) return;
+    _restoreScheduledItemId = widget.itemId;
+    final token = ++_restoreToken;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_restorePersistedProgress(token));
+    });
+  }
+
+  Future<void> _restorePersistedProgress(int token) async {
+    final store = _progressStore;
+    if (store == null) return;
+
+    final saved = await store.load(
+      widget.itemId,
+      contentHash: _item?.contentHash,
+    );
+    if (!mounted ||
+        token != _restoreToken ||
+        widget.itemId != _restoreScheduledItemId) {
+      return;
+    }
+    if (saved == null || saved.fraction <= 0) return;
+
+    // The body can take a frame or two to layout. Retry briefly rather than
+    // jumping against a zero max scroll extent.
+    for (var attempt = 0; attempt < 10; attempt++) {
+      if (!mounted ||
+          token != _restoreToken ||
+          widget.itemId != _restoreScheduledItemId) {
+        return;
+      }
+      if (!_scrollController.hasClients) {
+        await WidgetsBinding.instance.endOfFrame;
+        continue;
+      }
+
+      final position = _scrollController.position;
+      if (!position.hasContentDimensions || position.maxScrollExtent <= 0) {
+        await WidgetsBinding.instance.endOfFrame;
+        continue;
+      }
+
+      final target = saved.fraction.clamp(0.0, 1.0).toDouble();
+      _restoringProgress = true;
+      try {
+        _scrollController.jumpTo(target * position.maxScrollExtent);
+      } finally {
+        _restoringProgress = false;
+      }
+      _scrollProgress.value = target;
+      _progressDirty = false;
+      return;
+    }
   }
 
   Future<void> _scrollToTop() async {
@@ -1171,6 +1279,7 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
   @override
   Widget build(BuildContext context) {
     final item = _item;
+    _scheduleRestoreIfNeeded();
     final hasExcerpt = item?.excerpt?.trim().isNotEmpty ?? false;
     final body = _loading
         ? const Center(child: CircularProgressIndicator())
