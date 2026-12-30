@@ -148,6 +148,19 @@ void main() {
       expect(items[1].title, 'https://example.com/two');
     });
 
+    test('Markdown links parse title and URL from plain markdown exports', () {
+      const markdown = '''
+      - [文章 A](https://example.com/a)
+      [文章 B](https://example.com/b)
+      ''';
+      final items = importer.parse(markdown, fileName: 'bookmarks.md');
+      expect(items.map((e) => e.url).toList(), [
+        'https://example.com/a',
+        'https://example.com/b',
+      ]);
+      expect(items.map((e) => e.title).toList(), ['文章 A', '文章 B']);
+    });
+
     test('generic CSV with Chinese header columns', () {
       const csv = '网址,标题,备注\nhttps://example.com/c,中文标题,一条备注';
       final items = importer.parse(csv, fileName: 'data.csv');

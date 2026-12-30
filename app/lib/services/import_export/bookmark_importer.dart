@@ -306,11 +306,23 @@ class BookmarkImporter {
     return records;
   }
 
+  static final RegExp _markdownLink =
+      RegExp(r'\[([^\]]*)\]\((https?://[^)\s]+)\)');
+
   List<BookmarkRecord> _parseUrlList(String text) {
     final records = <BookmarkRecord>[];
     for (final line in text.split('\n')) {
       final trimmed = line.trim();
       if (trimmed.isEmpty) continue;
+      final markdown = _markdownLink.firstMatch(trimmed);
+      if (markdown != null) {
+        final title = markdown.group(1)?.trim();
+        records.add(BookmarkRecord(
+          url: markdown.group(2)!,
+          title: title == null || title.isEmpty ? null : title,
+        ));
+        continue;
+      }
       final sep = trimmed.contains('\t') ? '\t' : ',';
       final parts = trimmed.split(sep);
       final url = parts.first.trim();
