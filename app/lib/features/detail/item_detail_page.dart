@@ -628,6 +628,18 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
     );
   }
 
+  /// Copies the flattened reader body (paragraphs separated by blank lines)
+  /// to the system clipboard; title, URL and excerpt stay on the link-copy
+  /// path so the two actions do not overlap.
+  Future<void> _copyBody(ClipItem target) async {
+    final body = ReaderLayout.plainText(target.content ?? '');
+    await Clipboard.setData(ClipboardData(text: body));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('正文已复制')),
+    );
+  }
+
   /// Opens the original URL in the system browser; falls back to copying.
   Future<void> _openOriginal(ClipItem target) async {
     final uri = Uri.tryParse(target.url);
@@ -907,6 +919,14 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
             tooltip: '复制原网址',
             onPressed: () => _copyLink(item),
           ),
+          if (ReaderMeta.hasBodyContent(item)) ...[
+            const SizedBox(width: AppSpacing.xs),
+            AppIconButton(
+              icon: Icons.description_outlined,
+              tooltip: '复制正文',
+              onPressed: () => _copyBody(item),
+            ),
+          ],
           const SizedBox(width: AppSpacing.xs),
           _ToolbarButton(
             icon: Icons.code,

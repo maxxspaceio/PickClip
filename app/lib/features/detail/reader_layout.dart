@@ -90,4 +90,13 @@ class ReaderLayout {
     }
     return result;
   }
+
+  /// Plain-text flatten of [content]: the rendered paragraphs joined with a
+  /// blank line between them, matching the reader's paragraph layout. Returns
+  /// an empty string for blank or whitespace-only content.
+  static String plainText(String content) {
+    final paragraphs = split(content);
+    if (paragraphs.isEmpty) return '';
+    return paragraphs.map((p) => p.text).join('\n\n');
+  }
 }
