@@ -906,6 +906,22 @@ class _ListHeader extends StatelessWidget {
           ),
           const Spacer(),
           PopupMenuButton<String>(
+            tooltip: '筛选状态',
+            onSelected: (value) => switch (value) {
+              'pending' => store.setStatusFilter(ItemStatusFilter.pending),
+              'failed' => store.setStatusFilter(ItemStatusFilter.failed),
+              'ready' => store.setStatusFilter(ItemStatusFilter.ready),
+              _ => store.setStatusFilter(null),
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(value: '__all', child: Text('全部状态')),
+              PopupMenuItem(value: 'pending', child: Text('待整理')),
+              PopupMenuItem(value: 'failed', child: Text('整理失败')),
+              PopupMenuItem(value: 'ready', child: Text('已就绪')),
+            ],
+            icon: const Icon(Icons.verified_outlined, size: 18),
+          ),
+          PopupMenuButton<String>(
             tooltip: '筛选来源',
             onSelected: (value) => value == '__all'
                 ? store.setSourceFilter(null)
@@ -973,6 +989,19 @@ class _FilterChips extends StatelessWidget {
     if (source != null) {
       chips.add(
         TagChip(label: source, onRemove: () => store.setSourceFilter(null)),
+      );
+    }
+    final status = store.activeStatusFilter;
+    if (status != null) {
+      chips.add(
+        TagChip(
+          label: switch (status) {
+            ItemStatusFilter.pending => '待整理',
+            ItemStatusFilter.failed => '整理失败',
+            ItemStatusFilter.ready => '已就绪',
+          },
+          onRemove: () => store.setStatusFilter(null),
+        ),
       );
     }
     if (chips.isEmpty) return const SizedBox.shrink();

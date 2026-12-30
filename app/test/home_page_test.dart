@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pickclip/app/ui/pick_components.dart';
 import 'package:pickclip/core/utils/clip_format.dart';
 import 'package:pickclip/data/local/local_store.dart';
 import 'package:pickclip/data/models/clip_item.dart';
@@ -281,6 +282,67 @@ void main() {
 
     expect(find.text('整理失败'), findsOneWidget);
     expect(find.byIcon(Icons.error_outline), findsOneWidget);
+    store.dispose();
+  });
+
+  testWidgets('status filter narrows the list and exposes a removable chip',
+      (tester) async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    final now = DateTime.now().toUtc();
+    ClipItem statusRow(String id, String title, Map<String, dynamic> metadata) =>
+        ClipItem(
+          id: id,
+          userId: 'user-1',
+          canonicalUrl: 'https://example.com/$id',
+          url: 'https://example.com/$id',
+          title: title,
+          metadata: metadata,
+          clippedAt: now,
+          createdAt: now,
+          updatedAt: now,
+        );
+    await repo.add(statusRow('pending-1', '待整理条目',
+        const {'enrichmentPending': true}));
+    await repo.add(statusRow('failed-1', '失败条目',
+        const {'enrichmentError': true}));
+    await repo.add(statusRow('ready-1', '就绪条目', const {}));
+
+    await tester.pumpWidget(MaterialApp(home: HomePage(store: store)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('待整理条目'), findsOneWidget);
+    expect(find.text('失败条目'), findsOneWidget);
+    expect(find.text('就绪条目'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.verified_outlined));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(PopupMenuItem<String>),
+        matching: find.text('整理失败'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(store.activeStatusFilter, ItemStatusFilter.failed);
+    expect(find.text('失败条目'), findsOneWidget);
+    expect(find.text('待整理条目'), findsNothing);
+    expect(find.text('就绪条目'), findsNothing);
+
+    final statusChips = tester
+        .widgetList<TagChip>(find.byType(TagChip))
+        .where((chip) => chip.label == '整理失败')
+        .toList();
+    expect(statusChips, hasLength(1));
+
+    // Clearing the chip restores the full library.
+    statusChips.single.onRemove!();
+    await tester.pumpAndSettle();
+    expect(store.activeStatusFilter, isNull);
+    expect(find.text('待整理条目'), findsOneWidget);
+    expect(find.text('就绪条目'), findsOneWidget);
     store.dispose();
   });
 
