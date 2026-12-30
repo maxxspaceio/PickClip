@@ -365,6 +365,12 @@ class _SyncExportPageState extends State<SyncExportPage> {
         final failureMessage = failed > 0 && failedIds.isNotEmpty
             ? store.enrichmentFailureMessage(failedIds.first)
             : null;
+        final embeddingFailed = store.embeddingFailedCount;
+        final embeddingFailedIds = store.embeddingFailedIds;
+        final embeddingMessage =
+            embeddingFailed > 0 && embeddingFailedIds.isNotEmpty
+                ? store.embeddingFailureMessage(embeddingFailedIds.first)
+                : null;
         final busy = pending + active > 0;
         final statusLabel = failed > 0
             ? '失败 $failed'
@@ -499,6 +505,38 @@ class _SyncExportPageState extends State<SyncExportPage> {
                       },
                       icon: const Icon(Icons.cleaning_services_outlined, size: 18),
                       label: const Text('清除失败'),
+                    ),
+                  ],
+                ),
+              ],
+              if (embeddingFailed > 0) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        embeddingMessage ?? '部分条目向量嵌入失败，可在列表中重试',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.bodySm.copyWith(
+                          color: AppColors.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    TextButton.icon(
+                      onPressed: () {
+                        final messenger = ScaffoldMessenger.of(context);
+                        store.retryFailedEmbedding().then((retried) {
+                          messenger.showSnackBar(
+                            SnackBar(
+                              content: Text('已重新排队 $retried 条向量任务'),
+                            ),
+                          );
+                        });
+                      },
+                      icon: const Icon(Icons.refresh_outlined, size: 18),
+                      label: const Text('重试向量'),
                     ),
                   ],
                 ),
