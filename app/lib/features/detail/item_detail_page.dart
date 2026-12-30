@@ -821,8 +821,6 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
     );
   }
 
-  String _fullDate(DateTime value) => ReaderMeta.fullDate(value);
-
   /// Ordered provenance entries for the dedicated reader meta row; kept as a
   /// delegate so the page renders the structured [ReaderMetaEntry] list.
   List<ReaderMetaEntry> _provenanceEntries(ClipItem item) =>
@@ -877,28 +875,9 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
     );
   }
 
-  /// Builds the YAML Frontmatter block shown at the end of the article.
-  String _frontmatter(ClipItem item) {
-    String quote(String? v) =>
-        '"${(v ?? '').replaceAll('"', '\\"')}"';
-    final lines = <String>[
-      '---',
-      'title: ${quote(item.title)}',
-      'source: ${quote(item.url)}',
-    ];
-    if (item.author != null && item.author!.isNotEmpty) {
-      lines.add('author: ${quote(item.author)}');
-    }
-    if (item.categoryPath != null && item.categoryPath!.isNotEmpty) {
-      lines.add('category: ${quote(item.categoryPath)}');
-    }
-    if (item.tagIds.isNotEmpty) {
-      lines.add('tags: [${item.tagIds.map(quote).join(', ')}]');
-    }
-    lines.add('clipped_at: "${_fullDate(item.clippedAt)}"');
-    lines.add('---');
-    return lines.join('\n');
-  }
+  /// Delegates to the pure [ReaderMeta.frontmatter] helper so the YAML block
+  /// stays unit-testable outside the widget.
+  String _frontmatter(ClipItem item) => ReaderMeta.frontmatter(item);
 
   Widget _buildMissingState() {
     return Center(

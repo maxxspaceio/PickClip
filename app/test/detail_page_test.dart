@@ -153,7 +153,7 @@ void main() {
     // Category badge + provenance meta row
     expect(find.text('分类：AI 工程与架构'), findsOneWidget);
     expect(find.text('作者：作者'), findsOneWidget);
-    expect(find.textContaining('2026-12-20 08:30'), findsOneWidget);
+    expect(find.text('发布于：2026-12-20 08:30'), findsOneWidget);
     expect(find.textContaining('1200 字'), findsOneWidget);
     expect(find.textContaining('约 3 分钟'), findsOneWidget);
     // Title and removable tags
@@ -525,6 +525,31 @@ void main() {
       expect(ReaderMeta.excerptLines(null), isEmpty);
       expect(ReaderMeta.excerptLines('   \n\t '), isEmpty);
       expect(ReaderMeta.excerptLines('单行摘要'), ['单行摘要']);
+    });
+
+    test('frontmatter includes published_at when present and omits it otherwise',
+        () {
+      final withDate = ReaderMeta.frontmatter(metaItem(
+        author: '张三',
+        publishedAt: DateTime.utc(2026, 12, 20, 8, 30),
+      ));
+      expect(withDate, contains('title: "标题"'));
+      expect(withDate, contains('source: "https://example.com/m"'));
+      expect(withDate, contains('author: "张三"'));
+      expect(withDate, contains('published_at:'));
+      expect(withDate, contains('clipped_at:'));
+
+      final bare = ReaderMeta.frontmatter(metaItem());
+      expect(bare, isNot(contains('published_at:')));
+      expect(bare, contains('clipped_at:'));
+    });
+
+    test('frontmatter escapes double quotes in title and source', () {
+      final item = metaItem(
+        url: 'https://example.com/a?x="q"',
+      );
+      final fm = ReaderMeta.frontmatter(item);
+      expect(fm, contains('source: "https://example.com/a?x=\\"q\\""'));
     });
   });
 

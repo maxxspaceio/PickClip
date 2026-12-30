@@ -93,6 +93,37 @@ class ReaderMeta {
         '${two(local.hour)}:${two(local.minute)}';
   }
 
+  /// YAML frontmatter block rendered at the end of the reader body. Kept as a
+  /// pure helper so the emitted keys, escaping and optional-field rules can be
+  /// unit tested without pumping the detail page. The publish date line is
+  /// emitted only when [ClipItem.publishedAt] is present.
+  static String frontmatter(ClipItem item) {
+    String quote(String? v) =>
+        '"${(v ?? '').replaceAll('"', '\\"')}"';
+    final lines = <String>[
+      '---',
+      'title: ${quote(item.title)}',
+      'source: ${quote(item.url)}',
+    ];
+    final author = item.author?.trim();
+    if (author != null && author.isNotEmpty) {
+      lines.add('author: ${quote(author)}');
+    }
+    final category = item.categoryPath?.trim();
+    if (category != null && category.isNotEmpty) {
+      lines.add('category: ${quote(category)}');
+    }
+    if (item.tagIds.isNotEmpty) {
+      lines.add('tags: [${item.tagIds.map(quote).join(', ')}]');
+    }
+    if (item.publishedAt != null) {
+      lines.add('published_at: "${fullDate(item.publishedAt!)}"');
+    }
+    lines.add('clipped_at: "${fullDate(item.clippedAt)}"');
+    lines.add('---');
+    return lines.join('\n');
+  }
+
   /// Ordered provenance entries for the reader meta row. Optional fields
   /// (author, publish date) are omitted when blank; clipped time, word count
   /// and reading minutes are always present.
