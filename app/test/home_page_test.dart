@@ -167,6 +167,28 @@ void main() {
     store.dispose();
   });
 
+  testWidgets('keyed tiles persist across a store mutation without losing '
+      'rows', (tester) async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    await repo.add(_item('item-1', '第一篇剪藏'));
+    await repo.add(_item('item-2', '第二篇剪藏'));
+
+    await tester.pumpWidget(MaterialApp(home: HomePage(store: store)));
+    await tester.pumpAndSettle();
+    expect(find.text('第一篇剪藏'), findsOneWidget);
+    expect(find.text('第二篇剪藏'), findsOneWidget);
+
+    // A sort notification rebuilds the list; the id-keyed cards keep their
+    // rows rather than dropping or duplicating tiles.
+    store.cycleSortOrder();
+    await tester.pumpAndSettle();
+    expect(find.text('第一篇剪藏'), findsOneWidget);
+    expect(find.text('第二篇剪藏'), findsOneWidget);
+    store.dispose();
+  });
+
   testWidgets('failed item card renders the persisted enrichment detail',
       (tester) async {
     final local = _FakeLocalStore();

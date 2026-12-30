@@ -733,9 +733,13 @@ void main() {
     expect(identical(store.filtered, first), isTrue);
 
     final filteredIds = first.map((e) => e.id).toList();
-    final pagedIds = store.pagedItems.map((e) => e.id).toList();
-    // The disclosed page is a strict prefix of the shared filtered snapshot.
+    final paged = store.pagedItems;
+    final pagedIds = paged.map((e) => e.id).toList();
+    // The disclosed page is a strict prefix of the shared filtered snapshot,
+    // and repeated reads return the same cached prefix rather than a new
+    // sublist on each access.
     expect(pagedIds, filteredIds.take(pagedIds.length).toList());
+    expect(identical(store.pagedItems, paged), isTrue);
     expect(store.hasMore, isTrue);
 
     // A mutation drops the snapshot; the next read rebuilds against the
