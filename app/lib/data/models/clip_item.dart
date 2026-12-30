@@ -71,6 +71,11 @@ class ClipItem {
     return value == null ? '' : value.toString().trim();
   }
 
+  /// True while the standalone vectorization job is queued or running. The
+  /// marker survives an app restart so the pending embedding can be requeued
+  /// on the next load, mirroring the enrichment pending marker.
+  bool get embeddingPending => metadata['embeddingPending'] == true;
+
   /// Short persisted reason for the last vectorization (embedding) failure;
   /// empty when embedding succeeded or has not run. Kept separate from
   /// [enrichmentErrorDetail] so a vectorization failure does not mark the

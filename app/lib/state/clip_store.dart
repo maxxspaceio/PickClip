@@ -581,9 +581,27 @@ class ClipStore extends ChangeNotifier {
       _embeddingQueue.failureMessageFor(id);
 
   /// Cancels a still-pending embedding job. Returns true when a waiting job
-  /// was removed; an active job cannot be interrupted. A vectorization job has
-  /// no persisted pending marker to clear, so no item metadata is touched.
-  bool cancelEmbedding(String itemId) => _embeddingQueue.cancel(itemId);
+  /// was removed; an active job cannot be interrupted. The persisted pending
+  /// marker is cleared so the item is not requeued on the next load.
+  bool cancelEmbedding(String itemId) {
+    final cancelled = _embeddingQueue.cancel(itemId);
+    if (cancelled) {
+      unawaited(_clearEmbeddingPendingMarker(itemId));
+    }
+    return cancelled;
+  }
+
+  Future<void> _clearEmbeddingPendingMarker(String itemId) async {
+    final current = await _repository.getById(itemId);
+    if (current == null) return;
+    await _repository.update(
+      current.copyWith(
+        metadata: _mergeMetadata(current, const {'embeddingPending': false}),
+      ),
+    );
+    await _refreshLocal();
+    notifyListeners();
+  }
 
   Future<void> _clearPendingMarker(String itemId) async {
     final current = await _repository.getById(itemId);
@@ -655,7 +673,13 @@ class ClipStore extends ChangeNotifier {
     // item still flagged pending is requeued. Failed items stay failed until
     // explicitly retried via [retryFailedEnrichment].
     for (final item in _items) {
-      if (item.enrichmentPending) unawaited(_enqueueEnrichment(item.id));
+      if (item.enrichmentPending) {
+        unawaited(_enqueueEnrichment(item.id));
+      } else if (item.embeddingPending) {
+        // Enrichment already settled; requeue only the vectorization job that
+        // was still in flight when the previous process shut down.
+        unawaited(_enqueueEmbedding(item.id));
+      }
     }
     _semanticMatches.clear();
     _ftsResults = [];
@@ -918,7 +942,10 @@ class ClipStore extends ChangeNotifier {
         .toList();
     for (final item in failed) {
       final updated = item.copyWith(
-        metadata: _mergeMetadata(item, const {'embeddingErrorDetail': ''}),
+        metadata: _mergeMetadata(item, const {
+          'embeddingPending': true,
+          'embeddingErrorDetail': '',
+        }),
       );
       await _repository.update(updated);
       unawaited(_enqueueEmbedding(item.id));
@@ -963,18 +990,35 @@ class ClipStore extends ChangeNotifier {
   /// Submits a standalone vectorization job for [itemId] to the dedicated
   /// embedding queue. An embedding failure never flips the AI enrichment
   /// marker; only the embedding-only detail is persisted for retry.
-  Future<void> _enqueueEmbedding(String itemId) {
+  Future<void> _enqueueEmbedding(String itemId) async {
+    // Drop any retained failure record synchronously so the requeued job no
+    // longer appears in the failed list before the repository update below.
+    _embeddingQueue.clearFailed(itemId);
+    // Persist the pending marker before submitting so a process shutdown
+    // leaves a recoverable record for the next load.
+    final current = await _repository.getById(itemId);
+    if (current != null) {
+      await _repository.update(
+        current.copyWith(
+          metadata: _mergeMetadata(current, const {'embeddingPending': true}),
+        ),
+      );
+    }
     return _embeddingQueue
         .submit(itemId, () => _runEmbedding(itemId))
         .catchError((Object error) async {
-          // A cancelled job clears nothing on the item; it is not a terminal
-          // vectorization failure.
-          if (error is TaskCancelledException) return;
+          // A cancelled job only clears the pending marker; it is not a
+          // terminal vectorization failure.
+          if (error is TaskCancelledException) {
+            await _clearEmbeddingPendingMarker(itemId);
+            return;
+          }
           final current = await _repository.getById(itemId);
           if (current == null) return;
           await _repository.update(
             current.copyWith(
               metadata: _mergeMetadata(current, {
+                'embeddingPending': false,
                 'embeddingErrorDetail': _failureDetail(error),
               }),
             ),
@@ -1008,6 +1052,7 @@ class ClipStore extends ChangeNotifier {
         await _repository.update(
           current.copyWith(
             metadata: _mergeMetadata(current, const {
+              'embeddingPending': false,
               'embeddingErrorDetail': '',
             }),
           ),

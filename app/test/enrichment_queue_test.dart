@@ -136,6 +136,17 @@ class _LimitedThrowingEmbeddingProvider implements EmbeddingProvider {
   }
 }
 
+/// Returns a valid cloud-dimension vector so the standalone embedding job
+/// reaches the remote embedding upsert path.
+class _ValidEmbeddingProvider implements EmbeddingProvider {
+  @override
+  String get id => 'valid-embed';
+
+  @override
+  Future<List<double>> embed(String text) async =>
+      List<double>.filled(Env.cloudEmbeddingDims, 0.1);
+}
+
 class _EmptyAiProvider implements AiProvider {
   @override
   String get id => 'empty';
@@ -826,6 +837,69 @@ void main() {
     expect(reloaded.embeddingErrorDetail, isEmpty);
     expect(reloaded.enrichmentFailed, isFalse);
     await Future.delayed(const Duration(milliseconds: 30));
+    store.dispose();
+  });
+
+  test('load() re-enqueues an item left embeddingPending by a previous session',
+      () async {
+    final local = _FakeLocalStore();
+    final remote = _FakeRemote();
+    final item = _seed(
+      'embed-pending-1',
+      metadata: const {'embeddingPending': true},
+    );
+    await local.saveItems([item]);
+
+    final store = ClipStore(
+      repository: ItemRepository(local: local, remote: remote),
+      aiService: AiService(provider: _FakeAiProvider()),
+      embedder: _ValidEmbeddingProvider(),
+    );
+    await store.load();
+    // Allow the detached vectorization job to run against the valid embedder.
+    await Future.delayed(const Duration(milliseconds: 30));
+
+    final saved = await local.loadItems();
+    final reloaded = saved.firstWhere((e) => e.id == item.id);
+    expect(reloaded.embeddingPending, isFalse);
+    expect(reloaded.embeddingErrorDetail, isEmpty);
+    expect(remote.embeddingUpserts, greaterThan(0));
+    store.dispose();
+  });
+
+  test('retryFailedEmbedding restores the pending marker for the requeued job',
+      () async {
+    final local = _FakeLocalStore();
+    final item = _seed(
+      'embed-retry-pending-1',
+      metadata: const {'embeddingPending': true},
+    );
+    await local.saveItems([item]);
+
+    final store = ClipStore(
+      repository: ItemRepository(local: local, remote: _FakeRemote()),
+      aiService: AiService(provider: _FakeAiProvider()),
+      embedder: _ThrowingEmbeddingProvider(),
+    );
+    await store.load();
+
+    final start = DateTime.now();
+    while (store.embeddingFailedCount == 0 &&
+        DateTime.now().difference(start) < const Duration(seconds: 2)) {
+      await Future.delayed(const Duration(milliseconds: 50));
+    }
+    expect(store.embeddingFailedCount, 1);
+
+    final retried = await store.retryFailedEmbedding();
+    expect(retried, 1);
+
+    final after = (await local.loadItems()).firstWhere(
+      (e) => e.id == item.id,
+    );
+    expect(after.embeddingPending, isTrue);
+    expect(after.embeddingErrorDetail, isEmpty);
+
+    await Future.delayed(const Duration(milliseconds: 80));
     store.dispose();
   });
 }
