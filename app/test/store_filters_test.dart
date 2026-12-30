@@ -693,6 +693,29 @@ void main() {
     expect(store.pagedItems.length, 55);
   });
 
+  test('paged disclosure clamps to the remainder after deletion shrinks the '
+      'library', () async {
+    final local = _FakeLocalStore();
+    await local.saveItems([
+      for (var i = 0; i < 55; i++) _item('n$i'),
+    ]);
+    final repo = _CountingRepository(local: local, remote: _FakeRemote());
+    final store = ClipStore(repository: repo);
+    await store.load();
+
+    store.showMore();
+    expect(store.pagedItems.length, 55);
+
+    // Tombstone most rows; reload clamps the disclosed count to the remainder.
+    for (var i = 10; i < 55; i++) {
+      await store.delete('n$i');
+    }
+    expect(store.filtered.length, 10);
+    expect(store.pagedItems.length, 10);
+    expect(store.hasMore, isFalse);
+    store.dispose();
+  });
+
   test('filtered snapshot is shared by filtered, pagedItems and hasMore per cycle',
       () async {
     final local = _FakeLocalStore();

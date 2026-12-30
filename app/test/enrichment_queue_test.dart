@@ -667,6 +667,55 @@ void main() {
     store.dispose();
   });
 
+  test('dispose releases retained enrichment and embedding failure records',
+      () async {
+    // Enrichment queue retained failure is dropped when the store disposes.
+    final localA = _FakeLocalStore();
+    await localA.saveItems([
+      _seed('fail-a', metadata: const {'enrichmentPending': true}),
+    ]);
+    final storeA = ClipStore(
+      repository: ItemRepository(local: localA, remote: _FakeRemote()),
+      aiService: AiService(provider: _ThrowingAiProvider()),
+      embedder: _FakeEmbeddingProvider(),
+    );
+    await storeA.load();
+
+    var start = DateTime.now();
+    while (storeA.enrichmentFailedCount == 0 &&
+        DateTime.now().difference(start) < const Duration(seconds: 2)) {
+      await Future.delayed(const Duration(milliseconds: 50));
+    }
+    expect(storeA.enrichmentFailedCount, 1);
+
+    storeA.dispose();
+    expect(storeA.enrichmentFailedIds, isEmpty);
+    expect(storeA.enrichmentFailedCount, 0);
+
+    // Embedding queue retained failure is dropped on the same dispose path.
+    final localB = _FakeLocalStore();
+    await localB.saveItems([
+      _seed('fail-b', metadata: const {'enrichmentPending': true}),
+    ]);
+    final storeB = ClipStore(
+      repository: ItemRepository(local: localB, remote: _FakeRemote()),
+      aiService: AiService(provider: _FakeAiProvider()),
+      embedder: _ThrowingEmbeddingProvider(),
+    );
+    await storeB.load();
+
+    start = DateTime.now();
+    while (storeB.embeddingFailedCount == 0 &&
+        DateTime.now().difference(start) < const Duration(seconds: 2)) {
+      await Future.delayed(const Duration(milliseconds: 50));
+    }
+    expect(storeB.embeddingFailedCount, 1);
+
+    storeB.dispose();
+    expect(storeB.embeddingFailedIds, isEmpty);
+    expect(storeB.embeddingFailedCount, 0);
+  });
+
   test('retryFailedEmbedding returns zero when no vectorization failed',
       () async {
     final local = _FakeLocalStore();
