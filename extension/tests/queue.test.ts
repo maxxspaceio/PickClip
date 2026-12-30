@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_MAX_RETRIES,
   MemoryQueueStore,
+  cancelEntry,
   dedupeKey,
   enqueue,
   flushQueue,
+  listEntries,
   queueCount,
   retryDelayMs,
   sanitizeEntries,
@@ -243,4 +245,64 @@ test('enqueue discards malformed persisted rows when adding a fresh entry', asyn
   assert.equal(kept.length, 1);
   assert.equal(kept[0].id, 'fresh');
   assert.equal(store.written[0].length, 1);
+});
+
+test('failed entry retains the error message as failure detail', async () => {
+  const store = new MemoryQueueStore();
+  await enqueue(store, makeItem('bad-1', 'https://example.com/2', 'h2'), ['设计']);
+  const client = new FakeClient();
+  client.failIds.add('bad-1');
+
+  const result = await flushQueue(store, client, { maxRetries: 2 });
+  assert.deepEqual(result, { uploaded: 0, failed: 1, abandoned: 0 });
+
+  const remaining = await listEntries(store);
+  assert.equal(remaining.length, 1);
+  assert.equal(remaining[0].id, 'bad-1');
+  assert.equal(remaining[0].attempts, 1);
+  assert.equal(remaining[0].error, 'network down');
+});
+
+test('recovered entry keeps no retained error after a successful flush', async () => {
+  const store = new MemoryQueueStore();
+  await enqueue(store, makeItem('bad-1', 'https://example.com/2', 'h2'), ['设计']);
+  const failing = new FakeClient();
+  failing.failIds.add('bad-1');
+  await flushQueue(store, failing, { maxRetries: 2 });
+  assert.equal((await listEntries(store))[0].error, 'network down');
+
+  // Same client now accepts the item; the retained failure record must clear.
+  const recovering = new FakeClient();
+  const result = await flushQueue(store, recovering, { maxRetries: 2 });
+  assert.deepEqual(result, { uploaded: 1, failed: 0, abandoned: 0 });
+  assert.equal(await queueCount(store), 0);
+});
+
+test('cancelEntry removes a pending entry by id and reports presence', async () => {
+  const store = new MemoryQueueStore();
+  await enqueue(store, makeItem('keep', 'https://example.com/keep', 'h1'), []);
+  await enqueue(store, makeItem('drop', 'https://example.com/drop', 'h2'), ['阅读']);
+
+  assert.equal(await cancelEntry(store, 'drop'), true);
+  assert.equal(await queueCount(store), 1);
+  const entries = await listEntries(store);
+  assert.deepEqual(entries.map((e) => e.id), ['keep']);
+
+  assert.equal(await cancelEntry(store, 'missing'), false);
+});
+
+test('sanitizeEntries preserves a valid error and drops blank or non-string ones', () => {
+  const good = makeItem('ok', 'https://example.com/a', 'h1');
+  const goodKey = dedupeKey(good);
+  const raw = [
+    { id: 'with-error', item: good, dedupeKey: goodKey, tags: [], queuedAt: '2026-12-21T01:00:00Z', error: '  network timeout  ' },
+    { id: 'blank-error', item: good, dedupeKey: goodKey, tags: [], queuedAt: '2026-12-21T01:00:00Z', error: '   ' },
+    { id: 'numeric-error', item: good, dedupeKey: goodKey, tags: [], queuedAt: '2026-12-21T01:00:00Z', error: 42 },
+  ];
+
+  const cleaned = sanitizeEntries(raw);
+  const withError = cleaned.find((e) => e.id === 'with-error')!;
+  assert.equal(withError.error, 'network timeout');
+  assert.equal(cleaned.find((e) => e.id === 'blank-error')!.error, undefined);
+  assert.equal(cleaned.find((e) => e.id === 'numeric-error')!.error, undefined);
 });

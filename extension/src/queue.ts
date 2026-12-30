@@ -20,6 +20,8 @@ export interface QueuedEntry {
   dedupeKey: string;
   /** Number of failed flush attempts so far; absent or 0 before the first failure. */
   attempts?: number;
+  /** Human-readable message for the most recent flush failure; cleared on success. */
+  error?: string;
 }
 
 export interface QueueStore {
@@ -88,6 +90,7 @@ export function sanitizeEntries(raw: unknown): QueuedEntry[] {
       entry.attempts >= 0
         ? Math.floor(entry.attempts)
         : 0;
+    const rawError = typeof entry.error === 'string' ? entry.error.trim() : '';
     result.push({
       id: entry.id,
       item: entry.item,
@@ -100,6 +103,7 @@ export function sanitizeEntries(raw: unknown): QueuedEntry[] {
           : new Date(0).toISOString(),
       dedupeKey: entry.dedupeKey,
       attempts,
+      ...(rawError ? { error: rawError } : {}),
     });
   }
   return result;
@@ -128,6 +132,27 @@ export async function enqueue(
 /** Number of pending entries currently held in the queue. */
 export async function queueCount(store: QueueStore): Promise<number> {
   return (await store.read()).length;
+}
+
+/** Well-formed pending entries with their retry bookkeeping and failure detail. */
+export async function listEntries(store: QueueStore): Promise<QueuedEntry[]> {
+  return sanitizeEntries(await store.read());
+}
+
+/**
+ * Removes a pending entry by id without flushing it. Returns true when an
+ * entry was removed, false for an unknown id. The entry's tags and dedupe
+ * record are dropped together so it will not replay on the next flush.
+ */
+export async function cancelEntry(
+  store: QueueStore,
+  id: string,
+): Promise<boolean> {
+  const entries = sanitizeEntries(await store.read());
+  const kept = entries.filter((e) => e.id !== id);
+  if (kept.length === entries.length) return false;
+  await store.write(kept);
+  return true;
 }
 
 export interface QueueClient {
@@ -180,11 +205,16 @@ export async function flushQueue(
     try {
       await client.upsertItem(entry.item);
       await client.syncTags(entry.item.id, entry.tags);
+      // Successful entries are dropped from `remaining`, so any retained
+      // failure message never survives a successful flush.
       uploaded += 1;
-    } catch {
+    } catch (err) {
       const attempts = (entry.attempts ?? 0) + 1;
+      const message = err instanceof Error && err.message.trim()
+        ? err.message.trim()
+        : String(err ?? 'flush failed');
       if (attempts <= maxRetries) {
-        remaining.push({ ...entry, attempts });
+        remaining.push({ ...entry, attempts, error: message });
         failed += 1;
       } else {
         abandoned += 1;
