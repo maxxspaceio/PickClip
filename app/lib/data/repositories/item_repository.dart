@@ -16,9 +16,9 @@ import '../sync/item_conflict_merger.dart';
 /// working without a network connection.
 class ItemRepository {
   ItemRepository({LocalStore? local, RemoteItemStore? remote})
-      : _local = local ?? LazyLocalStore(),
-        // ignore: prefer_initializing_formals
-        _remote = remote;
+    : _local = local ?? LazyLocalStore(),
+      // ignore: prefer_initializing_formals
+      _remote = remote;
 
   final LocalStore _local;
   final RemoteItemStore? _remote;
@@ -44,7 +44,9 @@ class ItemRepository {
         // Incremental pull: only rows changed after the local cursor, unless
         // the local cache is empty (first sync after install / fresh device).
         final localCursor = await _local.latestUpdatedAtMs();
-        final remoteItems = await _remote.fetchItems(sinceMs: localCursor == 0 ? null : localCursor);
+        final remoteItems = await _remote.fetchItems(
+          sinceMs: localCursor == 0 ? null : localCursor,
+        );
         final localRows = await _local.loadItems();
         final localById = {for (final e in localRows) e.id: e};
 
@@ -66,7 +68,10 @@ class ItemRepository {
           final result = base == null
               ? ItemConflictMerger.merge(local: local, remote: remoteItem)
               : ItemConflictMerger.mergeThreeWay(
-                  base: base, local: local, remote: remoteItem);
+                  base: base,
+                  local: local,
+                  remote: remoteItem,
+                );
           await _local.upsert(result.merged);
           var pushed = false;
           if (result.localWon) {
@@ -88,6 +93,7 @@ class ItemRepository {
         if (settledBases.isNotEmpty) {
           await _local.saveSyncBases(settledBases);
         }
+        await _reconcileRemoteDeletions(_remote, localRows);
         lastError = null;
       } catch (e) {
         lastError = e;
@@ -128,7 +134,10 @@ class ItemRepository {
       final result = base == null
           ? ItemConflictMerger.merge(local: local, remote: remoteItem)
           : ItemConflictMerger.mergeThreeWay(
-              base: base, local: local, remote: remoteItem);
+              base: base,
+              local: local,
+              remote: remoteItem,
+            );
       await _local.upsert(result.merged);
       var pushed = false;
       if (result.localWon) {
@@ -147,8 +156,28 @@ class ItemRepository {
     if (settledBases.isNotEmpty) {
       await _local.saveSyncBases(settledBases);
     }
+    await _reconcileRemoteDeletions(remote, localRows);
     lastError = null;
     return fetchLocal();
+  }
+
+  /// Removes local copies of items soft-deleted on another device. The feed
+  /// is reconciled idempotently: an absent local row is a no-op, and an empty
+  /// deletion list leaves the local cache untouched. Rows still pending a
+  /// local-only edit are not consulted here; tombstone propagation follows
+  /// the same soft-delete semantics as highlights and attachments.
+  Future<void> _reconcileRemoteDeletions(
+    RemoteItemStore remote,
+    List<ClipItem> localRows,
+  ) async {
+    final deleted = await remote.fetchDeletedItems();
+    if (deleted.isEmpty) return;
+    final deletedIds = deleted.map((e) => e.id).toSet();
+    for (final local in localRows) {
+      if (deletedIds.contains(local.id)) {
+        await _local.delete(local.id);
+      }
+    }
   }
 
   Future<ClipItem?> getById(String id) => _local.getItemById(id);
@@ -170,10 +199,7 @@ class ItemRepository {
     // Preserve the local-only marker when an enrichment / detail edit writes
     // back the row; the guard below keeps it off the remote upsert path.
     if (existing != null && isLocalOnly(existing) && !isLocalOnly(item)) {
-      toSave = item.copyWith(metadata: {
-        ...item.metadata,
-        'localOnly': true,
-      });
+      toSave = item.copyWith(metadata: {...item.metadata, 'localOnly': true});
     }
     ItemRevision? snapshot;
     if (existing != null && _contentChanged(existing, item)) {
@@ -284,12 +310,14 @@ class ItemRepository {
   }) async {
     final remote = _remote;
     if (remote == null) return;
-    await _runRemote(() => remote.upsertEmbedding(
-          itemId: itemId,
-          vector: vector,
-          model: model,
-          dims: dims,
-        ));
+    await _runRemote(
+      () => remote.upsertEmbedding(
+        itemId: itemId,
+        vector: vector,
+        model: model,
+        dims: dims,
+      ),
+    );
   }
 
   /// Pushes local-only items (created before sign-in, whose [ClipItem.userId]
@@ -570,8 +598,7 @@ class ItemRepository {
   }
 
   /// True when the item was captured local-only and must stay on-device.
-  static bool isLocalOnly(ClipItem item) =>
-      item.metadata['localOnly'] == true;
+  static bool isLocalOnly(ClipItem item) => item.metadata['localOnly'] == true;
 
   /// Semantic search via the `match_items` RPC. Returns an empty list when
   /// offline, unsigned in, or the RPC fails; keyword search still works.
@@ -628,10 +655,13 @@ class ItemRepository {
         best[m.itemId] = m;
       }
     }
-    final semanticOnly = best.values
-        .where((m) => !seen.contains(m.itemId) && byId.containsKey(m.itemId))
-        .toList()
-      ..sort((a, b) => b.similarity.compareTo(a.similarity));
+    final semanticOnly =
+        best.values
+            .where(
+              (m) => !seen.contains(m.itemId) && byId.containsKey(m.itemId),
+            )
+            .toList()
+          ..sort((a, b) => b.similarity.compareTo(a.similarity));
     for (final m in semanticOnly) {
       result.add(byId[m.itemId]!);
       seen.add(m.itemId);
@@ -652,10 +682,7 @@ class ItemRepository {
         final item = await _local.getItemById(id);
         if (item != null) byId[item.id] = item;
       }
-      final ordered = ids
-          .map((id) => byId[id])
-          .whereType<ClipItem>()
-          .toList();
+      final ordered = ids.map((id) => byId[id]).whereType<ClipItem>().toList();
       if (ordered.isNotEmpty) return ordered;
     }
     final all = await _local.loadItems();
@@ -690,12 +717,12 @@ class ItemRepository {
         .where((t) => t.isNotEmpty)
         .toList(growable: false);
     bool rowHasToken(ClipItem item, String token) => [
-          item.title.toLowerCase(),
-          (item.excerpt ?? '').toLowerCase(),
-          (item.content ?? '').toLowerCase(),
-          (item.categoryPath ?? '').toLowerCase(),
-          ...item.tagIds.map((t) => t.toLowerCase()),
-        ].any((field) => field.contains(token));
+      item.title.toLowerCase(),
+      (item.excerpt ?? '').toLowerCase(),
+      (item.content ?? '').toLowerCase(),
+      (item.categoryPath ?? '').toLowerCase(),
+      ...item.tagIds.map((t) => t.toLowerCase()),
+    ].any((field) => field.contains(token));
     return items.where((e) {
       if (e.isDeleted) return false;
       return tokens.every((t) => rowHasToken(e, t));

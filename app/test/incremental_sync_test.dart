@@ -7,14 +7,11 @@ import 'package:pickclip/data/local/sqlite_local_store.dart';
 import 'package:pickclip/data/models/clip_item.dart';
 import 'package:pickclip/data/models/item_revision.dart';
 import 'package:pickclip/data/remote/remote_item_store.dart';
-import 'package:pickclip/data/remote/supabase_items_api.dart' show SemanticMatch;
+import 'package:pickclip/data/remote/supabase_items_api.dart'
+    show SemanticMatch;
 import 'package:pickclip/data/repositories/item_repository.dart';
 
-ClipItem _item(
-  String id, {
-  DateTime? updatedAt,
-  String? content,
-}) {
+ClipItem _item(String id, {DateTime? updatedAt, String? content}) {
   final now = updatedAt ?? DateTime.utc(2026, 12, 21, 10);
   return ClipItem(
     id: id,
@@ -52,8 +49,11 @@ void main() {
       final summaries = await store.loadItemSummaries();
       expect(summaries.length, 1);
       expect(summaries.first.id, 'a');
-      expect(summaries.first.content, isNull,
-          reason: 'list projection must not decode the body column');
+      expect(
+        summaries.first.content,
+        isNull,
+        reason: 'list projection must not decode the body column',
+      );
 
       final full = await store.loadItems();
       expect(full.first.content, '很长的正文内容');
@@ -69,49 +69,53 @@ void main() {
       expect(await store.getItemById('missing'), isNull);
     });
 
-    test('changed-since cursor tracks max and filters rows below the gap',
-        () async {
-      final store = await openInMemory();
-      final older = DateTime.utc(2026, 12, 20, 8);
-      final newer = DateTime.utc(2026, 12, 21, 8);
-      await store.upsert(_item('old', updatedAt: older));
-      await store.upsert(_item('new', updatedAt: newer));
+    test(
+      'changed-since cursor tracks max and filters rows below the gap',
+      () async {
+        final store = await openInMemory();
+        final older = DateTime.utc(2026, 12, 20, 8);
+        final newer = DateTime.utc(2026, 12, 21, 8);
+        await store.upsert(_item('old', updatedAt: older));
+        await store.upsert(_item('new', updatedAt: newer));
 
-      final latest = await store.latestUpdatedAtMs();
-      expect(latest, greaterThan(older.millisecondsSinceEpoch));
+        final latest = await store.latestUpdatedAtMs();
+        expect(latest, greaterThan(older.millisecondsSinceEpoch));
 
-      // Cursor between the two stamps: only the newer row qualifies.
-      final gap = older.millisecondsSinceEpoch + 1;
-      final changed = await store.loadItemsChangedSince(gap);
-      final changedIds = changed.map((e) => e.id).toSet();
-      expect(changedIds, contains('new'));
-      expect(changedIds, isNot(contains('old')));
-    });
+        // Cursor between the two stamps: only the newer row qualifies.
+        final gap = older.millisecondsSinceEpoch + 1;
+        final changed = await store.loadItemsChangedSince(gap);
+        final changedIds = changed.map((e) => e.id).toSet();
+        expect(changedIds, contains('new'));
+        expect(changedIds, isNot(contains('old')));
+      },
+    );
 
-    test('inclusive cursor replays rows stamped the same millisecond',
-        () async {
-      final store = await openInMemory();
-      final stamp = DateTime.utc(2026, 12, 21, 8, 0, 0, 500);
-      await store.upsert(_item('first', updatedAt: stamp));
-      await store.upsert(_item('second', updatedAt: stamp));
+    test(
+      'inclusive cursor replays rows stamped the same millisecond',
+      () async {
+        final store = await openInMemory();
+        final stamp = DateTime.utc(2026, 12, 21, 8, 0, 0, 500);
+        await store.upsert(_item('first', updatedAt: stamp));
+        await store.upsert(_item('second', updatedAt: stamp));
 
-      // Cursor equals the shared stamp (what latestUpdatedAtMs returns on a
-      // clean cache); the inclusive boundary must still return both rows.
-      final cursor = stamp.millisecondsSinceEpoch;
-      final changed = await store.loadItemsChangedSince(cursor);
-      final changedIds = changed.map((e) => e.id).toSet();
+        // Cursor equals the shared stamp (what latestUpdatedAtMs returns on a
+        // clean cache); the inclusive boundary must still return both rows.
+        final cursor = stamp.millisecondsSinceEpoch;
+        final changed = await store.loadItemsChangedSince(cursor);
+        final changedIds = changed.map((e) => e.id).toSet();
 
-      // Strict `>` would drop the second same-ms row; inclusive keeps both.
-      expect(changedIds, containsAll(['first', 'second']));
+        // Strict `>` would drop the second same-ms row; inclusive keeps both.
+        expect(changedIds, containsAll(['first', 'second']));
 
-      // Replaying the same rows a second time must not duplicate local rows.
-      await store.upsert(_item('first', updatedAt: stamp));
-      await store.upsert(_item('second', updatedAt: stamp));
-      final all = await store.loadItems();
-      final replay = all.where((e) => e.id == 'first' || e.id == 'second');
-      expect(replay.map((e) => e.id).toSet(), {'first', 'second'});
-      expect(replay.length, 2);
-    });
+        // Replaying the same rows a second time must not duplicate local rows.
+        await store.upsert(_item('first', updatedAt: stamp));
+        await store.upsert(_item('second', updatedAt: stamp));
+        final all = await store.loadItems();
+        final replay = all.where((e) => e.id == 'first' || e.id == 'second');
+        expect(replay.map((e) => e.id).toSet(), {'first', 'second'});
+        expect(replay.length, 2);
+      },
+    );
 
     test('sync bases are read and written in batches', () async {
       final store = await openInMemory();
@@ -127,40 +131,110 @@ void main() {
   });
 
   group('Repository incremental pull', () {
-    test('fetchChangedSinceLocalCursor forwards cursor and merges new rows',
-        () async {
-      final local = _FakeLocalStore();
-      final remote = _RecordingRemote(remoteItems: [_item('remote-1')]);
-      final repo = ItemRepository(local: local, remote: remote);
+    test(
+      'fetchChangedSinceLocalCursor forwards cursor and merges new rows',
+      () async {
+        final local = _FakeLocalStore();
+        final remote = _RecordingRemote(remoteItems: [_item('remote-1')]);
+        final repo = ItemRepository(local: local, remote: remote);
 
-      final first = await repo.fetchChangedSinceLocalCursor();
-      // Empty local cache: first sync pulls without a cursor.
-      expect(remote.lastSinceMs, isNull);
-      expect(first.map((e) => e.id), contains('remote-1'));
+        final first = await repo.fetchChangedSinceLocalCursor();
+        // Empty local cache: first sync pulls without a cursor.
+        expect(remote.lastSinceMs, isNull);
+        expect(first.map((e) => e.id), contains('remote-1'));
 
-      // Second pull: local cursor is now set, remote receives the cursor.
-      remote.remoteItems = [_item('remote-2')];
-      await repo.fetchChangedSinceLocalCursor();
-      expect(remote.lastSinceMs, greaterThan(0));
+        // Second pull: local cursor is now set, remote receives the cursor.
+        remote.remoteItems = [_item('remote-2')];
+        await repo.fetchChangedSinceLocalCursor();
+        expect(remote.lastSinceMs, greaterThan(0));
 
-      final cached = await local.loadItems();
-      expect(cached.map((e) => e.id).toSet(), {'remote-1', 'remote-2'});
-    });
+        final cached = await local.loadItems();
+        expect(cached.map((e) => e.id).toSet(), {'remote-1', 'remote-2'});
+      },
+    );
 
-    test('replaying an already-cached row across pulls keeps a single local copy',
-        () async {
-      final local = _FakeLocalStore();
-      final remote = _RecordingRemote(remoteItems: [_item('shared')]);
-      final repo = ItemRepository(local: local, remote: remote);
+    test(
+      'replaying an already-cached row across pulls keeps a single local copy',
+      () async {
+        final local = _FakeLocalStore();
+        final remote = _RecordingRemote(remoteItems: [_item('shared')]);
+        final repo = ItemRepository(local: local, remote: remote);
 
-      await repo.fetchChangedSinceLocalCursor();
-      // The remote replays the same row on the next incremental pull.
-      await repo.fetchChangedSinceLocalCursor();
+        await repo.fetchChangedSinceLocalCursor();
+        // The remote replays the same row on the next incremental pull.
+        await repo.fetchChangedSinceLocalCursor();
 
-      final cached = await local.loadItems();
-      expect(cached.map((e) => e.id).toSet(), {'shared'});
-      expect(cached.length, 1);
-    });
+        final cached = await local.loadItems();
+        expect(cached.map((e) => e.id).toSet(), {'shared'});
+        expect(cached.length, 1);
+      },
+    );
+
+    test(
+      'remote tombstones purge the stale local copy while active rows stay',
+      () async {
+        final local = _FakeLocalStore();
+        final gone = _item('gone')
+            .copyWith(deletedAt: DateTime.utc(2026, 12, 21, 9));
+        await local.upsert(gone);
+        await local.upsert(_item('keep'));
+
+        final remote = _RecordingRemote(
+          remoteItems: [_item('keep')],
+          deletedItems: [gone],
+        );
+        final repo = ItemRepository(local: local, remote: remote);
+
+        await repo.fetchChangedSinceLocalCursor();
+
+        final cached = await local.loadItems();
+        expect(cached.map((e) => e.id).toSet(), {'keep'});
+        expect(cached.any((e) => e.id == 'gone'), isFalse);
+      },
+    );
+
+    test(
+      'tombstone reconciliation is idempotent across repeated pulls',
+      () async {
+        final local = _FakeLocalStore();
+        final gone = _item('gone')
+            .copyWith(deletedAt: DateTime.utc(2026, 12, 21, 9));
+        await local.upsert(gone);
+
+        final remote = _RecordingRemote(remoteItems: [], deletedItems: [gone]);
+        final repo = ItemRepository(local: local, remote: remote);
+
+        await repo.fetchChangedSinceLocalCursor();
+        // Second pull replays the same deletion feed; the missing row is a
+        // no-op and the cache must not gain a duplicate or throw.
+        await repo.fetchChangedSinceLocalCursor();
+
+        final cached = await local.loadItems();
+        expect(cached, isEmpty);
+      },
+    );
+
+    test(
+      'fetchAll reconciles remote tombstones through the full pull path',
+      () async {
+        final local = _FakeLocalStore();
+        final gone = _item('gone')
+            .copyWith(deletedAt: DateTime.utc(2026, 12, 21, 9));
+        await local.upsert(gone);
+        await local.upsert(_item('keep'));
+
+        final remote = _RecordingRemote(
+          remoteItems: [_item('keep')],
+          deletedItems: [gone],
+        );
+        final repo = ItemRepository(local: local, remote: remote);
+
+        final result = await repo.fetchAll();
+        expect(result.map((e) => e.id).toSet(), {'keep'});
+        final cached = await local.loadItems();
+        expect(cached.map((e) => e.id).toSet(), {'keep'});
+      },
+    );
   });
 }
 
@@ -199,7 +273,8 @@ class _FakeLocalStore extends LocalStore {
   }
 
   @override
-  Future<void> deleteRevisions(String itemId) async => _revisions.remove(itemId);
+  Future<void> deleteRevisions(String itemId) async =>
+      _revisions.remove(itemId);
 
   @override
   Future<List<String>> searchFts(String query, {int limit = 50}) async =>
@@ -207,9 +282,11 @@ class _FakeLocalStore extends LocalStore {
 }
 
 class _RecordingRemote extends RemoteItemStore {
-  _RecordingRemote({required this.remoteItems});
+  _RecordingRemote({required this.remoteItems, List<ClipItem>? deletedItems})
+    : deletedItems = deletedItems ?? [];
 
   List<ClipItem> remoteItems;
+  List<ClipItem> deletedItems;
   int? lastSinceMs;
 
   @override
@@ -217,6 +294,11 @@ class _RecordingRemote extends RemoteItemStore {
     lastSinceMs = sinceMs;
     return [...remoteItems];
   }
+
+  @override
+  Future<List<ClipItem>> fetchDeletedItems({int? sinceMs}) async => [
+    ...deletedItems,
+  ];
 
   @override
   Future<void> upsertItem(ClipItem item) async {}
@@ -237,8 +319,7 @@ class _RecordingRemote extends RemoteItemStore {
     required List<double> queryEmbedding,
     int matchCount = 20,
     double minSimilarity = 0.35,
-  }) async =>
-      [];
+  }) async => [];
 
   @override
   Future<void> upsertRevision(ItemRevision revision) async {}

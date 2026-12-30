@@ -16,6 +16,12 @@ abstract class RemoteItemStore {
   Future<List<ClipItem>> fetchItemSummaries({int? sinceMs}) =>
       fetchItems(sinceMs: sinceMs);
 
+  /// Pulls remote soft-deleted (tombstoned) items so the repository can purge
+  /// local copies removed on another device. The default empty list keeps
+  /// local-only stores and test fakes without a deletion feed.
+  Future<List<ClipItem>> fetchDeletedItems({int? sinceMs}) async =>
+      const <ClipItem>[];
+
   Future<void> upsertItem(ClipItem item);
 
   Future<void> tombstone(String id);
@@ -67,6 +73,5 @@ abstract class RemoteItemStore {
     required String storagePath,
     required List<int> bytes,
     String? mimeType,
-  }) async =>
-      null;
+  }) async => null;
 }

@@ -5,7 +5,8 @@ import 'package:pickclip/data/models/clip_item.dart';
 import 'package:pickclip/data/models/highlight.dart';
 import 'package:pickclip/data/models/item_revision.dart';
 import 'package:pickclip/data/remote/remote_item_store.dart';
-import 'package:pickclip/data/remote/supabase_items_api.dart' show SemanticMatch;
+import 'package:pickclip/data/remote/supabase_items_api.dart'
+    show SemanticMatch;
 import 'package:pickclip/data/repositories/item_repository.dart';
 
 class _FakeLocalStore implements LocalStore {
@@ -45,7 +46,8 @@ class _FakeLocalStore implements LocalStore {
   }
 
   @override
-  Future<void> deleteRevisions(String itemId) async => _revisions.remove(itemId);
+  Future<void> deleteRevisions(String itemId) async =>
+      _revisions.remove(itemId);
 
   @override
   Future<List<ClipItem>> loadItemSummaries() => loadItems();
@@ -90,7 +92,8 @@ class _FakeLocalStore implements LocalStore {
   }
 
   @override
-  Future<List<String>> searchFts(String query, {int limit = 50}) async => const [];
+  Future<List<String>> searchFts(String query, {int limit = 50}) async =>
+      const [];
 
   @override
   Future<void> saveHighlight(Highlight highlight) async =>
@@ -101,8 +104,11 @@ class _FakeLocalStore implements LocalStore {
     return _highlights.values
         .where((h) => h.itemId == itemId && h.deletedAt == null)
         .toList()
-      ..sort((a, b) => (b.createdAt ?? DateTime.now())
-          .compareTo(a.createdAt ?? DateTime.now()));
+      ..sort(
+        (a, b) => (b.createdAt ?? DateTime.now()).compareTo(
+          a.createdAt ?? DateTime.now(),
+        ),
+      );
   }
 
   @override
@@ -119,10 +125,10 @@ class _FakeLocalStore implements LocalStore {
       _attachments[attachment.id] = attachment;
 
   @override
-  Future<List<Attachment>> loadAttachments(String itemId) async =>
-      _attachments.values
-          .where((a) => a.itemId == itemId && a.deletedAt == null)
-          .toList();
+  Future<List<Attachment>> loadAttachments(String itemId) async => _attachments
+      .values
+      .where((a) => a.itemId == itemId && a.deletedAt == null)
+      .toList();
 
   @override
   Future<List<Attachment>> loadAllAttachments() async =>
@@ -150,6 +156,9 @@ class _FakeRemote implements RemoteItemStore {
   Future<List<ClipItem>> fetchItems({int? sinceMs}) async => [];
 
   @override
+  Future<List<ClipItem>> fetchDeletedItems({int? sinceMs}) async => [];
+
+  @override
   Future<List<ClipItem>> fetchItemSummaries({int? sinceMs}) async => [];
 
   @override
@@ -171,8 +180,7 @@ class _FakeRemote implements RemoteItemStore {
     required List<double> queryEmbedding,
     int matchCount = 20,
     double minSimilarity = 0.35,
-  }) async =>
-      [];
+  }) async => [];
 
   @override
   Future<void> upsertRevision(ItemRevision revision) async {}
@@ -193,8 +201,9 @@ class _FakeRemote implements RemoteItemStore {
     if (failHighlights) throw Exception('network down');
     final idx = remoteHighlights.indexWhere((e) => e.id == id);
     if (idx >= 0) {
-      remoteHighlights[idx] =
-          remoteHighlights[idx].copyWith(deletedAt: DateTime.now().toUtc());
+      remoteHighlights[idx] = remoteHighlights[idx].copyWith(
+        deletedAt: DateTime.now().toUtc(),
+      );
     }
   }
 
@@ -218,8 +227,7 @@ class _FakeRemote implements RemoteItemStore {
     required String storagePath,
     required List<int> bytes,
     String? mimeType,
-  }) async =>
-      storagePath;
+  }) async => storagePath;
 }
 
 ClipItem _item(String id) {
@@ -236,8 +244,7 @@ ClipItem _item(String id) {
   );
 }
 
-Highlight _hl(String id, String itemId, String quote,
-    {DateTime? deletedAt}) {
+Highlight _hl(String id, String itemId, String quote, {DateTime? deletedAt}) {
   final now = DateTime.now().toUtc();
   return Highlight(
     id: id,
@@ -293,39 +300,40 @@ void main() {
       // Remote marks the same highlight deleted (replace the active row).
       remote.remoteHighlights.removeWhere((e) => e.id == h.id);
       remote.remoteHighlights.add(
-        _hl(h.id, 'item-1', '本地引文',
-            deletedAt: DateTime.now().toUtc()),
+        _hl(h.id, 'item-1', '本地引文', deletedAt: DateTime.now().toUtc()),
       );
 
       await repo.syncHighlights();
       expect(await repo.listHighlights('item-1'), isEmpty);
     });
 
-    test('syncHighlights backfills local-only rows and is idempotent',
-        () async {
-      final local = _FakeLocalStore();
-      final remote = _FakeRemote();
-      final repo = ItemRepository(local: local, remote: remote);
-      await repo.add(_item('item-1'));
-      await repo.addHighlight(itemId: 'item-1', quote: '离线高亮');
-      // Simulate a failed push: clear remote side.
-      remote.pushed.clear();
-      remote.remoteHighlights.clear();
+    test(
+      'syncHighlights backfills local-only rows and is idempotent',
+      () async {
+        final local = _FakeLocalStore();
+        final remote = _FakeRemote();
+        final repo = ItemRepository(local: local, remote: remote);
+        await repo.add(_item('item-1'));
+        await repo.addHighlight(itemId: 'item-1', quote: '离线高亮');
+        // Simulate a failed push: clear remote side.
+        remote.pushed.clear();
+        remote.remoteHighlights.clear();
 
-      final first = await repo.syncHighlights();
-      expect(first, 1);
-      expect(remote.pushed.length, 1);
+        final first = await repo.syncHighlights();
+        expect(first, 1);
+        expect(remote.pushed.length, 1);
 
-      final second = await repo.syncHighlights();
-      expect(second, 0);
-      expect(remote.pushed.length, 1);
-    });
+        final second = await repo.syncHighlights();
+        expect(second, 0);
+        expect(remote.pushed.length, 1);
+      },
+    );
 
     test('syncHighlights skips highlights of local-only items', () async {
       final local = _FakeLocalStore();
       final remote = _FakeRemote();
-      final localOnly =
-          _item('offline').copyWith(metadata: const {'localOnly': true});
+      final localOnly = _item('offline')
+          .copyWith(metadata: const {'localOnly': true});
       await local.saveItems([localOnly]);
       await local.saveHighlight(_hl('h-offline', 'offline', '本地引文'));
       final repo = ItemRepository(local: local, remote: remote);
@@ -349,18 +357,20 @@ void main() {
       expect(remote.remoteHighlights.first.deletedAt, isNotNull);
     });
 
-    test('remote failure records lastError and returns 0 without throwing',
-        () async {
-      final local = _FakeLocalStore();
-      final remote = _FakeRemote()..failHighlights = true;
-      final repo = ItemRepository(local: local, remote: remote);
-      await repo.add(_item('item-1'));
-      await repo.addHighlight(itemId: 'item-1', quote: '引文');
+    test(
+      'remote failure records lastError and returns 0 without throwing',
+      () async {
+        final local = _FakeLocalStore();
+        final remote = _FakeRemote()..failHighlights = true;
+        final repo = ItemRepository(local: local, remote: remote);
+        await repo.add(_item('item-1'));
+        await repo.addHighlight(itemId: 'item-1', quote: '引文');
 
-      final pushed = await repo.syncHighlights();
-      expect(pushed, 0);
-      expect(repo.lastError, isNotNull);
-    });
+        final pushed = await repo.syncHighlights();
+        expect(pushed, 0);
+        expect(repo.lastError, isNotNull);
+      },
+    );
 
     test('no remote configured returns 0', () async {
       final local = _FakeLocalStore();

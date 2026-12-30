@@ -5,7 +5,8 @@ import 'package:pickclip/data/models/clip_item.dart';
 import 'package:pickclip/data/models/highlight.dart';
 import 'package:pickclip/data/models/item_revision.dart';
 import 'package:pickclip/data/remote/remote_item_store.dart';
-import 'package:pickclip/data/remote/supabase_items_api.dart' show SemanticMatch;
+import 'package:pickclip/data/remote/supabase_items_api.dart'
+    show SemanticMatch;
 import 'package:pickclip/data/repositories/item_repository.dart';
 
 class _FakeLocalStore implements LocalStore {
@@ -47,7 +48,8 @@ class _FakeLocalStore implements LocalStore {
   }
 
   @override
-  Future<void> deleteRevisions(String itemId) async => _revisions.remove(itemId);
+  Future<void> deleteRevisions(String itemId) async =>
+      _revisions.remove(itemId);
 
   @override
   Future<List<ClipItem>> loadItemSummaries() => loadItems();
@@ -92,7 +94,8 @@ class _FakeLocalStore implements LocalStore {
   }
 
   @override
-  Future<List<String>> searchFts(String query, {int limit = 50}) async => const [];
+  Future<List<String>> searchFts(String query, {int limit = 50}) async =>
+      const [];
 
   @override
   Future<void> saveHighlight(Highlight highlight) async =>
@@ -103,8 +106,11 @@ class _FakeLocalStore implements LocalStore {
     return _highlights.values
         .where((h) => h.itemId == itemId && h.deletedAt == null)
         .toList()
-      ..sort((a, b) => (b.createdAt ?? DateTime.now())
-          .compareTo(a.createdAt ?? DateTime.now()));
+      ..sort(
+        (a, b) => (b.createdAt ?? DateTime.now()).compareTo(
+          a.createdAt ?? DateTime.now(),
+        ),
+      );
   }
 
   @override
@@ -123,8 +129,11 @@ class _FakeLocalStore implements LocalStore {
     return _attachments.values
         .where((a) => a.itemId == itemId && a.deletedAt == null)
         .toList()
-      ..sort((a, b) => (b.createdAt ?? DateTime.now())
-          .compareTo(a.createdAt ?? DateTime.now()));
+      ..sort(
+        (a, b) => (b.createdAt ?? DateTime.now()).compareTo(
+          a.createdAt ?? DateTime.now(),
+        ),
+      );
   }
 
   @override
@@ -154,6 +163,9 @@ class _FakeRemote implements RemoteItemStore {
   Future<List<ClipItem>> fetchItems({int? sinceMs}) async => [];
 
   @override
+  Future<List<ClipItem>> fetchDeletedItems({int? sinceMs}) async => [];
+
+  @override
   Future<List<ClipItem>> fetchItemSummaries({int? sinceMs}) async => [];
 
   @override
@@ -175,8 +187,7 @@ class _FakeRemote implements RemoteItemStore {
     required List<double> queryEmbedding,
     int matchCount = 20,
     double minSimilarity = 0.35,
-  }) async =>
-      [];
+  }) async => [];
 
   @override
   Future<void> upsertRevision(ItemRevision revision) async {}
@@ -217,8 +228,9 @@ class _FakeRemote implements RemoteItemStore {
     if (failAttachments) throw Exception('network down');
     final idx = remoteAttachments.indexWhere((e) => e.id == id);
     if (idx >= 0) {
-      remoteAttachments[idx] =
-          remoteAttachments[idx].copyWith(deletedAt: DateTime.now().toUtc());
+      remoteAttachments[idx] = remoteAttachments[idx].copyWith(
+        deletedAt: DateTime.now().toUtc(),
+      );
     }
   }
 
@@ -243,8 +255,13 @@ ClipItem _item(String id) {
   );
 }
 
-Attachment _att(String id, String itemId, String name,
-    {DateTime? deletedAt, String? storagePath}) {
+Attachment _att(
+  String id,
+  String itemId,
+  String name, {
+  DateTime? deletedAt,
+  String? storagePath,
+}) {
   final now = DateTime.now().toUtc();
   return Attachment(
     id: id,
@@ -262,55 +279,58 @@ Attachment _att(String id, String itemId, String name,
 
 void main() {
   group('ItemRepository attachment sync', () {
-    test('addAttachment uploads bytes and persists locally + pushes metadata',
-        () async {
-      final local = _FakeLocalStore();
-      final remote = _FakeRemote();
-      final repo = ItemRepository(local: local, remote: remote);
-      await repo.add(_item('item-1'));
+    test(
+      'addAttachment uploads bytes and persists locally + pushes metadata',
+      () async {
+        final local = _FakeLocalStore();
+        final remote = _FakeRemote();
+        final repo = ItemRepository(local: local, remote: remote);
+        await repo.add(_item('item-1'));
 
-      final a = await repo.addAttachment(
-        itemId: 'item-1',
-        fileName: '截图.png',
-        bytes: [1, 2, 3],
-        mimeType: 'image/png',
-        sizeBytes: 3,
-        userId: 'user-1',
-      );
+        final a = await repo.addAttachment(
+          itemId: 'item-1',
+          fileName: '截图.png',
+          bytes: [1, 2, 3],
+          mimeType: 'image/png',
+          sizeBytes: 3,
+          userId: 'user-1',
+        );
 
-      expect(a.isUploaded, true);
-      expect(a.storagePath, startsWith('user-1/item-1/'));
-      expect(remote.pushed.length, 1);
-      expect(remote.pushed.first.id, a.id);
-      final list = await repo.listAttachments('item-1');
-      expect(list.length, 1);
-      expect(list.first.fileName, '截图.png');
-    });
+        expect(a.isUploaded, true);
+        expect(a.storagePath, startsWith('user-1/item-1/'));
+        expect(remote.pushed.length, 1);
+        expect(remote.pushed.first.id, a.id);
+        final list = await repo.listAttachments('item-1');
+        expect(list.length, 1);
+        expect(list.first.fileName, '截图.png');
+      },
+    );
 
-    test('addAttachment keeps local-only placeholder when upload unsupported',
-        () async {
-      final local = _FakeLocalStore();
-      final remote = _FakeRemote()..uploadSupported = false;
-      final repo = ItemRepository(local: local, remote: remote);
-      await repo.add(_item('item-1'));
+    test(
+      'addAttachment keeps local-only placeholder when upload unsupported',
+      () async {
+        final local = _FakeLocalStore();
+        final remote = _FakeRemote()..uploadSupported = false;
+        final repo = ItemRepository(local: local, remote: remote);
+        await repo.add(_item('item-1'));
 
-      final a = await repo.addAttachment(
-        itemId: 'item-1',
-        fileName: 'doc.pdf',
-        bytes: [1],
-        mimeType: 'application/pdf',
-        userId: 'user-1',
-      );
+        final a = await repo.addAttachment(
+          itemId: 'item-1',
+          fileName: 'doc.pdf',
+          bytes: [1],
+          mimeType: 'application/pdf',
+          userId: 'user-1',
+        );
 
-      expect(a.isUploaded, false);
-      expect(a.storagePath, startsWith('local://'));
-      expect(remote.pushed, isEmpty);
-      final list = await repo.listAttachments('item-1');
-      expect(list.length, 1);
-    });
+        expect(a.isUploaded, false);
+        expect(a.storagePath, startsWith('local://'));
+        expect(remote.pushed, isEmpty);
+        final list = await repo.listAttachments('item-1');
+        expect(list.length, 1);
+      },
+    );
 
-    test('syncAttachments merges remote-only attachments into local',
-        () async {
+    test('syncAttachments merges remote-only attachments into local', () async {
       final local = _FakeLocalStore();
       final remote = _FakeRemote();
       remote.remoteAttachments.add(_att('remote-a1', 'item-1', '远端图.png'));
@@ -346,36 +366,38 @@ void main() {
       expect(await repo.listAttachments('item-1'), isEmpty);
     });
 
-    test('syncAttachments backfills uploaded local-only rows and is idempotent',
-        () async {
-      final local = _FakeLocalStore();
-      final remote = _FakeRemote();
-      final repo = ItemRepository(local: local, remote: remote);
-      await repo.add(_item('item-1'));
-      await repo.addAttachment(
-        itemId: 'item-1',
-        fileName: '离线.png',
-        bytes: [1],
-        userId: 'user-1',
-      );
-      // Simulate a failed push: clear remote side.
-      remote.pushed.clear();
-      remote.remoteAttachments.clear();
+    test(
+      'syncAttachments backfills uploaded local-only rows and is idempotent',
+      () async {
+        final local = _FakeLocalStore();
+        final remote = _FakeRemote();
+        final repo = ItemRepository(local: local, remote: remote);
+        await repo.add(_item('item-1'));
+        await repo.addAttachment(
+          itemId: 'item-1',
+          fileName: '离线.png',
+          bytes: [1],
+          userId: 'user-1',
+        );
+        // Simulate a failed push: clear remote side.
+        remote.pushed.clear();
+        remote.remoteAttachments.clear();
 
-      final first = await repo.syncAttachments();
-      expect(first, 1);
-      expect(remote.pushed.length, 1);
+        final first = await repo.syncAttachments();
+        expect(first, 1);
+        expect(remote.pushed.length, 1);
 
-      final second = await repo.syncAttachments();
-      expect(second, 0);
-      expect(remote.pushed.length, 1);
-    });
+        final second = await repo.syncAttachments();
+        expect(second, 0);
+        expect(remote.pushed.length, 1);
+      },
+    );
 
     test('syncAttachments skips attachments of local-only items', () async {
       final local = _FakeLocalStore();
       final remote = _FakeRemote();
-      final localOnly =
-          _item('offline').copyWith(metadata: const {'localOnly': true});
+      final localOnly = _item('offline')
+          .copyWith(metadata: const {'localOnly': true});
       await local.saveItems([localOnly]);
       await local.saveAttachment(_att('a-offline', 'offline', '本地.png'));
       final repo = ItemRepository(local: local, remote: remote);
@@ -421,23 +443,25 @@ void main() {
       expect(remote.remoteAttachments.first.deletedAt, isNotNull);
     });
 
-    test('remote failure records lastError and returns 0 without throwing',
-        () async {
-      final local = _FakeLocalStore();
-      final remote = _FakeRemote()..failAttachments = true;
-      final repo = ItemRepository(local: local, remote: remote);
-      await repo.add(_item('item-1'));
-      await repo.addAttachment(
-        itemId: 'item-1',
-        fileName: '图.png',
-        bytes: [1],
-        userId: 'user-1',
-      );
+    test(
+      'remote failure records lastError and returns 0 without throwing',
+      () async {
+        final local = _FakeLocalStore();
+        final remote = _FakeRemote()..failAttachments = true;
+        final repo = ItemRepository(local: local, remote: remote);
+        await repo.add(_item('item-1'));
+        await repo.addAttachment(
+          itemId: 'item-1',
+          fileName: '图.png',
+          bytes: [1],
+          userId: 'user-1',
+        );
 
-      final pushed = await repo.syncAttachments();
-      expect(pushed, 0);
-      expect(repo.lastError, isNotNull);
-    });
+        final pushed = await repo.syncAttachments();
+        expect(pushed, 0);
+        expect(repo.lastError, isNotNull);
+      },
+    );
 
     test('no remote configured returns 0', () async {
       final local = _FakeLocalStore();

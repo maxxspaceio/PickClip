@@ -47,12 +47,14 @@ class SupabaseItemsApi implements RemoteItemStore {
     final query = sinceMs == null
         ? base.order('updated_at', ascending: false)
         : base
-            .gte(
-              'updated_at',
-              DateTime.fromMillisecondsSinceEpoch(sinceMs, isUtc: true)
-                  .toIso8601String(),
-            )
-            .order('updated_at', ascending: false);
+              .gte(
+                'updated_at',
+                DateTime.fromMillisecondsSinceEpoch(
+                  sinceMs,
+                  isUtc: true,
+                ).toIso8601String(),
+              )
+              .order('updated_at', ascending: false);
     final rows = await query;
     return _flattenItems(rows);
   }
@@ -74,12 +76,41 @@ class SupabaseItemsApi implements RemoteItemStore {
     final query = sinceMs == null
         ? base.order('updated_at', ascending: false)
         : base
-            .gte(
-              'updated_at',
-              DateTime.fromMillisecondsSinceEpoch(sinceMs, isUtc: true)
-                  .toIso8601String(),
-            )
-            .order('updated_at', ascending: false);
+              .gte(
+                'updated_at',
+                DateTime.fromMillisecondsSinceEpoch(
+                  sinceMs,
+                  isUtc: true,
+                ).toIso8601String(),
+              )
+              .order('updated_at', ascending: false);
+    final rows = await query;
+    return _flattenItems(rows);
+  }
+
+  /// Pulls rows that carry a non-null `deleted_at` tombstone. Unlike
+  /// [fetchItems], these soft-deleted rows are returned so the repository can
+  /// remove stale local copies; [sinceMs] applies to the deletion's
+  /// `updated_at` for incremental tombstone feeds.
+  @override
+  Future<List<ClipItem>> fetchDeletedItems({int? sinceMs}) async {
+    final base = _client
+        .from('items')
+        .select(
+          '*, item_tags(tags(id, name)), item_collections(collections(id, name))',
+        )
+        .not('deleted_at', 'is', null);
+    final query = sinceMs == null
+        ? base.order('updated_at', ascending: false)
+        : base
+              .gte(
+                'updated_at',
+                DateTime.fromMillisecondsSinceEpoch(
+                  sinceMs,
+                  isUtc: true,
+                ).toIso8601String(),
+              )
+              .order('updated_at', ascending: false);
     final rows = await query;
     return _flattenItems(rows);
   }
@@ -257,7 +288,9 @@ class SupabaseItemsApi implements RemoteItemStore {
     required List<int> bytes,
     String? mimeType,
   }) async {
-    await _client.storage.from('attachments').uploadBinary(
+    await _client.storage
+        .from('attachments')
+        .uploadBinary(
           storagePath,
           Uint8List.fromList(bytes),
           fileOptions: FileOptions(
@@ -288,11 +321,7 @@ class SupabaseItemsApi implements RemoteItemStore {
     for (final name in plan.missing) {
       final inserted = await _client
           .from('tags')
-          .insert({
-            'user_id': _userId,
-            'name': name,
-            'is_auto': true,
-          })
+          .insert({'user_id': _userId, 'name': name, 'is_auto': true})
           .select()
           .single();
       byName[name] = inserted['id'] as String;
@@ -300,11 +329,7 @@ class SupabaseItemsApi implements RemoteItemStore {
 
     final links = [
       for (final name in desired)
-        {
-          'item_id': item.id,
-          'tag_id': byName[name],
-          'source': 'auto',
-        },
+        {'item_id': item.id, 'tag_id': byName[name], 'source': 'auto'},
     ];
     await _client.from('item_tags').insert(links);
   }
@@ -326,11 +351,7 @@ class SupabaseItemsApi implements RemoteItemStore {
     for (final name in plan.missing) {
       final inserted = await _client
           .from('collections')
-          .insert({
-            'user_id': _userId,
-            'name': name,
-            'path': name,
-          })
+          .insert({'user_id': _userId, 'name': name, 'path': name})
           .select()
           .single();
       byName[name] = inserted['id'] as String;
@@ -338,11 +359,7 @@ class SupabaseItemsApi implements RemoteItemStore {
 
     final links = [
       for (final name in desired)
-        {
-          'item_id': item.id,
-          'collection_id': byName[name],
-          'source': 'manual',
-        },
+        {'item_id': item.id, 'collection_id': byName[name], 'source': 'manual'},
     ];
     await _client.from('item_collections').insert(links);
   }
