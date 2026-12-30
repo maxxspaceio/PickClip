@@ -239,11 +239,14 @@ class ClipStore extends ChangeNotifier {
   /// Whether more filtered rows remain beyond the disclosed page.
   bool get hasMore => _visibleCount < filtered.length;
 
-  /// Reveals the next page of filtered rows; no-op when exhausted.
+  /// Reveals the next page of filtered rows; no-op when exhausted. The
+  /// disclosed count is clamped to the current filtered length so a shrink
+  /// after deletion can never disclose past the end of the list.
   void showMore() {
     if (!hasMore) return;
-    final next = _visibleCount + pageSize;
-    _visibleCount = next > filtered.length ? filtered.length : next;
+    final total = filtered.length;
+    final next = (_visibleCount + pageSize).clamp(0, total);
+    _visibleCount = next;
     notifyListeners();
   }
 
@@ -585,6 +588,9 @@ class ClipStore extends ChangeNotifier {
     _semanticMatches.clear();
     _ftsResults = [];
     resetPaging();
+    // Keep the disclosed count within the reloaded library after deletions
+    // narrowed the list below the previously disclosed page.
+    if (_visibleCount > _items.length) _visibleCount = _items.length;
     _loading = false;
     _subscribeRemote();
     notifyListeners();
@@ -1533,6 +1539,10 @@ class ClipStore extends ChangeNotifier {
     // running against a released store; active jobs finish on their own.
     _enrichQueue.cancelPending();
     _embeddingQueue.cancelPending();
+    // Drop retained failure records (error objects and job closures) so the
+    // queue does not keep them alive after the store has been disposed.
+    _enrichQueue.clearAllFailed();
+    _embeddingQueue.clearAllFailed();
     super.dispose();
   }
 }
