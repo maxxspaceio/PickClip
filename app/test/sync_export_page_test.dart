@@ -70,6 +70,32 @@ class _FakeEmbedder implements EmbeddingProvider {
   Future<List<double>> embed(String text) async => const [];
 }
 
+class _FakeAiProvider implements AiProvider {
+  @override
+  String get id => 'fake';
+
+  @override
+  Future<AiOrganizeResult> organize({
+    required String title,
+    required String content,
+    String? siteName,
+  }) async =>
+      const AiOrganizeResult(
+        summary: '测试摘要',
+        categoryPath: 'AI/测试',
+        tags: ['测试'],
+      );
+}
+
+class _ThrowingEmbedder implements EmbeddingProvider {
+  @override
+  String get id => 'throwing-embed';
+
+  @override
+  Future<List<double>> embed(String text) async =>
+      throw FormatException('embedder unavailable');
+}
+
 class _RecordingStore extends ClipStore {
   _RecordingStore({
     super.repository,
@@ -78,12 +104,21 @@ class _RecordingStore extends ClipStore {
   });
 
   bool retryEnrichmentCalled = false;
+  bool retryEmbeddingCalled = false;
 
   @override
   Future<int> retryFailedEnrichment() async {
     retryEnrichmentCalled = true;
     // Do not call super: the widget test only verifies the button wiring;
     // requeue and retained-record lifecycle are covered at the store layer.
+    return 0;
+  }
+
+  @override
+  Future<int> retryFailedEmbedding() async {
+    retryEmbeddingCalled = true;
+    // Do not call super: keep the widget test free of queue timers; the
+    // embedding requeue lifecycle is covered at the store layer.
     return 0;
   }
 }
@@ -127,6 +162,8 @@ void main() {
     expect(find.text('空闲'), findsOneWidget);
     expect(find.text('部分条目整理失败，可在列表中重试'), findsNothing);
     expect(find.text('清除失败'), findsNothing);
+    expect(find.text('部分条目向量嵌入失败，可在列表中重试'), findsNothing);
+    expect(find.text('重试向量'), findsNothing);
     expect(find.text('WebDAV / 坚果云'), findsOneWidget);
     expect(find.text('S3 / Cloudflare R2 对象存储'), findsOneWidget);
     expect(find.text('局域网直连（LAN）'), findsOneWidget);
@@ -198,6 +235,43 @@ void main() {
     // The button delegates to the store's existing retry action; the retained
     // record drop and requeue lifecycle are covered at the store layer.
     expect(store.retryEnrichmentCalled, isTrue);
+
+    store.dispose();
+  });
+
+  testWidgets('retry button invokes the store retry action for embedding '
+      'failures', (tester) async {
+    final local = _FakeLocalStore();
+    await local.saveItems([_seedPanelItem('panel-embed-retry')]);
+    final store = _RecordingStore(
+      repository: ItemRepository(local: local),
+      aiService: AiService(provider: _FakeAiProvider()),
+      embedder: _ThrowingEmbedder(),
+    );
+    await store.load();
+
+    var elapsed = Duration.zero;
+    while (store.embeddingFailedCount == 0 &&
+        elapsed < const Duration(seconds: 2)) {
+      await tester.pump(const Duration(milliseconds: 50));
+      elapsed += const Duration(milliseconds: 50);
+    }
+    expect(store.embeddingFailedCount, 1);
+    // AI organization is unaffected by the vectorization outage.
+    expect(store.enrichmentFailedCount, 0);
+
+    await tester.pumpWidget(MaterialApp(home: SyncExportPage(store: store)));
+    await tester.pump();
+    expect(find.text('重试向量'), findsOneWidget);
+    expect(store.retryEmbeddingCalled, isFalse);
+
+    await tester.ensureVisible(find.text('重试向量'));
+    await tester.tap(find.text('重试向量'));
+    await tester.pump();
+
+    // The button delegates to the store's existing embedding retry action;
+    // retained-record drop and requeue are covered at the store layer.
+    expect(store.retryEmbeddingCalled, isTrue);
 
     store.dispose();
   });
