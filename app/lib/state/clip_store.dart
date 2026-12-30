@@ -267,6 +267,15 @@ class ClipStore extends ChangeNotifier {
   /// snapshot or the visible disclosure count changes.
   List<ClipItem>? _pagedCache;
 
+  /// Per-cycle memoization of the full-library label/source aggregations.
+  /// These scan every active item on each access and are read multiple times
+  /// within one build (sidebar, tags/collections pages, home category row);
+  /// they are cleared together with [_filteredCache] on every notification.
+  Map<String, int>? _tagCountsCache;
+  Map<String, int>? _sourceCountsCache;
+  Map<String, int>? _collectionCountsCache;
+  List<String>? _categoryPathsCache;
+
   /// Filtered + sorted list capped at the disclosed page, for paginated lists.
   List<ClipItem> get pagedItems {
     final cached = _pagedCache;
@@ -1380,7 +1389,10 @@ class ClipStore extends ChangeNotifier {
   /// Distinct tags with occurrence counts, for the tags view. Per-item
   /// labels are trimmed and de-duplicated before counting; equal counts keep
   /// a stable A–Z name order.
-  Map<String, int> get tagCounts {
+  Map<String, int> get tagCounts =>
+      _tagCountsCache ??= Map.unmodifiable(_computeTagCounts());
+
+  Map<String, int> _computeTagCounts() {
     final counts = <String, int>{};
     for (final item in _items) {
       if (item.isDeleted) continue;
@@ -1394,7 +1406,10 @@ class ClipStore extends ChangeNotifier {
   /// Distinct source labels with occurrence counts, for the sidebar source
   /// filter. Keys are returned in label A–Z order so the filter pills stay
   /// stable across library reloads.
-  Map<String, int> get sourceCounts {
+  Map<String, int> get sourceCounts =>
+      _sourceCountsCache ??= Map.unmodifiable(_computeSourceCounts());
+
+  Map<String, int> _computeSourceCounts() {
     final counts = <String, int>{};
     for (final item in _items) {
       if (item.isDeleted) continue;
@@ -1410,7 +1425,10 @@ class ClipStore extends ChangeNotifier {
 
   /// Distinct collection / category paths, for the collections view, sorted
   /// A–Z so the sidebar and page render in a stable order.
-  List<String> get categoryPaths {
+  List<String> get categoryPaths =>
+      _categoryPathsCache ??= List.unmodifiable(_computeCategoryPaths());
+
+  List<String> _computeCategoryPaths() {
     final paths = _items
         .where((e) => !e.isDeleted)
         .map((e) => e.categoryPath)
@@ -1423,7 +1441,10 @@ class ClipStore extends ChangeNotifier {
   }
 
   /// User collections with occurrence counts, for the collections view.
-  Map<String, int> get collectionCounts {
+  Map<String, int> get collectionCounts =>
+      _collectionCountsCache ??= Map.unmodifiable(_computeCollectionCounts());
+
+  Map<String, int> _computeCollectionCounts() {
     final counts = <String, int>{};
     for (final item in _items) {
       if (item.isDeleted) continue;
@@ -1806,6 +1827,12 @@ class ClipStore extends ChangeNotifier {
     // latest items, query, filters, sort and search results.
     _filteredCache = null;
     _pagedCache = null;
+    // Label/source/category aggregations are derived from the same items;
+    // invalidate them together so counts never outlive a mutation.
+    _tagCountsCache = null;
+    _sourceCountsCache = null;
+    _collectionCountsCache = null;
+    _categoryPathsCache = null;
     super.notifyListeners();
   }
 
