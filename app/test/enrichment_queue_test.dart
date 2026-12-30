@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pickclip/core/env.dart';
 import 'package:pickclip/data/local/local_store.dart';
 import 'package:pickclip/data/models/clip_item.dart';
 import 'package:pickclip/data/models/item_revision.dart';
@@ -115,6 +116,25 @@ class _ThrowingEmbeddingProvider implements EmbeddingProvider {
   @override
   Future<List<double>> embed(String text) async =>
       throw FormatException('embedder unavailable');
+}
+
+/// Throws on the first [throwCount] embed calls, then returns a valid
+/// vector; lets a standalone embedding job recover within the queue budget.
+class _LimitedThrowingEmbeddingProvider implements EmbeddingProvider {
+  _LimitedThrowingEmbeddingProvider(this.throwCount);
+
+  final int throwCount;
+  int calls = 0;
+
+  @override
+  String get id => 'limited-throwing-embed';
+
+  @override
+  Future<List<double>> embed(String text) async {
+    calls++;
+    if (calls <= throwCount) throw FormatException('embedder unavailable');
+    return List<double>.filled(Env.cloudEmbeddingDims, 0.1);
+  }
 }
 
 class _EmptyAiProvider implements AiProvider {
@@ -589,5 +609,106 @@ void main() {
       tags: ['测试'],
     ));
     await Future.delayed(const Duration(milliseconds: 30));
+  });
+
+  test('embedding failure exhausts the standalone queue budget and is retained '
+      'for explicit retry without failing enrichment', () async {
+    final local = _FakeLocalStore();
+    final remote = _FakeRemote();
+    final item = _seed(
+      'embed-retain-1',
+      metadata: const {'enrichmentPending': true},
+    );
+    await local.saveItems([item]);
+
+    final store = ClipStore(
+      repository: ItemRepository(local: local, remote: remote),
+      aiService: AiService(provider: _FakeAiProvider()),
+      embedder: _ThrowingEmbeddingProvider(),
+    );
+    await store.load();
+
+    // Wait for the embedding queue's bounded retry budget to exhaust.
+    final start = DateTime.now();
+    while (store.embeddingFailedCount == 0 &&
+        DateTime.now().difference(start) < const Duration(seconds: 2)) {
+      await Future.delayed(const Duration(milliseconds: 50));
+    }
+
+    expect(store.embeddingFailedCount, 1);
+    expect(store.embeddingFailedIds, ['embed-retain-1']);
+    expect(
+      store.embeddingFailureMessage('embed-retain-1'),
+      contains('embedder unavailable'),
+    );
+    expect(store.embeddingFailureMessage('missing'), isNull);
+
+    // The AI pipeline is unaffected: organizer result persisted, item not an
+    // enrichment failure, and nothing reached the vector upsert.
+    expect(store.enrichmentFailedCount, 0);
+    expect(remote.embeddingUpserts, 0);
+    var saved = await local.loadItems();
+    var reloaded = saved.firstWhere((e) => e.id == item.id);
+    expect(reloaded.enrichmentFailed, isFalse);
+    expect(reloaded.enrichmentErrorDetail, isEmpty);
+    expect(reloaded.embeddingErrorDetail, contains('embedder unavailable'));
+
+    // Explicit retry clears the persisted detail and requeues the embedding
+    // job under a fresh attempt budget.
+    final retried = await store.retryFailedEmbedding();
+    expect(retried, 1);
+    expect(store.embeddingFailedIds, isEmpty);
+
+    saved = await local.loadItems();
+    reloaded = saved.firstWhere((e) => e.id == item.id);
+    expect(reloaded.embeddingErrorDetail, isEmpty);
+
+    await Future.delayed(const Duration(milliseconds: 80));
+    store.dispose();
+  });
+
+  test('retryFailedEmbedding returns zero when no vectorization failed',
+      () async {
+    final local = _FakeLocalStore();
+    await local.saveItems([_seed('ok-embed-1')]);
+    final store = _store(local);
+    await store.load();
+
+    expect(await store.retryFailedEmbedding(), 0);
+    store.dispose();
+  });
+
+  test('a recovering embedder succeeds on a later queue attempt and clears '
+      'the persisted embedding detail', () async {
+    final local = _FakeLocalStore();
+    final remote = _FakeRemote();
+    final item = _seed(
+      'embed-recover-1',
+      metadata: const {'enrichmentPending': true},
+    );
+    await local.saveItems([item]);
+
+    final store = ClipStore(
+      repository: ItemRepository(local: local, remote: remote),
+      aiService: AiService(provider: _FakeAiProvider()),
+      embedder: _LimitedThrowingEmbeddingProvider(1),
+    );
+    await store.load();
+
+    final start = DateTime.now();
+    while (remote.embeddingUpserts == 0 &&
+        DateTime.now().difference(start) < const Duration(seconds: 2)) {
+      await Future.delayed(const Duration(milliseconds: 50));
+    }
+
+    expect(remote.embeddingUpserts, greaterThan(0));
+    expect(store.embeddingFailedCount, 0);
+
+    final saved = await local.loadItems();
+    final reloaded = saved.firstWhere((e) => e.id == item.id);
+    expect(reloaded.embeddingErrorDetail, isEmpty);
+    expect(reloaded.enrichmentFailed, isFalse);
+    await Future.delayed(const Duration(milliseconds: 30));
+    store.dispose();
   });
 }
