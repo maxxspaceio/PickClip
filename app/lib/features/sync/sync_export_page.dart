@@ -80,10 +80,7 @@ class _SyncExportPageState extends State<SyncExportPage> {
         type: FileType.custom,
         allowedExtensions: ['html', 'htm', 'json', 'csv', 'txt', 'md'],
       );
-      final paths = files
-          .map((file) => file.path)
-          .whereType<String>()
-          .toList();
+      final paths = files.map((file) => file.path).whereType<String>().toList();
       if (paths.isEmpty) return;
 
       final result = await store.importFromFiles(
@@ -123,9 +120,9 @@ class _SyncExportPageState extends State<SyncExportPage> {
   String _batchImportMessage(BatchImportResult result) {
     final base = result.cancelled
         ? '已取消导入：新增 ${result.totalAdded} 条，跳过重复 ${result.totalSkipped} 条'
-            '（共解析 ${result.totalParsed} 条）；后续文件未处理。'
+              '（共解析 ${result.totalParsed} 条）；后续文件未处理。'
         : '导入完成：新增 ${result.totalAdded} 条，跳过重复 ${result.totalSkipped} 条'
-            '（共解析 ${result.totalParsed} 条）。';
+              '（共解析 ${result.totalParsed} 条）。';
     if (result.failedFiles == 0) return base;
     final failed = result.files
         .where((file) => file.error != null)
@@ -170,9 +167,7 @@ class _SyncExportPageState extends State<SyncExportPage> {
       body: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _SyncRail(
-            onHome: () => context.go('/'),
-          ),
+          _SyncRail(onHome: () => context.go('/')),
           Expanded(
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(AppSpacing.pageMargin),
@@ -220,7 +215,8 @@ class _SyncExportPageState extends State<SyncExportPage> {
                       ),
                     ),
                   ],
-                  if (_batchResult != null && _batchResult!.failedFiles > 0) ...[
+                  if (_batchResult != null &&
+                      _batchResult!.failedFiles > 0) ...[
                     const SizedBox(height: AppSpacing.sm),
                     ImportFailureList(result: _batchResult!),
                   ],
@@ -368,8 +364,8 @@ class _SyncExportPageState extends State<SyncExportPage> {
         final embeddingFailedIds = store.embeddingFailedIds;
         final embeddingMessage =
             embeddingFailed > 0 && embeddingFailedIds.isNotEmpty
-                ? store.embeddingFailureMessage(embeddingFailedIds.first)
-                : null;
+            ? store.embeddingFailureMessage(embeddingFailedIds.first)
+            : null;
         final busy = pending + active > 0;
         final statusLabel = failed > 0
             ? '失败 $failed'
@@ -483,9 +479,7 @@ class _SyncExportPageState extends State<SyncExportPage> {
                         final messenger = ScaffoldMessenger.of(context);
                         store.retryFailedEnrichment().then((retried) {
                           messenger.showSnackBar(
-                            SnackBar(
-                              content: Text('已重新排队 $retried 条整理任务'),
-                            ),
+                            SnackBar(content: Text('已重新排队 $retried 条整理任务')),
                           );
                         });
                       },
@@ -497,12 +491,13 @@ class _SyncExportPageState extends State<SyncExportPage> {
                         final count = store.enrichmentFailedCount;
                         store.clearAllFailedEnrichment();
                         ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text('已清除 $count 条失败记录'),
-                          ),
+                          SnackBar(content: Text('已清除 $count 条失败记录')),
                         );
                       },
-                      icon: const Icon(Icons.cleaning_services_outlined, size: 18),
+                      icon: const Icon(
+                        Icons.cleaning_services_outlined,
+                        size: 18,
+                      ),
                       label: const Text('清除失败'),
                     ),
                   ],
@@ -528,9 +523,7 @@ class _SyncExportPageState extends State<SyncExportPage> {
                         final messenger = ScaffoldMessenger.of(context);
                         store.retryFailedEmbedding().then((retried) {
                           messenger.showSnackBar(
-                            SnackBar(
-                              content: Text('已重新排队 $retried 条向量任务'),
-                            ),
+                            SnackBar(content: Text('已重新排队 $retried 条向量任务')),
                           );
                         });
                       },
@@ -584,28 +577,126 @@ class _SyncExportPageState extends State<SyncExportPage> {
                 onTap: row.enabled && !_busy ? _pickAndImport : null,
               ),
             ),
-          if (_busy) ...[
-            const SizedBox(height: AppSpacing.sm),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    _importTotal == 0
-                        ? '正在准备导入...'
-                        : '已处理 $_importDone/$_importTotal'
-                            '${_importCurrent.isEmpty ? '' : '：$_importCurrent'}',
-                    style: AppTextStyles.bodySm.copyWith(
-                      color: AppColors.onSurfaceVariant,
+          AnimatedBuilder(
+            animation: store,
+            builder: (context, _) {
+              final pending = store.importPendingCount;
+              final running = store.importRunningCount;
+              final failed = store.importFailedCount;
+              final entries = store.importFailedEntries;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (_busy && pending + running > 0) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _QueueStat(
+                            label: '待处理',
+                            count: pending,
+                            highlight: false,
+                          ),
+                        ),
+                        Expanded(
+                          child: _QueueStat(
+                            label: '处理中',
+                            count: running,
+                            highlight: false,
+                          ),
+                        ),
+                        Expanded(
+                          child: _QueueStat(
+                            label: '失败',
+                            count: failed,
+                            highlight: failed > 0,
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                ),
-                AppSecondaryButton(
-                  label: '取消',
-                  onPressed: () => setState(() => _cancelled = true),
-                ),
-              ],
-            ),
-          ],
+                  ],
+                  if (_busy) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _importTotal == 0
+                                ? '正在准备导入...'
+                                : '已处理 $_importDone/$_importTotal'
+                                      '${_importCurrent.isEmpty ? '' : '：$_importCurrent'}',
+                            style: AppTextStyles.bodySm.copyWith(
+                              color: AppColors.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                        AppSecondaryButton(
+                          label: '取消',
+                          onPressed: () => setState(() => _cancelled = true),
+                        ),
+                      ],
+                    ),
+                  ],
+                  if (failed > 0) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    for (final entry in entries.take(3))
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+                        child: Text(
+                          '${entry.title ?? entry.canonicalUrl}'
+                          '（${entry.sourceFile}#${entry.sourceIndex}）\n'
+                          '${store.importFailureMessage(entry.id) ?? '导入失败'}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.bodySm.copyWith(
+                            color: AppColors.error,
+                          ),
+                        ),
+                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '失败 $failed 条记录，可重试或清除',
+                            style: AppTextStyles.bodySm.copyWith(
+                              color: AppColors.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: () async {
+                            final messenger = ScaffoldMessenger.of(context);
+                            final retried = await store.retryImportFailed();
+                            if (retried > 0) {
+                              messenger.showSnackBar(
+                                SnackBar(content: Text('已重新排队 $retried 条导入记录')),
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.refresh_outlined, size: 18),
+                          label: const Text('重试导入'),
+                        ),
+                        TextButton.icon(
+                          onPressed: () {
+                            final count = store.importFailedCount;
+                            store.clearAllImportFailed();
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('已清除 $count 条失败记录')),
+                            );
+                          },
+                          icon: const Icon(
+                            Icons.cleaning_services_outlined,
+                            size: 18,
+                          ),
+                          label: const Text('清除导入记录'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              );
+            },
+          ),
         ],
       ),
     );
@@ -843,14 +934,13 @@ class _QueueStat extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          '$count',
-          style: AppTextStyles.headlineMd.copyWith(color: color),
-        ),
+        Text('$count', style: AppTextStyles.headlineMd.copyWith(color: color)),
         const SizedBox(height: AppSpacing.xs),
         Text(
           label,
-          style: AppTextStyles.labelMd.copyWith(color: AppColors.onSurfaceVariant),
+          style: AppTextStyles.labelMd.copyWith(
+            color: AppColors.onSurfaceVariant,
+          ),
         ),
       ],
     );

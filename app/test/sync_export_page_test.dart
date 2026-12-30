@@ -5,6 +5,7 @@ import 'package:pickclip/data/models/clip_item.dart';
 import 'package:pickclip/data/models/item_revision.dart';
 import 'package:pickclip/data/repositories/item_repository.dart';
 import 'package:pickclip/features/sync/sync_export_page.dart';
+import 'package:pickclip/services/import_export/import_queue.dart';
 import 'package:pickclip/services/ai/ai_provider.dart';
 import 'package:pickclip/services/ai/ai_result.dart';
 import 'package:pickclip/services/ai/ai_service.dart';
@@ -58,8 +59,7 @@ class _ThrowingAiProvider implements AiProvider {
     required String title,
     required String content,
     String? siteName,
-  }) async =>
-      throw FormatException('organizer unavailable');
+  }) async => throw FormatException('organizer unavailable');
 }
 
 class _FakeEmbedder implements EmbeddingProvider {
@@ -79,12 +79,11 @@ class _FakeAiProvider implements AiProvider {
     required String title,
     required String content,
     String? siteName,
-  }) async =>
-      const AiOrganizeResult(
-        summary: '测试摘要',
-        categoryPath: 'AI/测试',
-        tags: ['测试'],
-      );
+  }) async => const AiOrganizeResult(
+    summary: '测试摘要',
+    categoryPath: 'AI/测试',
+    tags: ['测试'],
+  );
 }
 
 class _ThrowingEmbedder implements EmbeddingProvider {
@@ -97,11 +96,7 @@ class _ThrowingEmbedder implements EmbeddingProvider {
 }
 
 class _RecordingStore extends ClipStore {
-  _RecordingStore({
-    super.repository,
-    super.aiService,
-    super.embedder,
-  });
+  _RecordingStore({super.repository, super.aiService, super.embedder});
 
   bool retryEnrichmentCalled = false;
   bool retryEmbeddingCalled = false;
@@ -123,6 +118,41 @@ class _RecordingStore extends ClipStore {
   }
 }
 
+class _RecordingImportStore extends ClipStore {
+  _RecordingImportStore({super.repository});
+
+  bool retryImportCalled = false;
+  bool clearImportCalled = false;
+
+  @override
+  int get importFailedCount => 1;
+
+  @override
+  List<ImportEntry> get importFailedEntries => [
+    ImportEntry(
+      id: 'https://example.com/bad-row',
+      canonicalUrl: 'https://example.com/bad-row',
+      title: '失败条目',
+      sourceFile: 'links.txt',
+      sourceIndex: 2,
+    ),
+  ];
+
+  @override
+  String? importFailureMessage(String canonicalUrl) => 'local write rejected';
+
+  @override
+  Future<int> retryImportFailed() async {
+    retryImportCalled = true;
+    return 1;
+  }
+
+  @override
+  void clearAllImportFailed() {
+    clearImportCalled = true;
+  }
+}
+
 ClipItem _seedPanelItem(String id) {
   final now = DateTime.utc(2026, 12, 21, 10);
   return ClipItem(
@@ -140,8 +170,9 @@ ClipItem _seedPanelItem(String id) {
 }
 
 void main() {
-  testWidgets('sync page renders vault card, import and export sections',
-      (tester) async {
+  testWidgets('sync page renders vault card, import and export sections', (
+    tester,
+  ) async {
     final store = await _makeStore();
     await tester.pumpWidget(MaterialApp(home: SyncExportPage(store: store)));
     await tester.pumpAndSettle();
@@ -172,8 +203,9 @@ void main() {
     store.dispose();
   });
 
-  testWidgets('clear failure button dismisses retained enrichment failures',
-      (tester) async {
+  testWidgets('clear failure button dismisses retained enrichment failures', (
+    tester,
+  ) async {
     final local = _FakeLocalStore();
     await local.saveItems([_seedPanelItem('panel-fail')]);
     final store = ClipStore(
@@ -272,6 +304,34 @@ void main() {
     // The button delegates to the store's existing embedding retry action;
     // retained-record drop and requeue are covered at the store layer.
     expect(store.retryEmbeddingCalled, isTrue);
+
+    store.dispose();
+  });
+
+  testWidgets('import failure panel wires retry and clear to the store', (
+    tester,
+  ) async {
+    final store = _RecordingImportStore(
+      repository: ItemRepository(local: _FakeLocalStore()),
+    );
+    await tester.pumpWidget(MaterialApp(home: SyncExportPage(store: store)));
+    await tester.pump();
+
+    expect(find.text('失败 1 条记录，可重试或清除'), findsOneWidget);
+    expect(find.textContaining('links.txt#2'), findsOneWidget);
+    expect(find.text('重试导入'), findsOneWidget);
+    expect(find.text('清除导入记录'), findsOneWidget);
+    expect(store.retryImportCalled, isFalse);
+
+    await tester.ensureVisible(find.text('重试导入'));
+    await tester.tap(find.text('重试导入'));
+    await tester.pump();
+    expect(store.retryImportCalled, isTrue);
+
+    await tester.ensureVisible(find.text('清除导入记录'));
+    await tester.tap(find.text('清除导入记录'));
+    await tester.pump();
+    expect(store.clearImportCalled, isTrue);
 
     store.dispose();
   });

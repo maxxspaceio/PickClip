@@ -1230,22 +1230,31 @@ class ClipStore extends ChangeNotifier {
   /// Retained failed record count on the import queue.
   int get importFailedCount => _importQueue.failedCount;
 
+  /// Ids (canonical URLs) of retained failed import records, in queue order.
+  List<String> get importFailedIds =>
+      _importQueue.failedEntries.map((e) => e.id).toList();
+
   /// Readable retained error for a failed import record, or null.
   String? importFailureMessage(String canonicalUrl) =>
       _importQueue.failureMessageFor(canonicalUrl);
 
   /// Re-queues retained failed import records and waits for the queue to idle.
-  /// Reloads the library when at least one record succeeds.
-  Future<void> retryImportFailed() async {
+  /// Reloads the library when at least one record succeeds; returns the count
+  /// requeued.
+  Future<int> retryImportFailed() async {
     final retried = _importQueue.retryFailed();
-    if (retried == 0) return;
+    if (retried == 0) return 0;
     await _importQueue.drain();
     await load();
+    return retried;
   }
 
   /// Drops a retained failed import record without requeuing it.
   void clearImportFailed(String canonicalUrl) =>
       _importQueue.clearFailed(canonicalUrl);
+
+  /// Drops every retained failed import record without requeuing them.
+  void clearAllImportFailed() => _importQueue.clearAllFailed();
 
   static String _baseName(String path) {
     final normalized = path.replaceAll('\\', '/');
