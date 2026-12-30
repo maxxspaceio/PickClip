@@ -220,6 +220,32 @@ void main() {
     expect(store.filtered.map((e) => e.id).toSet(), {'a', 'b', 'c'});
   });
 
+  test('tag and collection filters match labels case-insensitively and keep '
+      'the other pane filter active', () async {
+    final local = _FakeLocalStore();
+    await local.saveItems([
+      _item('a', tags: ['AI'], collections: ['Reading']),
+      _item('b', tags: ['设计'], collections: ['阅读']),
+    ]);
+    final repo = _CountingRepository(local: local, remote: _FakeRemote());
+    final store = ClipStore(repository: repo);
+    await store.load();
+
+    store.setTagFilter('ai');
+    expect(store.filtered.map((e) => e.id).toSet(), {'a'});
+
+    // Adding a collection filter narrows on top of the tag filter; the tag
+    // selection stays retained when switching to the collection pane.
+    store.setCollectionFilter('reading');
+    expect(store.activeTag, 'ai');
+    expect(store.activeCollection, 'reading');
+    expect(store.filtered.map((e) => e.id).toSet(), {'a'});
+
+    store.setCollectionFilter(null);
+    expect(store.activeTag, 'ai');
+    expect(store.filtered.map((e) => e.id).toSet(), {'a'});
+  });
+
   test('blank filter values are treated as null and do not notify changes',
       () async {
     final local = _FakeLocalStore();

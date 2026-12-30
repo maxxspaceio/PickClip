@@ -300,12 +300,12 @@ class ClipStore extends ChangeNotifier {
     var result = source;
     final tag = _activeTag;
     if (tag != null) {
-      result = result.where((e) => e.tagIds.contains(tag)).toList();
+      result = result.where((e) => _hasLabel(e.tagIds, tag)).toList();
     }
     final collection = _activeCollection;
     if (collection != null) {
       result = result
-          .where((e) => e.collectionIds.contains(collection))
+          .where((e) => _hasLabel(e.collectionIds, collection))
           .toList();
     }
     final category = _activeCategory;
@@ -1652,6 +1652,12 @@ class ClipStore extends ChangeNotifier {
   /// Case-insensitive label equality after trimming.
   static bool _sameLabel(String a, String b) =>
       a.trim().toLowerCase() == b.trim().toLowerCase();
+
+  /// Membership check matching the same case-insensitive, trimmed equality
+  /// used by tag / collection merge and rename flows, so a filter label
+  /// matches a stored spelling that differs only in casing or spacing.
+  static bool _hasLabel(List<String> labels, String target) =>
+      labels.any((label) => _sameLabel(label, target));
 
   /// Active highlights for an item, newest first.
   Future<List<Highlight>> listHighlights(String itemId) =>
