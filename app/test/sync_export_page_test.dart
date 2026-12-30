@@ -123,6 +123,24 @@ class _RecordingImportStore extends ClipStore {
 
   bool retryImportCalled = false;
   bool clearImportCalled = false;
+  bool cancelPendingCalled = false;
+
+  @override
+  List<ImportEntry> get importPendingEntries => [
+    ImportEntry(
+      id: 'https://example.com/waiting',
+      canonicalUrl: 'https://example.com/waiting',
+      title: '等待条目',
+      sourceFile: 'links.txt',
+      sourceIndex: 0,
+    ),
+  ];
+
+  @override
+  bool cancelImportPending(String canonicalUrl) {
+    cancelPendingCalled = true;
+    return true;
+  }
 
   @override
   int get importFailedCount => 1;
@@ -322,6 +340,14 @@ void main() {
     expect(find.text('重试导入'), findsOneWidget);
     expect(find.text('清除导入记录'), findsOneWidget);
     expect(store.retryImportCalled, isFalse);
+
+    expect(find.textContaining('links.txt#0'), findsOneWidget);
+    expect(find.byTooltip('取消该记录'), findsOneWidget);
+    expect(store.cancelPendingCalled, isFalse);
+    await tester.ensureVisible(find.byTooltip('取消该记录'));
+    await tester.tap(find.byTooltip('取消该记录'));
+    await tester.pump();
+    expect(store.cancelPendingCalled, isTrue);
 
     await tester.ensureVisible(find.text('重试导入'));
     await tester.tap(find.text('重试导入'));

@@ -110,6 +110,10 @@ class ImportQueue {
   /// [retryFailed] and [clearFailed].
   List<ImportEntry> get failedEntries => List.unmodifiable(_failedEntries);
 
+  /// Entries still waiting in the pending queue, in FIFO order. Running
+  /// entries cannot be interrupted and are not exposed here for cancellation.
+  List<ImportEntry> get pendingEntries => List.unmodifiable(_pending);
+
   ImportEntry? entryFor(String id) => _byId[id];
 
   /// Readable retained error for a failed entry, or null when there is none.

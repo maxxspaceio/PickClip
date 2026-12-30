@@ -159,15 +159,33 @@ void main() {
         );
 
         expect(queue.cancel(running.id), isFalse);
+        expect(queue.cancel('https://example.com/unknown'), isFalse);
         expect(queue.pendingCount, 1);
+        expect(queue.pendingEntries, [pending]);
         expect(queue.cancel(pending.id), isTrue);
         expect(queue.pendingCount, 0);
+        expect(queue.pendingEntries, isEmpty);
 
         firstGate.complete();
         await queue.drain();
         expect(running.status, ImportEntryStatus.succeeded);
       },
     );
+
+    test('cancel leaves a retained failed entry untouched', () async {
+      final queue = ImportQueue();
+      final (entry, _) = await queue.submit(
+        canonicalUrl: 'https://example.com/failed',
+        sourceFile: 'a.txt',
+        sourceIndex: 0,
+        task: (_) => throw StateError('rejected'),
+      );
+      await queue.drain();
+
+      expect(queue.cancel(entry.id), isFalse);
+      expect(queue.failedEntries, contains(entry));
+      expect(queue.failureMessageFor(entry.id), contains('rejected'));
+    });
 
     test('cancelPending returns the number of waiting entries', () async {
       final queue = ImportQueue(maxConcurrency: 1);

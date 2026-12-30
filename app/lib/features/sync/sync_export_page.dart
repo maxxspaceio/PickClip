@@ -584,6 +584,7 @@ class _SyncExportPageState extends State<SyncExportPage> {
               final running = store.importRunningCount;
               final failed = store.importFailedCount;
               final entries = store.importFailedEntries;
+              final pendingEntries = store.importPendingEntries;
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -637,6 +638,33 @@ class _SyncExportPageState extends State<SyncExportPage> {
                       ],
                     ),
                   ],
+                  if (pendingEntries.isNotEmpty)
+                    for (final entry in pendingEntries.take(3))
+                      Padding(
+                        padding: const EdgeInsets.only(top: AppSpacing.xs),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${entry.title ?? entry.canonicalUrl}'
+                                '（${entry.sourceFile}#${entry.sourceIndex}）',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTextStyles.bodySm.copyWith(
+                                  color: AppColors.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: '取消该记录',
+                              onPressed: () =>
+                                  store.cancelImportPending(entry.id),
+                              icon: const Icon(Icons.close, size: 18),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                          ],
+                        ),
+                      ),
                   if (failed > 0) ...[
                     const SizedBox(height: AppSpacing.sm),
                     for (final entry in entries.take(3))

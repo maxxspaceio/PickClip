@@ -1224,6 +1224,15 @@ class ClipStore extends ChangeNotifier {
   /// Pending record count on the import queue.
   int get importPendingCount => _importQueue.pendingCount;
 
+  /// Entries still waiting on the import queue, in FIFO order. Running entries
+  /// cannot be interrupted; the UI exposes cancel only for this list.
+  List<ImportEntry> get importPendingEntries => _importQueue.pendingEntries;
+
+  /// Cancels a pending import record by its canonical URL. Returns false for
+  /// a running or unknown entry; running entries finish to completion.
+  bool cancelImportPending(String canonicalUrl) =>
+      _importQueue.cancel(canonicalUrl);
+
   /// Running record count on the import queue.
   int get importRunningCount => _importQueue.runningCount;
 
