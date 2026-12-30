@@ -229,4 +229,41 @@ void main() {
     expect(store.tagCounts, {'AI': 1});
     expect((await repo.getById('i1'))?.tagIds, ['AI']);
   });
+
+  test('addTagToItem keeps existing tags and de-duplicates case variants',
+      () async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    await local.saveItems([tagItem('i1', ['AI'])]);
+    await store.load();
+
+    // Case-insensitive duplicate keeps the first stored spelling.
+    await store.addTagToItem('i1', '  ai ');
+    expect((await repo.getById('i1'))?.tagIds, ['AI']);
+
+    await store.addTagToItem('i1', '设计');
+    expect((await repo.getById('i1'))?.tagIds, ['AI', '设计']);
+
+    // Blank label and an unknown item id are no-ops.
+    await store.addTagToItem('i1', '   ');
+    await store.addTagToItem('missing', '设计');
+    expect(store.tagCounts, {'AI': 1, '设计': 1});
+  });
+
+  test('removeTagFromItem unlinks one tag and keeps the rest', () async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    await local.saveItems([tagItem('i1', ['AI', '设计'])]);
+    await store.load();
+
+    await store.removeTagFromItem('i1', 'ai');
+    expect((await repo.getById('i1'))?.tagIds, ['设计']);
+
+    // Removing an absent or blank label leaves the row untouched.
+    await store.removeTagFromItem('i1', '不存在');
+    await store.removeTagFromItem('missing', '设计');
+    expect(store.tagCounts, {'设计': 1});
+  });
 }

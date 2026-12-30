@@ -241,4 +241,41 @@ void main() {
     expect(store.collectionCounts, {'读书': 1});
     expect((await repo.getById('i1'))?.collectionIds, ['读书']);
   });
+
+  test('addCollectionToItem keeps existing links and de-duplicates case variants',
+      () async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    await local.saveItems([colItem('i1', ['读书'])]);
+    await store.load();
+
+    // Case-insensitive duplicate keeps the first stored spelling.
+    await store.addCollectionToItem('i1', ' 读书 ');
+    expect((await repo.getById('i1'))?.collectionIds, ['读书']);
+
+    await store.addCollectionToItem('i1', '工作');
+    expect((await repo.getById('i1'))?.collectionIds, ['读书', '工作']);
+
+    // Blank label and an unknown item id are no-ops.
+    await store.addCollectionToItem('i1', '   ');
+    await store.addCollectionToItem('missing', '工作');
+    expect(store.collectionCounts, {'读书': 1, '工作': 1});
+  });
+
+  test('removeCollectionFromItem unlinks one link and keeps the rest', () async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    await local.saveItems([colItem('i1', ['读书', '工作'])]);
+    await store.load();
+
+    await store.removeCollectionFromItem('i1', '读书');
+    expect((await repo.getById('i1'))?.collectionIds, ['工作']);
+
+    // Removing an absent or blank label leaves the row untouched.
+    await store.removeCollectionFromItem('i1', '不存在');
+    await store.removeCollectionFromItem('missing', '工作');
+    expect(store.collectionCounts, {'工作': 1});
+  });
 }
