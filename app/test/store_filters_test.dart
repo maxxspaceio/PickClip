@@ -324,6 +324,83 @@ void main() {
     expect(store.filtered.map((e) => e.id).toSet(), {'a', 'b', 'c'});
   });
 
+  ClipItem statusRow(
+    String id, {
+    required Map<String, dynamic> metadata,
+    List<String> tags = const [],
+  }) =>
+      ClipItem(
+        id: id,
+        userId: 'local-user',
+        canonicalUrl: 'https://example.com/$id',
+        url: 'https://example.com/$id',
+        title: '文章 $id',
+        tagIds: tags,
+        metadata: metadata,
+        clippedAt: _now,
+        createdAt: _now,
+        updatedAt: _now,
+      );
+
+  test('status filter narrows pending, failed and ready enrichment states',
+      () async {
+    final local = _FakeLocalStore();
+    await local.saveItems([
+      statusRow('p', metadata: const {'enrichmentPending': true}, tags: ['AI']),
+      statusRow('f', metadata: const {'enrichmentError': true}, tags: ['AI']),
+      statusRow('r', metadata: const {}, tags: ['AI']),
+      statusRow('rother', metadata: const {}, tags: ['设计']),
+    ]);
+    final repo = _CountingRepository(local: local, remote: _FakeRemote());
+    final store = ClipStore(repository: repo);
+    await store.load();
+
+    store.setStatusFilter(ItemStatusFilter.pending);
+    expect(store.activeStatusFilter, ItemStatusFilter.pending);
+    expect(store.filtered.map((e) => e.id).toSet(), {'p'});
+
+    store.setStatusFilter(ItemStatusFilter.failed);
+    expect(store.filtered.map((e) => e.id).toSet(), {'f'});
+
+    store.setStatusFilter(ItemStatusFilter.ready);
+    expect(store.filtered.map((e) => e.id).toSet(), {'r', 'rother'});
+
+    // Status intersects with the tag filter instead of replacing it.
+    store.setTagFilter('AI');
+    expect(store.filtered.map((e) => e.id).toSet(), {'r'});
+
+    store.clearFilters();
+    expect(store.activeStatusFilter, isNull);
+    expect(store.hasActiveFilter, isFalse);
+    expect(
+      store.filtered.map((e) => e.id).toSet(),
+      {'p', 'f', 'r', 'rother'},
+    );
+  });
+
+  test('status filter reports active state; resetting it clears the filter',
+      () async {
+    final local = _FakeLocalStore();
+    await local.saveItems([
+      statusRow('p', metadata: const {'enrichmentPending': true}),
+      statusRow('r', metadata: const {}),
+    ]);
+    final repo = _CountingRepository(local: local, remote: _FakeRemote());
+    final store = ClipStore(repository: repo);
+    await store.load();
+
+    expect(store.hasActiveFilter, isFalse);
+    store.setStatusFilter(ItemStatusFilter.ready);
+    expect(store.hasActiveFilter, isTrue);
+    // Re-setting the same status is a no-op and keeps the filter active.
+    store.setStatusFilter(ItemStatusFilter.ready);
+    expect(store.activeStatusFilter, ItemStatusFilter.ready);
+    expect(store.filtered.map((e) => e.id).toSet(), {'r'});
+
+    store.setStatusFilter(null);
+    expect(store.hasActiveFilter, isFalse);
+  });
+
   test('load reconciles revisions only once; fetchAll already reconciles',
       () async {
     final local = _FakeLocalStore();
