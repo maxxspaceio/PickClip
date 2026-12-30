@@ -44,10 +44,29 @@ class _FakeLocalStore extends LocalStore {
   }
 
   @override
-  Future<void> deleteRevisions(String itemId) async => _revisions.remove(itemId);
+  Future<void> deleteRevisions(String itemId) async =>
+      _revisions.remove(itemId);
 
   @override
-  Future<List<String>> searchFts(String query, {int limit = 50}) async => const [];
+  Future<List<String>> searchFts(String query, {int limit = 50}) async =>
+      const [];
+}
+
+class _FlakyRepository extends ItemRepository {
+  _FlakyRepository(LocalStore local) : super(local: local);
+
+  /// Canonical URLs that fail on the first write but succeed on retry.
+  final Set<String> failedOnce = {};
+
+  @override
+  Future<void> add(ClipItem item) async {
+    if (item.canonicalUrl.contains('/bad/') &&
+        !failedOnce.contains(item.canonicalUrl)) {
+      failedOnce.add(item.canonicalUrl);
+      throw StateError('local write rejected');
+    }
+    await super.add(item);
+  }
 }
 
 void main() {
@@ -116,16 +135,18 @@ https://example.com/z,中文标题,某站''';
 
       // Seed an existing item with the same canonical URL.
       final now = DateTime.now().toUtc();
-      await repo.add(ClipItem(
-        id: 'seed-1',
-        userId: 'local-user',
-        canonicalUrl: 'https://example.com/old',
-        url: 'https://example.com/old',
-        title: '已有',
-        clippedAt: now,
-        createdAt: now,
-        updatedAt: now,
-      ));
+      await repo.add(
+        ClipItem(
+          id: 'seed-1',
+          userId: 'local-user',
+          canonicalUrl: 'https://example.com/old',
+          url: 'https://example.com/old',
+          title: '已有',
+          clippedAt: now,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
       await store.load();
 
       const text = '''https://example.com/old,重复的旧链接
@@ -138,11 +159,14 @@ https://example.com/new2,新链接二''';
       expect(result.added, 2);
       expect(result.skippedDuplicates, 2);
       expect(store.items.length, 3);
-      expect(store.items.map((e) => e.canonicalUrl), containsAll([
-        'https://example.com/old',
-        'https://example.com/new1',
-        'https://example.com/new2',
-      ]));
+      expect(
+        store.items.map((e) => e.canonicalUrl),
+        containsAll([
+          'https://example.com/old',
+          'https://example.com/new1',
+          'https://example.com/new2',
+        ]),
+      );
     });
   });
 
@@ -171,38 +195,50 @@ https://example.com/new2,新链接二''';
       return f.path;
     }
 
-    test('imports multiple files, aggregates totals and per-file results', () async {
-      final store = await buildStore();
-      final csv = writeFile('a.csv',
-          'url,title\nhttps://example.com/a,甲\nhttps://example.com/b,乙');
-      final txt = writeFile('b.txt',
-          'https://example.com/c,丙\nhttps://example.com/d,丁\n');
-      final progress = <String>[];
-      final result = await store.importFromFiles(
-        [csv, txt],
-        onProgress: (done, total, current) => progress.add('$done/$total:$current'),
-      );
+    test(
+      'imports multiple files, aggregates totals and per-file results',
+      () async {
+        final store = await buildStore();
+        final csv = writeFile(
+          'a.csv',
+          'url,title\nhttps://example.com/a,甲\nhttps://example.com/b,乙',
+        );
+        final txt = writeFile(
+          'b.txt',
+          'https://example.com/c,丙\nhttps://example.com/d,丁\n',
+        );
+        final progress = <String>[];
+        final result = await store.importFromFiles(
+          [csv, txt],
+          onProgress: (done, total, current) =>
+              progress.add('$done/$total:$current'),
+        );
 
-      expect(result.totalParsed, 4);
-      expect(result.totalAdded, 4);
-      expect(result.totalSkipped, 0);
-      expect(result.failedFiles, 0);
-      expect(result.cancelled, false);
-      expect(result.files.length, 2);
-      expect(result.files[0].fileName, 'a.csv');
-      expect(result.files[0].added, 2);
-      expect(result.files[1].added, 2);
-      expect(store.items.length, 4);
-      expect(progress.first, startsWith('0/2'));
-      expect(progress.last, '2/2:');
-    });
+        expect(result.totalParsed, 4);
+        expect(result.totalAdded, 4);
+        expect(result.totalSkipped, 0);
+        expect(result.failedFiles, 0);
+        expect(result.cancelled, false);
+        expect(result.files.length, 2);
+        expect(result.files[0].fileName, 'a.csv');
+        expect(result.files[0].added, 2);
+        expect(result.files[1].added, 2);
+        expect(store.items.length, 4);
+        expect(progress.first, startsWith('0/2'));
+        expect(progress.last, '2/2:');
+      },
+    );
 
     test('deduplicates same URL across files and within batch', () async {
       final store = await buildStore();
-      final a = writeFile('a.csv',
-          'url,title\nhttps://example.com/x,同链接\nhttps://example.com/y,乙');
-      final b = writeFile('b.txt',
-          'https://example.com/x,重复\nhttps://example.com/z,丙\n');
+      final a = writeFile(
+        'a.csv',
+        'url,title\nhttps://example.com/x,同链接\nhttps://example.com/y,乙',
+      );
+      final b = writeFile(
+        'b.txt',
+        'https://example.com/x,重复\nhttps://example.com/z,丙\n',
+      );
 
       final result = await store.importFromFiles([a, b]);
 
@@ -239,14 +275,44 @@ https://example.com/new2,新链接二''';
       final b = writeFile('b.txt', 'https://example.com/b,乙');
       var checks = 0;
 
-      final result = await store.importFromFiles(
-        [a, b],
-        shouldCancel: () => checks++ >= 1,
-      );
+      final result = await store.importFromFiles([
+        a,
+        b,
+      ], shouldCancel: () => checks++ >= 1);
 
       expect(result.cancelled, true);
       expect(result.files.length, 1);
       expect(result.totalAdded, 1);
+    });
+  });
+
+  group('ClipStore import queue failure retention and retry', () {
+    test('a failing record is retained per item and retries without dropping '
+        'the successful record', () async {
+      final local = _FakeLocalStore();
+      final repo = _FlakyRepository(local);
+      final store = ClipStore(repository: repo);
+      await store.load();
+
+      const text = '''https://example.com/bad/one,失败行
+https://example.com/good/one,成功行''';
+      final result = await store.importFromText(text, fileName: 'links.txt');
+
+      expect(result.parsed, 2);
+      expect(result.added, 1);
+      expect(result.failedItems, 1);
+      expect(store.items.length, 1);
+      expect(store.importFailedCount, 1);
+      expect(store.importFailedEntries.single.sourceFile, 'links.txt');
+      expect(
+        store.importFailureMessage(store.importFailedEntries.single.id),
+        contains('local write rejected'),
+      );
+
+      await store.retryImportFailed();
+
+      expect(store.items.length, 2);
+      expect(store.importFailedCount, 0);
     });
   });
 }

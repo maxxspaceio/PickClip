@@ -23,6 +23,7 @@ import '../services/ai/ai_service.dart';
 import '../services/ai/embedding_provider.dart';
 import '../services/import_export/bookmark_importer.dart';
 import '../services/import_export/exporter.dart';
+import '../services/import_export/import_queue.dart';
 import '../services/link_preview/link_fetcher.dart';
 import '../services/link_preview/link_metadata.dart';
 import '../services/link_preview/preview_outcome.dart';
@@ -36,11 +37,16 @@ class ImportResult {
     required this.parsed,
     required this.added,
     required this.skippedDuplicates,
+    this.failedItems = 0,
   });
 
   final int parsed;
   final int added;
   final int skippedDuplicates;
+
+  /// Records that failed after their repository write threw; isolated per
+  /// item so a bad row does not abort the rest of the batch.
+  final int failedItems;
 }
 
 /// Outcome of one file in a multi-file batch import. A file that fails to
@@ -53,6 +59,7 @@ class BatchFileResult {
     required this.added,
     required this.skippedDuplicates,
     this.error,
+    this.failedItems = 0,
   });
 
   final String fileName;
@@ -60,6 +67,9 @@ class BatchFileResult {
   final int added;
   final int skippedDuplicates;
   final String? error;
+
+  /// Imported rows in this file whose repository write failed.
+  final int failedItems;
 
   bool get ok => error == null;
 }
@@ -73,6 +83,7 @@ class BatchImportResult {
     required this.totalSkipped,
     required this.failedFiles,
     required this.cancelled,
+    this.totalFailedItems = 0,
   });
 
   final List<BatchFileResult> files;
@@ -81,13 +92,17 @@ class BatchImportResult {
   final int totalSkipped;
   final int failedFiles;
   final bool cancelled;
+  final int totalFailedItems;
 }
 
 /// Progress callback for [ClipStore.importFromFiles]; [done] counts finished
 /// files, [total] is the picked file count, [currentFile] is the file being
 /// processed when the callback fires.
 typedef BatchImportProgress = void Function(
-    int done, int total, String currentFile);
+  int done,
+  int total,
+  String currentFile,
+);
 
 /// Library list sort order.
 enum SortOrder { newest, oldest, title, source, clipped }
@@ -112,19 +127,20 @@ class ClipStore extends ChangeNotifier {
     BookmarkImporter? bookmarkImporter,
     LinkFetcher? fetcher,
     Duration? remoteReloadDebounce,
-  })  : _auth = auth ?? AuthService(),
-        _repository = repository ??
-            ItemRepository(remote: ClipStore._defaultRemote()),
-        ai = aiService ?? AiService(),
-        embedder = embedder ?? const CloudEmbeddingProvider(),
-        exporter = exporter ?? Exporter(),
-        bookmarkImporter = bookmarkImporter ?? BookmarkImporter(),
-        // ignore: prefer_initializing_formals
-        _fetcher = fetcher,
-        _remoteReloadDelay = remoteReloadDebounce ??
-            const Duration(milliseconds: 500) {
+  }) : _auth = auth ?? AuthService(),
+       _repository =
+           repository ?? ItemRepository(remote: ClipStore._defaultRemote()),
+       ai = aiService ?? AiService(),
+       embedder = embedder ?? const CloudEmbeddingProvider(),
+       exporter = exporter ?? Exporter(),
+       bookmarkImporter = bookmarkImporter ?? BookmarkImporter(),
+       // ignore: prefer_initializing_formals
+       _fetcher = fetcher,
+       _remoteReloadDelay =
+           remoteReloadDebounce ?? const Duration(milliseconds: 500) {
     _enrichQueue.onChanged = notifyListeners;
     _embeddingQueue.onChanged = notifyListeners;
+    _importQueue.onChanged = notifyListeners;
     _authSub = _auth.authStateChanges.listen((_) {
       if (!_loading) load();
     });
@@ -145,6 +161,10 @@ class ClipStore extends ChangeNotifier {
   /// blocks or fails enrichment; vector failures are retained here for an
   /// explicit later retry.
   final TaskQueue _embeddingQueue = TaskQueue();
+
+  /// Per-record queue for bulk imports: dedup by canonical URL, per-item
+  /// failure retention, pending/running counters and explicit retry.
+  final ImportQueue _importQueue = ImportQueue();
 
   final _uuid = const Uuid();
   List<ClipItem> _items = [];
@@ -170,6 +190,7 @@ class ClipStore extends ChangeNotifier {
 
   /// Semantic hits from the last RPC search, itemId -> similarity.
   final Map<String, double> _semanticMatches = {};
+
   /// Local FTS5 hits from the last debounced search, in rank order.
   List<ClipItem> _ftsResults = [];
   Timer? _searchDebounce;
@@ -275,7 +296,9 @@ class ClipStore extends ChangeNotifier {
     }
     final collection = _activeCollection;
     if (collection != null) {
-      result = result.where((e) => e.collectionIds.contains(collection)).toList();
+      result = result
+          .where((e) => e.collectionIds.contains(collection))
+          .toList();
     }
     final category = _activeCategory;
     if (category != null) {
@@ -283,9 +306,7 @@ class ClipStore extends ChangeNotifier {
     }
     final activeSource = _activeSource;
     if (activeSource != null) {
-      result = result
-          .where((e) => sourceLabel(e) == activeSource)
-          .toList();
+      result = result.where((e) => sourceLabel(e) == activeSource).toList();
     }
     final status = _activeStatus;
     if (status != null) {
@@ -343,9 +364,8 @@ class ClipStore extends ChangeNotifier {
         });
       case SortOrder.source:
         list.sort((a, b) {
-          final bySource = _titleKey(sourceLabel(a)).compareTo(
-            _titleKey(sourceLabel(b)),
-          );
+          final bySource = _titleKey(sourceLabel(a))
+              .compareTo(_titleKey(sourceLabel(b)));
           if (bySource != 0) return bySource;
           final byTitle = _titleKey(a.title).compareTo(_titleKey(b.title));
           if (byTitle != 0) return byTitle;
@@ -475,8 +495,7 @@ class ClipStore extends ChangeNotifier {
 
   /// Similarity score (0..1) for item ids from the last semantic search,
   /// empty when semantic search did not run or returned no matches.
-  Map<String, double> get semanticScore =>
-      Map.unmodifiable(_semanticMatches);
+  Map<String, double> get semanticScore => Map.unmodifiable(_semanticMatches);
 
   /// Background enrichment queue visibility: jobs waiting to run, currently
   /// running, and those that failed after the bounded retry budget.
@@ -540,12 +559,14 @@ class ClipStore extends ChangeNotifier {
   Future<void> _clearPendingMarker(String itemId) async {
     final current = await _repository.getById(itemId);
     if (current == null) return;
-    await _repository.update(current.copyWith(
-      metadata: _mergeMetadata(current, const {
-        'enrichmentPending': false,
-        'enrichmentErrorDetail': '',
-      }),
-    ));
+    await _repository.update(
+      current.copyWith(
+        metadata: _mergeMetadata(current, const {
+          'enrichmentPending': false,
+          'enrichmentErrorDetail': '',
+        }),
+      ),
+    );
     await _refreshLocal();
     notifyListeners();
   }
@@ -657,7 +678,10 @@ class ClipStore extends ChangeNotifier {
   /// the user stops typing. Keyword results stay visible meanwhile.
   void _scheduleSemanticSearch() {
     _searchDebounce?.cancel();
-    _searchDebounce = Timer(const Duration(milliseconds: 350), _runSemanticSearch);
+    _searchDebounce = Timer(
+      const Duration(milliseconds: 350),
+      _runSemanticSearch,
+    );
   }
 
   Future<void> _runSemanticSearch() async {
@@ -778,7 +802,11 @@ class ClipStore extends ChangeNotifier {
 
   /// Reads an item, updates its title and/or excerpt through the repository,
   /// and refreshes the local list. Used by the detail screen for inline edits.
-  Future<void> updateItemMeta(String id, {String? title, String? excerpt}) async {
+  Future<void> updateItemMeta(
+    String id, {
+    String? title,
+    String? excerpt,
+  }) async {
     final current = await _repository.getById(id);
     if (current == null) return;
     final updated = current.copyWith(
@@ -810,18 +838,15 @@ class ClipStore extends ChangeNotifier {
           // terminal enrichment failure. A terminal failure records a short
           // trimmed reason on the item so the detail survives a reload.
           final patch = error is TaskCancelledException
-              ? const {
-                  'enrichmentPending': false,
-                  'enrichmentErrorDetail': '',
-                }
+              ? const {'enrichmentPending': false, 'enrichmentErrorDetail': ''}
               : {
                   'enrichmentPending': false,
                   'enrichmentError': true,
                   'enrichmentErrorDetail': _failureDetail(error),
                 };
-          await _repository.update(current.copyWith(
-            metadata: _mergeMetadata(current, patch),
-          ));
+          await _repository.update(
+            current.copyWith(metadata: _mergeMetadata(current, patch)),
+          );
         })
         .whenComplete(() async {
           await _refreshLocal();
@@ -864,9 +889,7 @@ class ClipStore extends ChangeNotifier {
         .toList();
     for (final item in failed) {
       final updated = item.copyWith(
-        metadata: _mergeMetadata(item, const {
-          'embeddingErrorDetail': '',
-        }),
+        metadata: _mergeMetadata(item, const {'embeddingErrorDetail': ''}),
       );
       await _repository.update(updated);
       unawaited(_enqueueEmbedding(item.id));
@@ -920,11 +943,13 @@ class ClipStore extends ChangeNotifier {
           if (error is TaskCancelledException) return;
           final current = await _repository.getById(itemId);
           if (current == null) return;
-          await _repository.update(current.copyWith(
-            metadata: _mergeMetadata(current, {
-              'embeddingErrorDetail': _failureDetail(error),
-            }),
-          ));
+          await _repository.update(
+            current.copyWith(
+              metadata: _mergeMetadata(current, {
+                'embeddingErrorDetail': _failureDetail(error),
+              }),
+            ),
+          );
         })
         .whenComplete(() async {
           await _refreshLocal();
@@ -951,20 +976,24 @@ class ClipStore extends ChangeNotifier {
       }
       final current = await _repository.getById(itemId);
       if (current != null) {
-        await _repository.update(current.copyWith(
-          metadata: _mergeMetadata(current, const {
-            'embeddingErrorDetail': '',
-          }),
-        ));
+        await _repository.update(
+          current.copyWith(
+            metadata: _mergeMetadata(current, const {
+              'embeddingErrorDetail': '',
+            }),
+          ),
+        );
       }
     } catch (error) {
       final current = await _repository.getById(itemId);
       if (current != null) {
-        await _repository.update(current.copyWith(
-          metadata: _mergeMetadata(current, {
-            'embeddingErrorDetail': _failureDetail(error),
-          }),
-        ));
+        await _repository.update(
+          current.copyWith(
+            metadata: _mergeMetadata(current, {
+              'embeddingErrorDetail': _failureDetail(error),
+            }),
+          ),
+        );
       }
       rethrow;
     }
@@ -975,11 +1004,12 @@ class ClipStore extends ChangeNotifier {
   String _embeddingText(ClipItem item) {
     final body = (item.content ?? '').trim();
     const maxBody = 1200;
-    final truncated =
-        body.length > maxBody ? body.substring(0, maxBody) : body;
-    return [item.title, item.excerpt ?? '', truncated]
-        .where((e) => e.trim().isNotEmpty)
-        .join('\n');
+    final truncated = body.length > maxBody ? body.substring(0, maxBody) : body;
+    return [
+      item.title,
+      item.excerpt ?? '',
+      truncated,
+    ].where((e) => e.trim().isNotEmpty).join('\n');
   }
 
   /// Maximum length retained for a persisted enrichment failure detail.
@@ -999,8 +1029,7 @@ class ClipStore extends ChangeNotifier {
   Map<String, dynamic> _mergeMetadata(
     ClipItem item,
     Map<String, dynamic> patch,
-  ) =>
-      {...item.metadata, ...patch};
+  ) => {...item.metadata, ...patch};
 
   Future<ClipItem?> getById(String id) => _repository.getById(id);
 
@@ -1017,8 +1046,7 @@ class ClipStore extends ChangeNotifier {
 
   /// True when the item was captured as local-only and must never be pushed
   /// to the remote by `pushLocalToRemote`.
-  static bool isLocalOnly(ClipItem item) =>
-      item.metadata['localOnly'] == true;
+  static bool isLocalOnly(ClipItem item) => item.metadata['localOnly'] == true;
 
   Future<void> delete(String id) async {
     await _repository.softDelete(id);
@@ -1036,9 +1064,18 @@ class ClipStore extends ChangeNotifier {
       userId: _auth.userId ?? 'local-user',
     );
     final seen = _existingCanonicals();
-    final (added, skipped) = await _addParsed(parsed, seen);
+    final (added, skipped, failedItems) = await _addParsed(
+      parsed,
+      seen,
+      fileName ?? '',
+    );
     if (added > 0) await load();
-    return ImportResult(parsed: parsed.length, added: added, skippedDuplicates: skipped);
+    return ImportResult(
+      parsed: parsed.length,
+      added: added,
+      skippedDuplicates: skipped,
+      failedItems: failedItems,
+    );
   }
 
   /// Read a picked file and import it.
@@ -1067,6 +1104,7 @@ class ClipStore extends ChangeNotifier {
     var totalParsed = 0;
     var totalAdded = 0;
     var totalSkipped = 0;
+    var totalFailedItems = 0;
     var failedFiles = 0;
 
     for (var i = 0; i < paths.length; i++) {
@@ -1084,25 +1122,36 @@ class ClipStore extends ChangeNotifier {
           fileName: path,
           userId: _auth.userId ?? 'local-user',
         );
-        final (added, skipped) = await _addParsed(parsed, seen);
+        final (added, skipped, failedItems) = await _addParsed(
+          parsed,
+          seen,
+          fileName,
+        );
         totalParsed += parsed.length;
         totalAdded += added;
         totalSkipped += skipped;
-        results.add(BatchFileResult(
-          fileName: fileName,
-          parsed: parsed.length,
-          added: added,
-          skippedDuplicates: skipped,
-        ));
+        totalFailedItems += failedItems;
+        results.add(
+          BatchFileResult(
+            fileName: fileName,
+            parsed: parsed.length,
+            added: added,
+            skippedDuplicates: skipped,
+            failedItems: failedItems,
+          ),
+        );
       } catch (e) {
         failedFiles++;
-        results.add(BatchFileResult(
-          fileName: fileName,
-          parsed: 0,
-          added: 0,
-          skippedDuplicates: 0,
-          error: '$e',
-        ));
+        results.add(
+          BatchFileResult(
+            fileName: fileName,
+            parsed: 0,
+            added: 0,
+            skippedDuplicates: 0,
+            failedItems: 0,
+            error: '$e',
+          ),
+        );
       }
     }
 
@@ -1115,6 +1164,7 @@ class ClipStore extends ChangeNotifier {
       totalSkipped: totalSkipped,
       failedFiles: failedFiles,
       cancelled: cancelled,
+      totalFailedItems: totalFailedItems,
     );
   }
 
@@ -1122,23 +1172,80 @@ class ClipStore extends ChangeNotifier {
       _items.map((e) => e.canonicalUrl).toSet();
 
   /// Add parsed items whose canonical URL is not already in [seen].
-  /// [seen] is mutated so later calls in the same batch skip repeats.
-  Future<(int added, int skipped)> _addParsed(
+  /// [seen] is mutated so later calls in the same batch skip repeats. Each
+  /// record runs through [_importQueue]; a failing repository write is retained
+  /// as a per-item failure and does not abort the remaining records.
+  Future<(int added, int skipped, int failedItems)> _addParsed(
     List<ClipItem> parsed,
     Set<String> seen,
+    String sourceFile,
   ) async {
-    var added = 0;
     var skipped = 0;
-    for (final item in parsed) {
+    final entries = <ImportEntry>[];
+    for (var i = 0; i < parsed.length; i++) {
+      final item = parsed[i];
       if (!seen.add(item.canonicalUrl)) {
         skipped++;
         continue;
       }
-      await _repository.add(item);
-      added++;
+      final (entry, duplicate) = await _importQueue.submit(
+        canonicalUrl: item.canonicalUrl,
+        title: item.title,
+        sourceFile: sourceFile,
+        sourceIndex: i,
+        metadata: item.metadata,
+        task: (entry) => _repository.add(
+          item.copyWith(
+            metadata: {...item.metadata, ...entry.toItemMetadata()},
+          ),
+        ),
+      );
+      if (!duplicate) entries.add(entry);
     }
-    return (added, skipped);
+    await _importQueue.drain();
+    var added = 0;
+    var failedItems = 0;
+    for (final entry in entries) {
+      switch (entry.status) {
+        case ImportEntryStatus.succeeded:
+          added++;
+        case ImportEntryStatus.failed:
+          failedItems++;
+        default:
+          break;
+      }
+    }
+    return (added, skipped, failedItems);
   }
+
+  /// Retained per-item import failures for the failure list UI.
+  List<ImportEntry> get importFailedEntries => _importQueue.failedEntries;
+
+  /// Pending record count on the import queue.
+  int get importPendingCount => _importQueue.pendingCount;
+
+  /// Running record count on the import queue.
+  int get importRunningCount => _importQueue.runningCount;
+
+  /// Retained failed record count on the import queue.
+  int get importFailedCount => _importQueue.failedCount;
+
+  /// Readable retained error for a failed import record, or null.
+  String? importFailureMessage(String canonicalUrl) =>
+      _importQueue.failureMessageFor(canonicalUrl);
+
+  /// Re-queues retained failed import records and waits for the queue to idle.
+  /// Reloads the library when at least one record succeeds.
+  Future<void> retryImportFailed() async {
+    final retried = _importQueue.retryFailed();
+    if (retried == 0) return;
+    await _importQueue.drain();
+    await load();
+  }
+
+  /// Drops a retained failed import record without requeuing it.
+  void clearImportFailed(String canonicalUrl) =>
+      _importQueue.clearFailed(canonicalUrl);
 
   static String _baseName(String path) {
     final normalized = path.replaceAll('\\', '/');
@@ -1163,10 +1270,7 @@ class ClipStore extends ChangeNotifier {
   /// Starts a third-party OAuth sign-in (Google / GitHub). The session arrives
   /// via the auth state stream; [load] refreshes the library after launch.
   Future<void> signInWithOAuth(OAuthProvider provider) async {
-    await _auth.signInWithOAuth(
-      provider,
-      redirectTo: buildOAuthRedirectUri(),
-    );
+    await _auth.signInWithOAuth(provider, redirectTo: buildOAuthRedirectUri());
     await load();
   }
 
