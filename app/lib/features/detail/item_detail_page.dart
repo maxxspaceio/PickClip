@@ -60,13 +60,19 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
   /// highlight's located quote.
   final _scrollController = ScrollController();
 
+  /// Normalized reader position used for the thin progress bar and the
+  /// back-to-top action.
+  final ValueNotifier<double> _scrollProgress = ValueNotifier<double>(0);
+
   /// Keys locating the scroll viewport and the rendered body text inside it.
   final _scrollKey = GlobalKey();
   final _bodyKey = GlobalKey();
 
   @override
   void dispose() {
+    _scrollController.removeListener(_updateScrollProgress);
     _scrollController.dispose();
+    _scrollProgress.dispose();
     super.dispose();
   }
 
@@ -88,6 +94,7 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_updateScrollProgress);
     // Prefill from the in-memory cache so a cached item renders immediately
     // without a full-screen spinner; highlights / attachments still load
     // asynchronously below.
@@ -104,6 +111,7 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
       _highlights = [];
       _attachments = [];
       _selectedContent = null;
+      _scrollProgress.value = 0;
       // The source/body flag is read per item id from [_sourceViewByItem], so
       // it must not be reset here; each entry keeps its own isolated view.
       _prefillFromCache();
@@ -278,6 +286,60 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
     if (confirmed != true) return;
     await widget.store.deleteHighlight(h.id);
     await _load();
+  }
+
+  void _updateScrollProgress() {
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    final next = ReaderScrollProgress.fraction(
+      pixels: position.pixels,
+      maxScrollExtent: position.maxScrollExtent,
+    );
+    // Avoid rebuilding the progress bar for sub-pixel floating point changes.
+    if ((next - _scrollProgress.value).abs() < 0.001 && next != 0) return;
+    _scrollProgress.value = next;
+  }
+
+  Future<void> _scrollToTop() async {
+    if (!_scrollController.hasClients) return;
+    await _scrollController.animateTo(
+      0,
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeInOut,
+    );
+  }
+
+  Widget _buildReaderScrollProgress() {
+    return ValueListenableBuilder<double>(
+      valueListenable: _scrollProgress,
+      builder: (context, progress, _) {
+        return SizedBox(
+          height: 2,
+          child: LinearProgressIndicator(
+            value: progress,
+            minHeight: 2,
+            backgroundColor: AppColors.surfaceLow,
+            valueColor: const AlwaysStoppedAnimation<Color>(AppColors.primary),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildBackToTopButton() {
+    return ValueListenableBuilder<double>(
+      valueListenable: _scrollProgress,
+      builder: (context, progress, _) {
+        if (!ReaderScrollProgress.shouldShowBackToTop(progress)) {
+          return const SizedBox.shrink();
+        }
+        return FloatingActionButton.small(
+          tooltip: '回到顶部',
+          onPressed: _scrollToTop,
+          child: const Icon(Icons.arrow_upward),
+        );
+      },
+    );
   }
 
   /// Scrolls the reader body to the located quote for [highlight]. When the
@@ -1117,6 +1179,7 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
             : Column(
                 children: [
                   _buildReaderToolbar(item),
+                  _buildReaderScrollProgress(),
                   _buildMetaHeader(item),
                   Expanded(
                     child: KeyedSubtree(
@@ -1392,8 +1455,9 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                 ],
               );
 
+    final backToTop = _buildBackToTopButton();
     if (widget.embedded) {
-      return Scaffold(body: body);
+      return Scaffold(body: body, floatingActionButton: backToTop);
     }
     return Scaffold(
       appBar: AppBar(
@@ -1412,6 +1476,7 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
         ],
       ),
       body: body,
+      floatingActionButton: backToTop,
     );
   }
 }

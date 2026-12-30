@@ -3,6 +3,34 @@
 /// tested independently of the detail page.
 library;
 
+/// Reader scroll-position rules. The widget layer owns the scroll controller;
+/// these functions keep clamping and the back-to-top threshold testable.
+class ReaderScrollProgress {
+  const ReaderScrollProgress._();
+
+  /// Threshold at which the back-to-top action becomes useful.
+  static const double showBackToTopThreshold = 0.08;
+
+  /// Returns a 0–1 progress fraction. Non-scrollable, zero-extent and invalid
+  /// layouts report zero instead of producing NaN or an out-of-range value.
+  static double fraction({
+    required double pixels,
+    required double maxScrollExtent,
+  }) {
+    if (!pixels.isFinite ||
+        !maxScrollExtent.isFinite ||
+        maxScrollExtent <= 0) {
+      return 0;
+    }
+    final fraction = pixels / maxScrollExtent;
+    return fraction.clamp(0.0, 1.0).toDouble();
+  }
+
+  /// Whether the reader has scrolled far enough to show a back-to-top action.
+  static bool shouldShowBackToTop(double fraction) =>
+      fraction > showBackToTopThreshold;
+}
+
 /// One rendered paragraph in the reader body.
 ///
 /// [text] is the trimmed display copy; [blockStart]/[blockEnd] delimit the

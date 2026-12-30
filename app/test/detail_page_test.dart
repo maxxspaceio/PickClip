@@ -9,6 +9,7 @@ import 'package:pickclip/data/models/item_revision.dart';
 import 'package:pickclip/data/repositories/item_repository.dart';
 import 'package:pickclip/features/detail/highlight_selection.dart';
 import 'package:pickclip/features/detail/item_detail_page.dart';
+import 'package:pickclip/features/detail/reader_layout.dart';
 import 'package:pickclip/features/detail/reader_meta.dart';
 import 'package:pickclip/state/clip_store.dart';
 
@@ -600,6 +601,37 @@ void main() {
     });
   });
 
+  group('ReaderScrollProgress', () {
+    test('clamps valid scroll fractions and ignores non-scrollable extents',
+        () {
+      expect(ReaderScrollProgress.fraction(pixels: 0, maxScrollExtent: 100), 0);
+      expect(
+          ReaderScrollProgress.fraction(pixels: 25, maxScrollExtent: 100), 0.25);
+      expect(
+          ReaderScrollProgress.fraction(pixels: 200, maxScrollExtent: 100), 1);
+      expect(
+          ReaderScrollProgress.fraction(pixels: -10, maxScrollExtent: 100), 0);
+      expect(ReaderScrollProgress.fraction(pixels: 10, maxScrollExtent: 0), 0);
+      expect(
+        ReaderScrollProgress.fraction(
+            pixels: 10, maxScrollExtent: double.infinity),
+        0,
+      );
+      expect(
+        ReaderScrollProgress.fraction(
+            pixels: double.nan, maxScrollExtent: 100),
+        0,
+      );
+    });
+
+    test('shows back-to-top only after the threshold is crossed', () {
+      expect(ReaderScrollProgress.shouldShowBackToTop(0), isFalse);
+      expect(ReaderScrollProgress.shouldShowBackToTop(0.08), isFalse);
+      expect(ReaderScrollProgress.shouldShowBackToTop(0.081), isTrue);
+      expect(ReaderScrollProgress.shouldShowBackToTop(1), isTrue);
+    });
+  });
+
   testWidgets('tapping an unlocated highlight shows a fallback snackbar; '
       'located highlight scrolls without throwing', (tester) async {
     final local = _FakeLocalStore();
@@ -718,6 +750,54 @@ void main() {
     );
     expect(scrollView.key, isA<PageStorageKey<String>>());
     expect((scrollView.key as PageStorageKey<String>).value, 'reader-scroll-item-1');
+    store.dispose();
+  });
+
+  testWidgets('reader shows back-to-top after scrolling and hides it at top',
+      (tester) async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    final now = DateTime.now().toUtc();
+    final longBody = List<String>.generate(
+      80,
+      (i) => '第 ${i + 1} 段：这是用于验证阅读进度与回到顶部操作的长正文内容。',
+    ).join('\n\n');
+    await repo.add(ClipItem(
+      id: 'long-reader-1',
+      userId: 'user-1',
+      canonicalUrl: 'https://example.com/long',
+      url: 'https://example.com/long',
+      title: '长文阅读条目',
+      content: longBody,
+      clippedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    ));
+    await store.load();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ItemDetailPage(
+          store: store,
+          itemId: 'long-reader-1',
+          embedded: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('回到顶部'), findsNothing);
+    await tester.drag(
+      find.byType(SingleChildScrollView).first,
+      const Offset(0, -500),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('回到顶部'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('回到顶部'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('回到顶部'), findsNothing);
     store.dispose();
   });
 
