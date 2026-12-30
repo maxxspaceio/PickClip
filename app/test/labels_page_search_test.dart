@@ -256,4 +256,84 @@ void main() {
     expect(find.text('无匹配集合'), findsOneWidget);
     store.dispose();
   });
+
+  testWidgets('embedded tags pane renders no nested chrome and highlights selection',
+      (tester) async {
+    final store = await _makeStore([
+      _item('i1', tags: ['AI 架构']),
+      _item('i2', tags: ['阅读笔记']),
+    ]);
+    await store.load();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: TagsPage(store: store, onApplied: () {})),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Embedded inside the home pane: no extra Scaffold/AppBar of its own.
+    expect(find.byType(AppBar), findsNothing);
+    expect(find.text('AI 架构'), findsOneWidget);
+    expect(find.text('阅读笔记'), findsOneWidget);
+
+    await tester.tap(find.text('AI 架构'));
+    await tester.pumpAndSettle();
+    expect(store.activeTag, 'AI 架构');
+    final selectedTags = tester
+        .widgetList<ListTile>(find.byType(ListTile))
+        .where((tile) => tile.selected)
+        .toList();
+    expect(selectedTags, hasLength(1));
+
+    // Tapping the active label again clears the filter.
+    await tester.tap(find.text('AI 架构'));
+    await tester.pumpAndSettle();
+    expect(store.activeTag, isNull);
+    store.dispose();
+  });
+
+  testWidgets('embedded collections pane highlights active collection and category',
+      (tester) async {
+    final store = await _makeStore([
+      _item('i1', collections: ['读书'], categoryPath: 'AI/架构'),
+      _item('i2', collections: ['工作项目'], categoryPath: '产品/交互'),
+    ]);
+    await store.load();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: CollectionsPage(store: store, onApplied: () {})),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AppBar), findsNothing);
+    expect(find.text('读书'), findsOneWidget);
+    expect(find.text('AI/架构'), findsOneWidget);
+
+    await tester.tap(find.text('读书'));
+    await tester.pumpAndSettle();
+    expect(store.activeCollection, '读书');
+    expect(
+      tester
+          .widgetList<ListTile>(find.byType(ListTile))
+          .where((tile) => tile.selected)
+          .length,
+      1,
+    );
+
+    await tester.tap(find.text('AI/架构'));
+    await tester.pumpAndSettle();
+    expect(store.activeCategory, 'AI/架构');
+    expect(store.activeCollection, '读书');
+    expect(
+      tester
+          .widgetList<ListTile>(find.byType(ListTile))
+          .where((tile) => tile.selected)
+          .length,
+      2,
+    );
+    store.dispose();
+  });
 }

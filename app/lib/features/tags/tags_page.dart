@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
+
+import '../../app/theme.dart';
 import '../../state/clip_store.dart';
 import '../labels/label_filter.dart';
 
@@ -29,6 +31,11 @@ class _TagsPageState extends State<TagsPage> {
   String _query = '';
 
   ClipStore get store => widget.store;
+
+  /// Embedded pages render directly inside the home content pane and must not
+  /// wrap themselves in another [Scaffold] / [AppBar]; standalone routed
+  /// screens keep their own scaffold chrome.
+  bool get _embedded => widget.onApplied != null;
 
   Future<void> _renameTag(BuildContext context, String oldTag) async {
     final controller = TextEditingController(text: oldTag);
@@ -86,105 +93,160 @@ class _TagsPageState extends State<TagsPage> {
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('标签')),
-      body: AnimatedBuilder(
-        animation: store,
-        builder: (context, _) {
-          final entries = sortLabelCounts(
-            TagsPage.filterByName(store.tagCounts, _query).entries,
-          );
-          return Column(
-            children: [
+  Widget _buildBody(BuildContext context) {
+    return AnimatedBuilder(
+      animation: store,
+      builder: (context, _) {
+        final entries = sortLabelCounts(
+          TagsPage.filterByName(store.tagCounts, _query).entries,
+        );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_embedded)
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                child: TextField(
-                  controller: _controller,
-                  onChanged: (value) => setState(() => _query = value),
-                  decoration: InputDecoration(
-                    hintText: '搜索标签名称...',
-                    prefixIcon: const Icon(Icons.search, size: 20),
-                    suffixIcon: _query.isEmpty
-                        ? null
-                        : IconButton(
-                            tooltip: '清除搜索',
-                            icon: const Icon(Icons.clear, size: 18),
-                            onPressed: () {
-                              _controller.clear();
-                              setState(() => _query = '');
-                            },
-                          ),
-                    isDense: true,
-                    border: const OutlineInputBorder(),
-                  ),
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  AppSpacing.md,
+                  AppSpacing.lg,
+                  AppSpacing.xs,
+                ),
+                child: Row(
+                  children: [
+                    Text('标签', style: AppTextStyles.titleMd),
+                    const SizedBox(width: AppSpacing.sm),
+                    Text(
+                      '${entries.length}',
+                      style: AppTextStyles.monoSm.copyWith(
+                        color: AppColors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              Expanded(
-                child: entries.isEmpty
-                    ? const Center(child: Text('无匹配标签'))
-                    : ListView.separated(
-                        itemCount: entries.length,
-                        itemBuilder: (context, i) {
-                          final entry = entries[i];
-                          return ListTile(
-                            leading: const Icon(Icons.label_outline),
-                            title: Text(entry.key),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text('${entry.value}'),
-                                PopupMenuButton<String>(
-                                  onSelected: (action) {
-                                    if (action == 'rename') {
-                                      _renameTag(context, entry.key);
-                                    } else if (action == 'delete') {
-                                      _deleteTag(context, entry.key);
-                                    }
-                                  },
-                                  itemBuilder: (menuContext) => const [
-                                    PopupMenuItem(
-                                      value: 'rename',
-                                      child: ListTile(
-                                        leading: Icon(Icons.edit_outlined),
-                                        title: Text('重命名'),
-                                      ),
-                                    ),
-                                    PopupMenuItem(
-                                      value: 'delete',
-                                      child: ListTile(
-                                        leading: Icon(Icons.delete_outline),
-                                        title: Text('删除'),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                            onTap: () {
-                              // Tap the active tag again to clear the filter.
-                              if (store.activeTag == entry.key) {
-                                store.setTagFilter(null);
-                              } else {
-                                store.setTagFilter(entry.key);
-                              }
-                              final applied = widget.onApplied;
-                              if (applied != null) {
-                                applied();
-                              } else {
-                                context.pop();
-                              }
-                            },
-                          );
-                        },
-                        separatorBuilder: (_, _) => const Divider(height: 1),
-                      ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.sm,
+                AppSpacing.lg,
+                AppSpacing.sm,
               ),
-            ],
-          );
-        },
-      ),
+              child: TextField(
+                controller: _controller,
+                onChanged: (value) => setState(() => _query = value),
+                decoration: InputDecoration(
+                  hintText: '搜索标签名称...',
+                  prefixIcon: const Icon(Icons.search, size: 20),
+                  suffixIcon: _query.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: '清除搜索',
+                          icon: const Icon(Icons.clear, size: 18),
+                          onPressed: () {
+                            _controller.clear();
+                            setState(() => _query = '');
+                          },
+                        ),
+                  isDense: true,
+                ),
+              ),
+            ),
+            Expanded(
+              child: entries.isEmpty
+                  ? Center(
+                      child: Text(
+                        '无匹配标签',
+                        style: AppTextStyles.bodySm.copyWith(
+                          color: AppColors.onSurfaceVariant,
+                        ),
+                      ),
+                    )
+                  : ListView.separated(
+                      itemCount: entries.length,
+                      itemBuilder: (context, i) {
+                        final entry = entries[i];
+                        final active = store.activeTag == entry.key;
+                        return ListTile(
+                          selected: active,
+                          selectedTileColor: AppColors.surfaceLow,
+                          leading: Icon(
+                            Icons.label_outline,
+                            color: active
+                                ? AppColors.primary
+                                : AppColors.onSurfaceVariant,
+                          ),
+                          title: Text(
+                            entry.key,
+                            style: AppTextStyles.bodyMd,
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                '${entry.value}',
+                                style: AppTextStyles.monoSm.copyWith(
+                                  color: AppColors.onSurfaceVariant,
+                                ),
+                              ),
+                              PopupMenuButton<String>(
+                                onSelected: (action) {
+                                  if (action == 'rename') {
+                                    _renameTag(context, entry.key);
+                                  } else if (action == 'delete') {
+                                    _deleteTag(context, entry.key);
+                                  }
+                                },
+                                itemBuilder: (menuContext) => const [
+                                  PopupMenuItem(
+                                    value: 'rename',
+                                    child: ListTile(
+                                      leading: Icon(Icons.edit_outlined),
+                                      title: Text('重命名'),
+                                    ),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'delete',
+                                    child: ListTile(
+                                      leading: Icon(Icons.delete_outline),
+                                      title: Text('删除'),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                          onTap: () {
+                            // Tap the active tag again to clear the filter.
+                            if (store.activeTag == entry.key) {
+                              store.setTagFilter(null);
+                            } else {
+                              store.setTagFilter(entry.key);
+                            }
+                            final applied = widget.onApplied;
+                            if (applied != null) {
+                              applied();
+                            } else {
+                              context.pop();
+                            }
+                          },
+                        );
+                      },
+                      separatorBuilder: (_, _) => const Divider(height: 1),
+                    ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final body = _buildBody(context);
+    if (_embedded) return body;
+    return Scaffold(
+      appBar: AppBar(title: const Text('标签')),
+      body: body,
     );
   }
 }
