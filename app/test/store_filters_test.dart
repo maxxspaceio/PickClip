@@ -470,7 +470,7 @@ void main() {
     expect(store.filtered.map((e) => e.title), ['Alpha', 'Beta', 'Gamma']);
   });
 
-  test('sort cycle wraps source back to newest after all four orders',
+  test('sort cycle wraps clipped back to newest after all five orders',
       () async {
     final older = DateTime.utc(2026, 12, 20, 8);
     final newer = DateTime.utc(2026, 12, 21, 8);
@@ -500,7 +500,9 @@ void main() {
     expect(store.sortOrder, SortOrder.title);
     store.cycleSortOrder();
     expect(store.sortOrder, SortOrder.source);
-    // The fourth transition wraps source back to the default newest order.
+    store.cycleSortOrder();
+    expect(store.sortOrder, SortOrder.clipped);
+    // The fifth transition wraps clipped back to the default newest order.
     store.cycleSortOrder();
     expect(store.sortOrder, SortOrder.newest);
     expect(store.filtered.map((e) => e.id).first, 'a');
@@ -543,6 +545,47 @@ void main() {
     store.cycleSortOrder();
     expect(store.sortOrder, SortOrder.title);
     expect(store.filtered.map((e) => e.id).toList(), ['y', 'z', 'x']);
+  });
+
+  test('clipped order sorts by clippedAt desc; active filters survive a '
+      'sort switch', () async {
+    final updated = DateTime.utc(2026, 12, 21, 12);
+    final olderClip = DateTime.utc(2026, 12, 20, 8);
+    final newerClip = DateTime.utc(2026, 12, 21, 8);
+    ClipItem row(String id, String title, DateTime clippedAt,
+            {List<String> tags = const []}) =>
+        ClipItem(
+          id: id,
+          userId: 'local-user',
+          canonicalUrl: 'https://example.com/$id',
+          url: 'https://example.com/$id',
+          title: title,
+          tagIds: tags,
+          clippedAt: clippedAt,
+          createdAt: clippedAt,
+          updatedAt: updated,
+        );
+    final local = _FakeLocalStore();
+    await local.saveItems([
+      row('x', 'Beta', olderClip, tags: ['AI']),
+      row('y', 'Alpha', newerClip, tags: ['AI']),
+      row('z', 'Gamma', newerClip, tags: ['设计']),
+    ]);
+    final repo = _CountingRepository(local: local, remote: _FakeRemote());
+    final store = ClipStore(repository: repo);
+    await store.load();
+
+    store.setTagFilter('AI');
+    final filteredBefore = store.filtered.map((e) => e.id).toSet();
+
+    for (var i = 0; i < 4; i++) {
+      store.cycleSortOrder();
+    }
+    expect(store.sortOrder, SortOrder.clipped);
+    // The tag filter stays active and narrows the same rows under the new sort.
+    expect(store.filtered.map((e) => e.id).toSet(), filteredBefore);
+    // ClippedAt desc; equal clip time and updatedAt fall back to id asc.
+    expect(store.filtered.map((e) => e.id).toList(), ['y', 'x']);
   });
 
   test('local-only items are kept off the remote push path', () async {

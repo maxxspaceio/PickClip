@@ -951,6 +951,7 @@ class _ListHeader extends StatelessWidget {
         SortOrder.oldest => '最早优先',
         SortOrder.title => '标题 A–Z',
         SortOrder.source => '来源 A–Z',
+        SortOrder.clipped => '剪藏时间',
       };
 }
 
