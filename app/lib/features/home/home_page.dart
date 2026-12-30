@@ -577,6 +577,7 @@ class _LibraryPaneState extends State<_LibraryPane> {
   }
 
   void _onScroll() {
+    if (!_scrollController.hasClients) return;
     final position = _scrollController.position;
     if (position.pixels >= position.maxScrollExtent - _loadMoreThreshold &&
         widget.store.hasMore) {

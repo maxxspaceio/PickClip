@@ -233,8 +233,18 @@ class ClipStore extends ChangeNotifier {
   /// instead of once per getter access.
   List<ClipItem>? _filteredCache;
 
+  /// Cached disclosed prefix for the current cycle; rebuilt when the filtered
+  /// snapshot or the visible disclosure count changes.
+  List<ClipItem>? _pagedCache;
+
   /// Filtered + sorted list capped at the disclosed page, for paginated lists.
-  List<ClipItem> get pagedItems => filtered.take(_visibleCount).toList();
+  List<ClipItem> get pagedItems {
+    final cached = _pagedCache;
+    if (cached != null) return cached;
+    final page = filtered.take(_visibleCount).toList();
+    _pagedCache = page;
+    return page;
+  }
 
   /// Whether more filtered rows remain beyond the disclosed page.
   bool get hasMore => _visibleCount < filtered.length;
@@ -1522,6 +1532,7 @@ class ClipStore extends ChangeNotifier {
     // Drop the filtered snapshot so the next getter rebuilds against the
     // latest items, query, filters, sort and search results.
     _filteredCache = null;
+    _pagedCache = null;
     super.notifyListeners();
   }
 
