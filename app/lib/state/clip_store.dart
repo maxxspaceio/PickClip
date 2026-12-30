@@ -759,14 +759,30 @@ class ClipStore extends ChangeNotifier {
     );
     await _repository.update(next);
 
-    final vector = await embedder.embed(_embeddingText(next));
-    if (vector.isNotEmpty && vector.length == Env.cloudEmbeddingDims) {
-      await _repository.upsertEmbedding(
-        itemId: next.id,
-        vector: vector,
-        model: Env.cloudEmbeddingModel,
-        dims: Env.cloudEmbeddingDims,
-      );
+    // Vectorization is isolated from the AI organize step: an embedder or
+    // embedding-persistence failure must not discard the persisted summary
+    // and tags, nor mark the item as enrichment-failed. Record an
+    // embedding-only detail and leave the enriched item in the library; the
+    // AI result stands on its own and a later pass can retry the vector.
+    try {
+      final vector = await embedder.embed(_embeddingText(next));
+      if (vector.isNotEmpty && vector.length == Env.cloudEmbeddingDims) {
+        await _repository.upsertEmbedding(
+          itemId: next.id,
+          vector: vector,
+          model: Env.cloudEmbeddingModel,
+          dims: Env.cloudEmbeddingDims,
+        );
+      }
+    } catch (error) {
+      final current = await _repository.getById(itemId);
+      if (current != null) {
+        await _repository.update(current.copyWith(
+          metadata: _mergeMetadata(current, {
+            'embeddingErrorDetail': _failureDetail(error),
+          }),
+        ));
+      }
     }
   }
 

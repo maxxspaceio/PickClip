@@ -71,6 +71,15 @@ class ClipItem {
     return value == null ? '' : value.toString().trim();
   }
 
+  /// Short persisted reason for the last vectorization (embedding) failure;
+  /// empty when embedding succeeded or has not run. Kept separate from
+  /// [enrichmentErrorDetail] so a vectorization failure does not mark the
+  /// AI-organized summary and tags as enrichment-failed.
+  String get embeddingErrorDetail {
+    final value = metadata['embeddingErrorDetail'];
+    return value == null ? '' : value.toString().trim();
+  }
+
   factory ClipItem.fromRow(Map<String, dynamic> row) {
     return ClipItem(
       id: row['id'] as String,
