@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../../app/theme.dart';
 import '../../data/models/clip_item.dart';
 import '../../state/clip_store.dart';
 
@@ -157,8 +158,8 @@ class _QuickPanelState extends State<QuickPanel> {
             ),
             Expanded(
               child: recent.isEmpty
-                  ? const Center(
-                      child: Text('暂无最近剪藏', style: TextStyle(color: Colors.grey)),
+                  ? Center(
+                      child: Text('暂无最近剪藏', style: AppTextStyles.bodySm.copyWith(color: AppColors.onSurfaceVariant)),
                     )
                   : ListView(
                       shrinkWrap: true,

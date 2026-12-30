@@ -65,12 +65,70 @@ class HttpLinkFetcher implements LinkFetcher {
       final bytes = Uint8List.fromList(chunks);
       if (bytes.isEmpty) return null;
 
-      final html = utf8.decode(bytes, allowMalformed: true);
-      return FetchedPage(finalUrl: uri.toString(), html: html);
+      final charset = _detectCharset(response, bytes);
+      final html = _decodeBytes(bytes, charset);
+
+      // Use the post-redirect URL so favicon and relative links resolve
+      // against the page the browser actually landed on, not the first hop.
+      final finalUrl = response.redirects.isNotEmpty
+          ? response.redirects.last.location.toString()
+          : uri.toString();
+      return FetchedPage(finalUrl: finalUrl, html: html);
     } catch (_) {
       return null;
     } finally {
       client.close(force: true);
+    }
+  }
+
+  /// Charset resolution order: Content-Type header parameter first, then a
+  /// `<meta charset="…">` or `<meta http-equiv="Content-Type" …>` declared
+  /// inside the first bytes of the body. The parser layer itself always works
+  /// on a plain String; decoding lives here only.
+  String? _detectCharset(HttpClientResponse response, Uint8List bytes) {
+    final headerCharset = response.headers.contentType?.parameters['charset'];
+    if (headerCharset != null && headerCharset.trim().isNotEmpty) {
+      return headerCharset.trim();
+    }
+
+    // Peek the head with latin1 (byte-preserving) so the regex scan never
+    // throws on non-UTF-8 legacy bytes.
+    final preview = latin1.decode(
+      bytes.length > 2048 ? bytes.sublist(0, 2048) : bytes,
+    );
+    final charsetMeta = RegExp(
+      '<meta\\b[^>]*charset\\s*=\\s*["\']?([\\w-]+)',
+      caseSensitive: false,
+    ).firstMatch(preview);
+    return charsetMeta?.group(1);
+  }
+
+  /// Decodes [bytes] according to [charset]. UTF-8 uses the tolerant
+  /// `allowMalformed` decoder; single-byte legacy encodings fall back to
+  /// [latin1] so unknown/invalid bytes never crash the fetch path.
+  ///
+  /// Limitation: Dart's built-in converters do not cover GBK / GB18030 /
+  /// Big5 / Shift_JIS natively. Those pages decode as byte-preserving latin1
+  /// (mojibake on non-ASCII text) rather than throwing; the offline parser
+  /// still extracts ASCII-safe meta and title structure. A future iteration
+  /// can plug in a dedicated CJK codec package without touching the parser.
+  String _decodeBytes(Uint8List bytes, String? charset) {
+    final name = charset?.toLowerCase().replaceAll('_', '-') ?? '';
+    switch (name) {
+      case '':
+      case 'utf-8':
+      case 'utf8':
+      case 'utf8mb4':
+        return utf8.decode(bytes, allowMalformed: true);
+      case 'iso-8859-1':
+      case 'latin1':
+      case 'windows-1252':
+      case 'cp1252':
+        return latin1.decode(bytes);
+      default:
+        // gbk / gb18030 / gb2312 / big5 / euc-jp / shift_jis and friends:
+        // keep byte-preserving latin1 fallback instead of risking a crash.
+        return latin1.decode(bytes);
     }
   }
 }

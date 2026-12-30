@@ -172,7 +172,6 @@ class _SyncExportPageState extends State<SyncExportPage> {
         children: [
           _SyncRail(
             onHome: () => context.go('/'),
-            onSearch: () => context.push('/search'),
           ),
           Expanded(
             child: SingleChildScrollView(
@@ -644,10 +643,9 @@ class _SyncExportPageState extends State<SyncExportPage> {
 }
 
 class _SyncRail extends StatelessWidget {
-  const _SyncRail({required this.onHome, required this.onSearch});
+  const _SyncRail({required this.onHome});
 
   final VoidCallback onHome;
-  final VoidCallback onSearch;
 
   @override
   Widget build(BuildContext context) {
@@ -662,11 +660,6 @@ class _SyncRail extends StatelessWidget {
         children: [
           RailNavItem(icon: Icons.inbox_outlined, label: '全部剪藏', onTap: onHome),
           const SizedBox(height: AppSpacing.xs),
-          RailNavItem(
-            icon: Icons.manage_search_outlined,
-            label: '全局搜索与分类',
-            onTap: onSearch,
-          ),
           const SizedBox(height: AppSpacing.xs),
           const RailNavItem(
             icon: Icons.sync_alt_outlined,

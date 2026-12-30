@@ -1,6 +1,7 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import '../../app/theme.dart';
 import '../../data/remote/oauth.dart';
 import '../../data/remote/supabase_client.dart';
 import '../../state/clip_store.dart';
@@ -138,8 +139,9 @@ class _SettingsPageState extends State<SettingsPage> {
               ],
             ),
             const SizedBox(height: 16),
-            const Text('或使用第三方登录',
-                style: TextStyle(color: Colors.grey, fontSize: 12)),
+            Text('或使用第三方登录',
+                style: AppTextStyles.bodySm
+                    .copyWith(color: AppColors.onSurfaceVariant)),
             const SizedBox(height: 8),
             Wrap(
               spacing: 12,
@@ -155,10 +157,10 @@ class _SettingsPageState extends State<SettingsPage> {
               ],
             ),
             const SizedBox(height: 8),
-            const Text(
+            Text(
               '需在 Supabase 控制台 Authentication → URL Configuration '
               '注册回调地址（默认 pickclip://auth-callback），并在原生工程配置 deep link。',
-              style: TextStyle(color: Colors.grey, fontSize: 12),
+              style: AppTextStyles.bodySm.copyWith(color: AppColors.onSurfaceVariant),
             ),
           ],
           if (_message != null) ...[
@@ -166,7 +168,7 @@ class _SettingsPageState extends State<SettingsPage> {
             Text(
               _message!,
               style: TextStyle(
-                color: _messageIsError ? Colors.red : Colors.green,
+                color: _messageIsError ? AppColors.error : AppColors.success,
               ),
             ),
           ],
@@ -174,7 +176,7 @@ class _SettingsPageState extends State<SettingsPage> {
             const SizedBox(height: 8),
             Text(
               '最近一次同步异常：${store.lastSyncError}',
-              style: const TextStyle(color: Colors.grey, fontSize: 12),
+              style: AppTextStyles.bodySm.copyWith(color: AppColors.onSurfaceVariant),
             ),
           ],
           const SizedBox(height: 24),
@@ -281,11 +283,11 @@ class _SettingsPageState extends State<SettingsPage> {
             ImportFailureList(result: _batchResult!),
           ],
           const SizedBox(height: 8),
-          const Text(
+          Text(
             '支持浏览器书签 HTML、Raindrop / Pinboard JSON、Instapaper / Pinboard CSV、'
             '以及一行一个链接的文本；可一次多选文件批量导入，文件夹映射为集合，'
             '标签映射为标签，跨文件重复网址自动跳过。',
-            style: TextStyle(color: Colors.grey, fontSize: 12),
+            style: AppTextStyles.bodySm.copyWith(color: AppColors.onSurfaceVariant),
           ),
         ],
       ),
@@ -397,7 +399,7 @@ class _ChannelTile extends StatelessWidget {
         channel.isAvailable
             ? Icons.cloud_done_outlined
             : Icons.cloud_off_outlined,
-        color: channel.isAvailable ? null : Colors.grey,
+        color: channel.isAvailable ? null : AppColors.outline,
       ),
       title: Text(channel.label),
       subtitle: Text(
@@ -406,7 +408,7 @@ class _ChannelTile extends StatelessWidget {
       ),
       trailing: Text(
         channel.isAvailable ? '已启用' : '待接入',
-        style: const TextStyle(color: Colors.grey, fontSize: 12),
+        style: AppTextStyles.bodySm.copyWith(color: AppColors.onSurfaceVariant),
       ),
       onTap: null,
     );
@@ -426,7 +428,7 @@ class _ImporterTile extends StatelessWidget {
     return ListTile(
       leading: Icon(
         importer.isAvailable ? Icons.library_books_outlined : Icons.block_outlined,
-        color: importer.isAvailable ? null : Colors.grey,
+        color: importer.isAvailable ? null : AppColors.outline,
       ),
       title: Text(importer.label),
       subtitle: Text(
@@ -435,7 +437,7 @@ class _ImporterTile extends StatelessWidget {
       ),
       trailing: Text(
         importer.isAvailable ? '本地文件' : '待接入',
-        style: const TextStyle(color: Colors.grey, fontSize: 12),
+        style: AppTextStyles.bodySm.copyWith(color: AppColors.onSurfaceVariant),
       ),
       onTap: null,
     );

@@ -3,12 +3,15 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/ui/pick_components.dart';
+import '../../app/window/app_window_controller.dart';
 import '../../core/utils/clip_format.dart';
 import '../../core/utils/share_text.dart';
 import '../../data/models/clip_item.dart';
 import '../../state/clip_store.dart';
+import '../collections/collections_page.dart';
 import '../detail/item_detail_page.dart';
 import '../quick_panel/quick_panel.dart';
+import '../tags/tags_page.dart';
 
 /// Width threshold (logical pixels) above which the library renders as a
 /// three-pane desktop workspace: rail · list · reading detail. Below it the
@@ -19,16 +22,28 @@ const double _kWideLayoutWidth = 1024;
 const double _loadMoreThreshold = 240;
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key, required this.store});
+  const HomePage({super.key, required this.store, this.windowController});
 
   final ClipStore store;
+
+  /// Injected desktop window controller. Tests pass a [NoopWindowController];
+  /// production builds default to [WindowManagerController].
+  final AppWindowController? windowController;
 
   @override
   State<HomePage> createState() => _HomePageState();
 }
 
+/// Main content panes switched in place from the sidebar rail / drawer.
+/// Global search is excluded: it opens the standalone search screen only
+/// through the top titlebar search field (or Ctrl+K).
+enum _HomePane { library, tags, collections }
+
 class _HomePageState extends State<HomePage> {
   String? _selectedId;
+  _HomePane _pane = _HomePane.library;
+  late final AppWindowController _windowController =
+      widget.windowController ?? WindowManagerController();
 
   @override
   void initState() {
@@ -36,11 +51,47 @@ class _HomePageState extends State<HomePage> {
     widget.store.load();
   }
 
+  void _selectPane(_HomePane pane) {
+    setState(() {
+      _pane = pane;
+      if (pane == _HomePane.library) widget.store.clearFilters();
+    });
+  }
+
+  Widget _paneBody(ClipStore store, {required bool wide}) {
+    switch (_pane) {
+      case _HomePane.library:
+        return _LibraryPane(
+          store: store,
+          selectedId: _selectedId,
+          onSelect: (item) => wide
+              ? setState(() => _selectedId = item.id)
+              : context.push('/item/${item.id}'),
+        );
+      case _HomePane.tags:
+        return TagsPage(
+          store: store,
+          onApplied: () => _selectPane(_HomePane.library),
+        );
+      case _HomePane.collections:
+        return CollectionsPage(
+          store: store,
+          onApplied: () => _selectPane(_HomePane.library),
+        );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
     return Scaffold(
-      drawer: _HomeDrawer(store: store),
+      drawer: _HomeDrawer(
+        store: store,
+        pane: _pane,
+        onSelect: _selectPane,
+        onOpenSync: () => context.push('/sync-export'),
+        onOpenSettings: () => context.push('/settings'),
+      ),
       body: CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.keyK, control: true): () =>
@@ -50,6 +101,7 @@ class _HomePageState extends State<HomePage> {
           children: [
             _TitleBar(
               store: store,
+              controller: _windowController,
               onSearch: () => context.push('/search'),
               onNewClip: () => context.push('/capture'),
               onQuickCapture: () => QuickPanel.show(
@@ -62,33 +114,26 @@ class _HomePageState extends State<HomePage> {
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final wide = constraints.maxWidth >= _kWideLayoutWidth;
-                  if (!wide) {
-                    return _LibraryPane(
-                      store: store,
-                      selectedId: _selectedId,
-                      onSelect: (item) => context.push('/item/${item.id}'),
-                    );
-                  }
+                  if (!wide) return _paneBody(store, wide: false);
                   return Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _HomeRail(store: store),
-                      Expanded(
-                        flex: 5,
-                        child: _LibraryPane(
-                          store: store,
-                          selectedId: _selectedId,
-                          onSelect: (item) =>
-                              setState(() => _selectedId = item.id),
-                        ),
+                      _HomeRail(
+                        store: store,
+                        pane: _pane,
+                        onSelect: _selectPane,
+                        onOpenSync: () => context.push('/sync-export'),
+                        onOpenSettings: () => context.push('/settings'),
                       ),
-                      Expanded(
-                        flex: 6,
-                        child: _DetailPane(
-                          store: store,
-                          selectedId: _selectedId,
+                      Expanded(flex: 5, child: _paneBody(store, wide: true)),
+                      if (_pane == _HomePane.library)
+                        Expanded(
+                          flex: 6,
+                          child: _DetailPane(
+                            store: store,
+                            selectedId: _selectedId,
+                          ),
                         ),
-                      ),
                     ],
                   );
                 },
@@ -101,7 +146,6 @@ class _HomePageState extends State<HomePage> {
           MediaQuery.sizeOf(context).width < _kWideLayoutWidth
           ? _HomeBottomNav(
               onHome: () => context.go('/'),
-              onSearch: () => context.push('/search'),
               onNewClip: () => context.push('/capture'),
               onOpenDrawer: () => Scaffold.of(context).openDrawer(),
             )
@@ -111,16 +155,16 @@ class _HomePageState extends State<HomePage> {
 }
 
 /// Primary destinations for the narrow-screen bottom navigation bar.
+/// Global search lives only in the top titlebar search field; the search
+/// destination is intentionally absent here.
 class _HomeBottomNav extends StatelessWidget {
   const _HomeBottomNav({
     required this.onHome,
-    required this.onSearch,
     required this.onNewClip,
     required this.onOpenDrawer,
   });
 
   final VoidCallback onHome;
-  final VoidCallback onSearch;
   final VoidCallback onNewClip;
   final VoidCallback onOpenDrawer;
 
@@ -132,10 +176,6 @@ class _HomeBottomNav extends StatelessWidget {
         const NavigationDestination(
           icon: Icon(Icons.inbox_outlined),
           label: '库',
-        ),
-        const NavigationDestination(
-          icon: Icon(Icons.manage_search_outlined),
-          label: '搜索',
         ),
         const NavigationDestination(
           icon: Icon(Icons.add),
@@ -151,10 +191,8 @@ class _HomeBottomNav extends StatelessWidget {
           case 0:
             onHome();
           case 1:
-            onSearch();
-          case 2:
             onNewClip();
-          case 3:
+          case 2:
             onOpenDrawer();
         }
       },
@@ -162,13 +200,29 @@ class _HomeBottomNav extends StatelessWidget {
   }
 }
 
-/// Full destination list for the narrow-screen drawer: tags, collections,
-/// sync/export and settings live here alongside the primary bottom-bar
-/// entries. Wide-screen users reach the same routes from the rail.
+/// Full destination list for the narrow-screen drawer. Tags and collections
+/// switch the main content pane in place (same as the wide-screen rail);
+/// sync/export and settings open as standalone pushed routes. Global search
+/// has no drawer entry: it opens only from the top titlebar search field.
 class _HomeDrawer extends StatelessWidget {
-  const _HomeDrawer({required this.store});
+  const _HomeDrawer({
+    required this.store,
+    required this.pane,
+    required this.onSelect,
+    required this.onOpenSync,
+    required this.onOpenSettings,
+  });
 
   final ClipStore store;
+  final _HomePane pane;
+  final ValueChanged<_HomePane> onSelect;
+  final VoidCallback onOpenSync;
+  final VoidCallback onOpenSettings;
+
+  void _closeAndSelect(BuildContext context, _HomePane pane) {
+    onSelect(pane);
+    Navigator.of(context).pop();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -183,35 +237,36 @@ class _HomeDrawer extends StatelessWidget {
           ListTile(
             leading: const Icon(Icons.inbox_outlined),
             title: const Text('全部剪藏'),
-            onTap: () {
-              store.clearFilters();
-              context.go('/');
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.manage_search_outlined),
-            title: const Text('全局搜索'),
-            onTap: () => context.push('/search'),
+            selected: pane == _HomePane.library,
+            onTap: () => _closeAndSelect(context, _HomePane.library),
           ),
           ListTile(
             leading: const Icon(Icons.label_outline),
             title: const Text('标签'),
-            onTap: () => context.push('/tags'),
+            selected: pane == _HomePane.tags,
+            onTap: () => _closeAndSelect(context, _HomePane.tags),
           ),
           ListTile(
             leading: const Icon(Icons.folder_outlined),
             title: const Text('集合'),
-            onTap: () => context.push('/collections'),
+            selected: pane == _HomePane.collections,
+            onTap: () => _closeAndSelect(context, _HomePane.collections),
           ),
           ListTile(
             leading: const Icon(Icons.sync_alt_outlined),
             title: const Text('同步与导入导出'),
-            onTap: () => context.push('/sync-export'),
+            onTap: () {
+              Navigator.of(context).pop();
+              onOpenSync();
+            },
           ),
           ListTile(
             leading: const Icon(Icons.settings_outlined),
             title: const Text('设置'),
-            onTap: () => context.push('/settings'),
+            onTap: () {
+              Navigator.of(context).pop();
+              onOpenSettings();
+            },
           ),
         ],
       ),
@@ -219,22 +274,42 @@ class _HomeDrawer extends StatelessWidget {
   }
 }
 
-/// Shared desktop titlebar: brand block, knowledge-base chip, search trigger
-/// with Ctrl+K hint, and the primary "新建剪藏" action. Window minimize /
-/// maximize / close buttons are provided by the native desktop frame and are
-/// intentionally not duplicated here.
-class _TitleBar extends StatelessWidget {
+/// Shared desktop titlebar: brand block (drag-to-move area), knowledge-base
+/// chip, sync badge, search trigger, primary "新建剪藏" action, and the
+/// built-in minimize / maximize-restore / close window controls. The native
+/// caption frame is hidden by the window manager; these buttons replace it.
+class _TitleBar extends StatefulWidget {
   const _TitleBar({
     required this.store,
+    required this.controller,
     required this.onSearch,
     required this.onNewClip,
     required this.onQuickCapture,
   });
 
   final ClipStore store;
+  final AppWindowController controller;
   final VoidCallback onSearch;
   final VoidCallback onNewClip;
   final VoidCallback onQuickCapture;
+
+  @override
+  State<_TitleBar> createState() => _TitleBarState();
+}
+
+class _TitleBarState extends State<_TitleBar> {
+  late final AppWindowController _controller = widget.controller;
+  bool _maximized = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.onMaximizedChanged((maximized) {
+      if (!mounted) return;
+      setState(() => _maximized = maximized);
+    });
+    _controller.initialize();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -248,21 +323,34 @@ class _TitleBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Container(
-            width: 28,
-            height: 28,
-            decoration: BoxDecoration(
-              color: AppColors.primary,
-              borderRadius: BorderRadius.circular(AppRadius.sm),
-            ),
-            child: const Icon(
-              Icons.bookmarks,
-              size: 18,
-              color: AppColors.onPrimary,
+          // Logo + title only: this block starts a window drag. The knowledge
+          // chip, sync badge, search field and action buttons outside it do
+          // not participate in dragging.
+          GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onPanStart: (_) => _controller.startDrag(),
+            onDoubleTap: () => _controller.toggleMaximize(),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: AppColors.primary,
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
+                  ),
+                  child: const Icon(
+                    Icons.bookmarks,
+                    size: 18,
+                    color: AppColors.onPrimary,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Text('PickClip · 拾集', style: AppTextStyles.titleMd),
+              ],
             ),
           ),
-          const SizedBox(width: AppSpacing.sm),
-          Text('PickClip · 拾集', style: AppTextStyles.titleMd),
           if (!compact) ...[
             const SizedBox(width: AppSpacing.md),
             Container(
@@ -290,13 +378,13 @@ class _TitleBar extends StatelessWidget {
             ),
           ],
           const SizedBox(width: AppSpacing.sm),
-          _SyncStatusBadge(store: store),
+          _SyncStatusBadge(store: widget.store),
           const SizedBox(width: AppSpacing.md),
           Expanded(
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 448),
-                child: _SearchTrigger(onTap: onSearch),
+                child: _SearchTrigger(onTap: widget.onSearch),
               ),
             ),
           ),
@@ -305,12 +393,12 @@ class _TitleBar extends StatelessWidget {
             AppIconButton(
               icon: Icons.bolt_outlined,
               tooltip: '快捷剪藏',
-              onPressed: onQuickCapture,
+              onPressed: widget.onQuickCapture,
             )
           else
             PopupMenuButton<String>(
               tooltip: '更多操作',
-              onSelected: (_) => onQuickCapture(),
+              onSelected: (_) => widget.onQuickCapture(),
               itemBuilder: (context) => const [
                 PopupMenuItem(
                   value: 'quick',
@@ -328,9 +416,86 @@ class _TitleBar extends StatelessWidget {
           AppPrimaryButton(
             label: '新建剪藏',
             icon: Icons.add,
-            onPressed: onNewClip,
+            onPressed: widget.onNewClip,
+          ),
+          const SizedBox(width: AppSpacing.xs),
+          _WindowCaptionControls(
+            controller: _controller,
+            maximized: _maximized,
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Built-in window caption buttons rendered inside the Flutter title bar:
+/// minimize, maximize / restore, close. Hover and pressed states reuse the
+/// theme surface tokens; the close button highlights with the error token.
+class _WindowCaptionControls extends StatelessWidget {
+  const _WindowCaptionControls({
+    required this.controller,
+    required this.maximized,
+  });
+
+  final AppWindowController controller;
+  final bool maximized;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _CaptionControlButton(
+          icon: Icons.minimize,
+          tooltip: '最小化',
+          onPressed: () => controller.minimize(),
+        ),
+        _CaptionControlButton(
+          icon: maximized ? Icons.unfold_more : Icons.crop_square,
+          tooltip: maximized ? '还原' : '最大化',
+          onPressed: () => controller.toggleMaximize(),
+        ),
+        _CaptionControlButton(
+          icon: Icons.close,
+          tooltip: '关闭',
+          isClose: true,
+          onPressed: () => controller.closeWindow(),
+        ),
+      ],
+    );
+  }
+}
+
+class _CaptionControlButton extends StatelessWidget {
+  const _CaptionControlButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+    this.isClose = false,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onPressed;
+  final bool isClose;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+        hoverColor: isClose ? AppColors.errorContainer : AppColors.surfaceContainer,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+          child: Icon(
+            icon,
+            size: 16,
+            color: isClose ? AppColors.onSurface : AppColors.onSurfaceVariant,
+          ),
+        ),
       ),
     );
   }
@@ -406,9 +571,19 @@ class _KbdHint extends StatelessWidget {
 /// local-storage footer. Counts come from the live store; category/source
 /// rows reuse the same rail item styling as the main navigation.
 class _HomeRail extends StatelessWidget {
-  const _HomeRail({required this.store});
+  const _HomeRail({
+    required this.store,
+    required this.pane,
+    required this.onSelect,
+    required this.onOpenSync,
+    required this.onOpenSettings,
+  });
 
   final ClipStore store;
+  final _HomePane pane;
+  final ValueChanged<_HomePane> onSelect;
+  final VoidCallback onOpenSync;
+  final VoidCallback onOpenSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -424,11 +599,6 @@ class _HomeRail extends StatelessWidget {
           final total = store.items.where((e) => !e.isDeleted).length;
           final categories = store.categoryPaths;
           final sources = store.sourceCounts.entries.toList();
-          final filtersClear =
-              store.activeTag == null &&
-              store.activeCollection == null &&
-              store.activeCategory == null &&
-              store.activeSource == null;
           return ListView(
             padding: const EdgeInsets.all(AppSpacing.md),
             children: [
@@ -436,38 +606,34 @@ class _HomeRail extends StatelessWidget {
                 icon: Icons.inbox_outlined,
                 label: '全部剪藏',
                 count: '$total',
-                active: filtersClear,
-                onTap: store.clearFilters,
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              RailNavItem(
-                icon: Icons.manage_search_outlined,
-                label: '全局搜索',
-                onTap: () => context.push('/search'),
+                active: pane == _HomePane.library,
+                onTap: () => onSelect(_HomePane.library),
               ),
               const SizedBox(height: AppSpacing.xs),
               RailNavItem(
                 icon: Icons.label_outlined,
                 label: '标签',
-                onTap: () => context.push('/tags'),
+                active: pane == _HomePane.tags,
+                onTap: () => onSelect(_HomePane.tags),
               ),
               const SizedBox(height: AppSpacing.xs),
               RailNavItem(
                 icon: Icons.folder_outlined,
                 label: '集合',
-                onTap: () => context.push('/collections'),
+                active: pane == _HomePane.collections,
+                onTap: () => onSelect(_HomePane.collections),
               ),
               const SizedBox(height: AppSpacing.xs),
               RailNavItem(
                 icon: Icons.sync_alt_outlined,
                 label: '同步与导入导出',
-                onTap: () => context.push('/sync-export'),
+                onTap: onOpenSync,
               ),
               const SizedBox(height: AppSpacing.xs),
               RailNavItem(
                 icon: Icons.settings_outlined,
                 label: '设置',
-                onTap: () => context.push('/settings'),
+                onTap: onOpenSettings,
               ),
               const SizedBox(height: AppSpacing.lg),
               RailSectionHeader(
@@ -836,13 +1002,13 @@ class _DetailPane extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (selectedId == null) {
-      return const Center(
+      return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.menu_open_outlined, size: 40, color: Colors.grey),
+            Icon(Icons.menu_open_outlined, size: 40, color: AppColors.onSurfaceVariant),
             SizedBox(height: AppSpacing.sm),
-            Text('选择一条剪藏查看详情', style: TextStyle(color: Colors.grey)),
+            Text('选择一条剪藏查看详情', style: AppTextStyles.bodySm.copyWith(color: AppColors.onSurfaceVariant)),
           ],
         ),
       );

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Offline HTML Parsing for Link Previews - YouTube</title>
+<meta property="og:title" content="Offline HTML Parsing for Link Previews">
+<meta property="og:site_name" content="YouTube">
+<meta property="article:author" content="Channel Maintainer">
+<meta name="twitter:creator" content="@channel_maintainer">
+<meta property="og:description" content="Walkthrough of regex-based metadata extraction, favicon resolution and JSON-LD fallback without a DOM.">
+<meta property="article:published_time" content="2026-12-04T13:10:00Z">
+<link rel="icon" href="https://www.youtube.com/favicon.ico">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "VideoObject",
+  "headline": "Offline HTML Parsing for Link Previews",
+  "description": "Walkthrough of regex-based metadata extraction, favicon resolution and JSON-LD fallback without a DOM.",
+  "author": { "@type": "Organization", "name": "Channel Maintainer" },
+  "datePublished": "2026-12-04T13:10:00Z"
+}
+</script>
+</head>
+<body>
+<header>YouTube top bar</header>
+<main id="description">
+<h1>Offline HTML Parsing for Link Previews</h1>
+<p>First section: the parser treats the fetched markup as an immutable string and never touches a browser DOM.</p>
+<p>Second section: favicon hrefs are resolved against the final redirected URL, including query strings and anchors.</p>
+<p>Third section: JSON-LD blocks supply author, publication date and headline when conventional meta tags are missing.</p>
+</main>
+</body>
+</html>

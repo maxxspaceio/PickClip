@@ -18,6 +18,12 @@ dependencies:
   # Navigation
   go_router: ^14.6.0
 
+  # Desktop window frame: hidden native title bar, drag-to-move, window
+  # control buttons rendered inside the Flutter title bar.
+  # Classic channel-based 0.5.x line: no native-assets FFI build hook, so the
+  # Linux CI test job (and headless widget tests) do not require system GTK.
+  window_manager: ^0.5.2
+
   # Open original URL in the system browser
   url_launcher: ^6.3.2
 

@@ -1,0 +1,22 @@
+<!doctype html>
+<!-- 文档站点样本：无适配器命中；正文常位于 main 容器，meta 字段较少，通用启发式兜底。 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Link Preview Parser Guide - Project Docs</title>
+<meta property="og:title" content="Link Preview Parser Guide">
+<meta property="og:site_name" content="Project Documentation">
+<meta property="og:description" content="Reference for metadata extraction rules, supported meta tags, favicon resolution and known parsing limitations.">
+<meta property="article:published_time" content="2026-11-27T08:00:00Z">
+<link rel="icon" href="/docs/favicon.png">
+</head>
+<body>
+<aside class="sidebar">Getting started · Configuration · API</aside>
+<main id="docs-main">
+<h1>Link Preview Parser Guide</h1>
+<p>First section: the parser reads Open Graph, Twitter Card and plain title/description meta tags in that order.</p>
+<p>Second section: relative favicon hrefs are resolved against the final fetched URL, including its query string.</p>
+<p>Third section: pages that render body text only after JavaScript execution expose metadata alone in offline captures.</p>
+</main>
+</body>
+</html>

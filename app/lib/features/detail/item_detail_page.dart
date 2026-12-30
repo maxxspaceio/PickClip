@@ -426,8 +426,8 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                         ],
                       )
                     else
-                      const Text('还没有集合，在下方新建一个',
-                          style: TextStyle(color: Colors.grey)),
+                      Text('还没有集合，在下方新建一个',
+                          style: AppTextStyles.bodySm.copyWith(color: AppColors.onSurfaceVariant)),
                     const SizedBox(height: 12),
                     Row(
                       children: [
@@ -563,10 +563,10 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                         TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
                 if (revisions.isEmpty)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.symmetric(vertical: 24),
                     child: Text('还没有历史版本，编辑后会自动留存。',
-                        style: TextStyle(color: Colors.grey)),
+                        style: AppTextStyles.bodySm.copyWith(color: AppColors.onSurfaceVariant)),
                   )
                 else
                   for (final rev in revisions)
@@ -1261,8 +1261,8 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                                       .toList(),
                                 )
                               else
-                                const Text('还没有加入集合',
-                                    style: TextStyle(color: Colors.grey)),
+                                Text('还没有加入集合',
+                                    style: AppTextStyles.bodySm.copyWith(color: AppColors.onSurfaceVariant)),
                               const SizedBox(height: AppSpacing.section),
                               // Highlights
                               _buildSectionHeader(
@@ -1275,9 +1275,9 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                               ),
                               const SizedBox(height: AppSpacing.sm),
                               if (_highlights.isEmpty)
-                                const Text(
+                                Text(
                                     '还没有高亮：在正文中长按选中文字，点「高亮选中」即可，也可手动粘贴原文添加。',
-                                    style: TextStyle(color: Colors.grey))
+                                    style: AppTextStyles.bodySm.copyWith(color: AppColors.onSurfaceVariant))
                               else
                                 for (final h in _highlights)
                                   Container(
@@ -1318,7 +1318,7 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                                                       h.context!,
                                                       style: const TextStyle(
                                                           fontSize: 12,
-                                                          color: Colors.grey),
+                                                          color: AppColors.onSurfaceVariant),
                                                     ),
                                                   ),
                                               ],
@@ -1354,8 +1354,8 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                               ),
                               const SizedBox(height: AppSpacing.sm),
                               if (_attachments.isEmpty)
-                                const Text('还没有附件，可添加截图、图片或文件。',
-                                    style: TextStyle(color: Colors.grey))
+                                Text('还没有附件，可添加截图、图片或文件。',
+                                    style: AppTextStyles.bodySm.copyWith(color: AppColors.onSurfaceVariant))
                               else
                                 for (final a in _attachments)
                                   ListTile(

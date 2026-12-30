@@ -17,6 +17,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // plugins.
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
+  // Stable AppUserModelID: the taskbar groups this app's windows and icons
+  // under one identity instead of the generic Flutter runner entry.
+  ::SetCurrentProcessExplicitAppUserModelID(L"com.pickclip.app");
+
   flutter::DartProject project(L"data");
 
   std::vector<std::string> command_line_arguments =

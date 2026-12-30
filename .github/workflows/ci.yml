@@ -41,9 +41,10 @@ jobs:
 
   # Windows 桌面端：windows-latest runner（自带 MSVC / C++ 工具链与 CMake）构建
   # Flutter Windows release bundle，产物目录为 build/windows/x64/runner/Release。
-  # 仓库未配置 MSIX / 安装器打包（无 msix 插件或 Inno Setup 脚本），因此本 job 交付的是
-  # Release 目录整体压缩的便携 zip（pickclip.exe + 运行时 DLL + flutter_assets + 资源），
-  # 不声称生成 MSIX / exe 安装程序；正式安装包格式待补齐打包配置后再追加。
+  # 交付两类产物：
+  #   1. 便携 zip：Release 目录整体压缩（pickclip.exe + 运行时 DLL + flutter_assets + 资源）。
+  #   2. Inno Setup 安装包：app/windows/installer/pickclip.iss 由 ISCC.exe 编译，
+  #      生成 pickclip-setup-x64.exe，含桌面 / 开始菜单快捷方式与同一应用图标。
   windows-desktop:
     name: Windows desktop release build
     runs-on: windows-latest
@@ -77,11 +78,29 @@ jobs:
           }
           Compress-Archive -Path "$releaseDir/*" -DestinationPath "pickclip-windows-x64.zip" -Force
 
-      - name: Upload Windows desktop artifact
+      - name: Upload portable Windows zip artifact
         uses: actions/upload-artifact@v4
         with:
           name: pickclip-windows-x64-${{ github.sha }}
           path: app/pickclip-windows-x64.zip
+          retention-days: 14
+
+      # Inno Setup 6 (Chocolatey package `innosetup`) provides ISCC.exe on the
+      # windows-latest runner. The script lives under app/windows/installer.
+      - name: Install Inno Setup 6
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+
+      - name: Compile Inno Setup installer
+        shell: pwsh
+        working-directory: app
+        run: iscc windows\installer\pickclip.iss
+
+      - name: Upload Windows installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pickclip-setup-x64-${{ github.sha }}
+          path: app/pickclip-setup-x64.exe
           retention-days: 14
 
   # 浏览器扩展（Chrome / Edge MV3）：TypeScript 编译、单元测试后打包可加载目录。

@@ -72,3 +72,89 @@ test('parseHtmlPreview handles empty HTML without throwing', () => {
   assert.equal(preview.content, '');
   assert.equal(preview.wordCount, 0);
 });
+
+test('parseHtmlPreview falls back to JSON-LD author, date, headline and description', () => {
+  const html = `
+  <html><head>
+    <meta charset="utf-8">
+    <title>JSON-LD fallback page</title>
+    <link rel="icon" href="/ld-icon.svg">
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "Article",
+      "headline": "JSON-LD headline fallback",
+      "description": "JSON-LD description when meta tags are absent.",
+      "author": { "@type": "Person", "name": "LD Author" },
+      "datePublished": "2026-12-18T03:30:00Z"
+    }
+    </script>
+  </head>
+  <body><article><p>Body paragraph long enough to be picked as the main text region.</p></article></body>
+  </html>
+  `;
+  const preview = parseHtmlPreview(html, 'https://blog.example.io/ld/4');
+  assert.equal(preview.title, 'JSON-LD headline fallback');
+  assert.equal(preview.author, 'LD Author');
+  assert.equal(preview.description, 'JSON-LD description when meta tags are absent.');
+  assert.equal(preview.publishedAt, '2026-12-18T03:30:00Z');
+  assert.equal(preview.favicon, 'https://blog.example.io/ld-icon.svg');
+  assert.ok(preview.content.includes('Body paragraph'));
+});
+
+test('parseHtmlPreview parses single-quoted meta attributes with extra whitespace', () => {
+  const html = `
+  <html><head>
+    <meta property = 'og:title' content = 'Single-quote OG title'>
+    <meta property = 'og:site_name' content = 'Single-quote site'>
+    <meta name = 'author' content = 'Single-quote author'>
+    <meta property = 'og:description' content = 'Single-quote description'>
+    <meta property = 'article:published_time' content = '2026-12-01T08:00:00Z'>
+    <link rel = 'icon' href = '/icon.png'>
+  </head>
+  <body><article><p>Body paragraph long enough to be selected as main text content.</p></article></body>
+  </html>
+  `;
+  const preview = parseHtmlPreview(html, 'https://blog.example.org/post/2?x=1#y');
+  assert.equal(preview.title, 'Single-quote OG title');
+  assert.equal(preview.siteName, 'Single-quote site');
+  assert.equal(preview.author, 'Single-quote author');
+  assert.equal(preview.description, 'Single-quote description');
+  assert.equal(preview.publishedAt, '2026-12-01T08:00:00Z');
+  assert.equal(preview.favicon, 'https://blog.example.org/icon.png');
+});
+
+test('parseHtmlPreview keeps favicon correct when base URL carries query and anchor', () => {
+  const html = `
+  <html><head><link rel="icon" href="/assets/site.ico"></head>
+  <body><p>Body text long enough to verify relative favicon resolution ignores query and anchor.</p></body></html>
+  `;
+  const preview = parseHtmlPreview(html, 'https://docs.example.com/guide?tab=preview#favicon');
+  assert.equal(preview.favicon, 'https://docs.example.com/assets/site.ico');
+});
+
+test('parseHtmlPreview leaves empty author and description as blank strings', () => {
+  const html = `
+  <html><head>
+    <title>Blank fields page</title>
+    <meta property="article:author" content="">
+    <meta property="og:description" content="">
+  </head><body><p>Short body text.</p></body></html>
+  `;
+  const preview = parseHtmlPreview(html, 'https://example.com/blank');
+  assert.equal(preview.title, 'Blank fields page');
+  assert.equal(preview.author, '');
+  assert.equal(preview.description, '');
+});
+
+test('parseHtmlPreview ignores malformed JSON-LD blocks without throwing', () => {
+  const html = `
+  <html><head>
+    <meta property="og:title" content="Malformed LD page">
+    <script type="application/ld+json">{not valid json,,,}</script>
+  </head><body><p>Body text present even when JSON-LD fails to parse.</p></body></html>
+  `;
+  const preview = parseHtmlPreview(html, 'https://example.com/ld');
+  assert.equal(preview.title, 'Malformed LD page');
+  assert.ok(preview.content.includes('Body text'));
+});

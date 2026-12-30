@@ -5,7 +5,9 @@ import 'package:pickclip/data/local/local_store.dart';
 import 'package:pickclip/data/models/clip_item.dart';
 import 'package:pickclip/data/models/item_revision.dart';
 import 'package:pickclip/data/repositories/item_repository.dart';
+import 'package:pickclip/features/collections/collections_page.dart';
 import 'package:pickclip/features/home/home_page.dart';
+import 'package:pickclip/features/tags/tags_page.dart';
 import 'package:pickclip/state/clip_store.dart';
 
 /// In-memory local store for widget tests.
@@ -121,6 +123,42 @@ void main() {
     store.dispose();
   });
 
+  testWidgets('rail switches tags and collections panes in place without push',
+      (tester) async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    await repo.add(_item('item-1', '第一篇剪藏'));
+    await repo.add(_item('item-2', '第二篇剪藏'));
+
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(MaterialApp(home: HomePage(store: store)));
+    await tester.pumpAndSettle();
+
+    // No standalone search rail entry; library pane renders by default.
+    expect(find.text('全局搜索'), findsNothing);
+    expect(find.byType(TagsPage), findsNothing);
+    expect(find.byType(CollectionsPage), findsNothing);
+
+    await tester.tap(find.text('标签'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TagsPage), findsOneWidget);
+    expect(find.byType(CollectionsPage), findsNothing);
+
+    await tester.tap(find.text('集合'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TagsPage), findsNothing);
+    expect(find.byType(CollectionsPage), findsOneWidget);
+
+    store.dispose();
+  });
+
   testWidgets('narrow screen shows bottom navigation and drawer destinations',
       (tester) async {
     final store = _makeStore();
@@ -136,9 +174,11 @@ void main() {
 
     expect(find.byType(NavigationBar), findsOneWidget);
     expect(find.text('库'), findsOneWidget);
-    expect(find.text('搜索'), findsOneWidget);
     expect(find.text('新建'), findsOneWidget);
     expect(find.text('更多'), findsOneWidget);
+    // Global search has no bottom-bar entry; it opens only from the top field.
+    expect(find.text('搜索'), findsNothing);
+    expect(find.text('全局搜索'), findsNothing);
 
     // The drawer exposes tags, collections, sync/export and settings.
     final scaffold = tester.state<ScaffoldState>(find.byType(Scaffold).first);
@@ -149,6 +189,7 @@ void main() {
     expect(find.text('集合'), findsOneWidget);
     expect(find.text('同步与导入导出'), findsOneWidget);
     expect(find.text('设置'), findsOneWidget);
+    expect(find.text('全局搜索'), findsNothing);
     store.dispose();
   });
 

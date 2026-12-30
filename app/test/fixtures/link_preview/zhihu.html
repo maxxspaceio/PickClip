@@ -1,0 +1,26 @@
+<!doctype html>
+<!--
+  登录墙样本（离线 fixture）：知乎问题/回答未登录时服务端只下发标题与 meta，
+  正文 DOM 需要登录态或 JS 渲染后才有。离线抓取只能保存 URL + title + meta，
+  解析器不得把登录提示文本伪装成正文成功保存。
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>有哪些提升写作效率的工具？ - 知乎</title>
+<meta property="og:title" content="有哪些提升写作效率的工具？">
+<meta property="og:site_name" content="知乎">
+<meta property="article:author" content="知乎答主">
+<meta property="og:description" content="讨论写作辅助工具、笔记整理方法与专注环境搭建的相关回答汇总。">
+<meta property="article:published_time" content="2026-12-12T11:00:00+08:00">
+<meta name="twitter:creator" content="zhihu_user">
+<link rel="icon" href="https://static.zhihu.com/favicon.ico">
+</head>
+<body>
+<div class="LoginContainer">
+<p>登录后查看完整回答</p>
+<button>立即登录</button>
+</div>
+<script>/* body rendered client-side after auth */</script>
+</body>
+</html>

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>【技术分享】多端剪藏工具架构复盘 - 哔哩哔哩</title>
+<meta property="og:title" content="【技术分享】多端剪藏工具架构复盘">
+<meta property="og:site_name" content="哔哩哔哩">
+<meta property="article:author" content="UP主架构师">
+<meta name="author" content="UP主架构师">
+<meta property="og:description" content="视频复盘桌面、移动端与浏览器扩展三端共享的本地存储、增量同步与离线队列设计。">
+<meta property="article:published_time" content="2026-12-06T19:45:00+08:00">
+<link rel="icon" href="//www.bilibili.com/favicon.ico">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "VideoObject",
+  "name": "【技术分享】多端剪藏工具架构复盘",
+  "description": "视频复盘桌面、移动端与浏览器扩展三端共享的本地存储、增量同步与离线队列设计。",
+  "author": { "@type": "Person", "name": "UP主架构师" },
+  "uploadDate": "2026-12-06T19:45:00+08:00"
+}
+</script>
+</head>
+<body>
+<nav>B站导航 番剧 直播 动态</nav>
+<article class="article-content">
+<h1>【技术分享】多端剪藏工具架构复盘</h1>
+<p>第一段：视频从需求拆解开始，说明剪藏工具需要覆盖网页正文、标题、链接、作者与时间等字段。</p>
+<p>第二段：三端共享同一套解析规则，扩展负责 DOM 打分挑选正文，桌面与移动端复用纯函数 HTML 解析器。</p>
+<p>第三段：离线队列保证弱网环境下先本地入库，联网后再同步摘要、向量标签与远端副本。</p>
+</article>
+</body>
+</html>

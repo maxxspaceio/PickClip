@@ -56,3 +56,50 @@ test('estimateStats counts CJK chars and words', () => {
   assert.ok(s.wordCount >= 5);
   assert.ok(s.readingMinutes >= 1);
 });
+
+test('pickMainText prefers article paragraphs over navigation and headings', () => {
+  // Mirrors the offline block shape collected by content.ts: nav divs,
+  // headings and long article paragraphs compete; the body paragraphs win.
+  const blocks = [
+    // Short nav block: under the 20-char threshold so scoreBlock zeroes it.
+    { text: '首页 归档 标签', tag: 'div' },
+    { text: '章节标题：架构复盘', tag: 'h2' },
+    {
+      text: '第一段正文：三端共享同一套解析规则，扩展负责 DOM 打分挑选正文，桌面与移动端复用纯函数 HTML 解析器。'.repeat(3),
+      tag: 'p',
+    },
+    {
+      text: '第二段正文：离线队列保证弱网环境下先本地入库，联网后再同步摘要、向量标签与远端副本。'.repeat(3),
+      tag: 'p',
+    },
+  ];
+  const out = pickMainText(blocks);
+  assert.ok(out.includes('第一段正文'));
+  assert.ok(out.includes('第二段正文'));
+  assert.ok(!out.includes('站点导航入口'));
+  assert.ok(out.indexOf('第一段') < out.indexOf('第二段'));
+});
+
+test('scoreBlock downweights headings and link-heavy navigation blocks', () => {
+  const heading = scoreBlock({ text: '章节标题内容足够长，用于验证标题块打分低于普通段落。', tag: 'h1' });
+  const paragraph = scoreBlock({ text: '普通段落内容足够长，用于验证段落块打分高于标题块。'.repeat(3), tag: 'p' });
+  assert.ok(paragraph > heading);
+
+  const links = [
+    '链接一 https://a.example.com',
+    '链接二 https://b.example.com',
+    '链接三 https://c.example.com',
+    '链接四 https://d.example.com',
+    '链接五 https://e.example.com',
+  ].join(' ');
+  const nav = scoreBlock({ text: links, tag: 'div' });
+  assert.ok(nav < paragraph);
+});
+
+test('pickMainText returns empty string when every block is too short or duplicate nav', () => {
+  const blocks = [
+    { text: '短', tag: 'p' },
+    { text: '导航', tag: 'div' },
+  ];
+  assert.equal(pickMainText(blocks), '');
+});

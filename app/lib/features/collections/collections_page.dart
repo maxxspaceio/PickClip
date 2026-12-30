@@ -4,9 +4,14 @@ import '../../state/clip_store.dart';
 import '../labels/label_filter.dart';
 
 class CollectionsPage extends StatefulWidget {
-  const CollectionsPage({super.key, required this.store});
+  const CollectionsPage({super.key, required this.store, this.onApplied});
 
   final ClipStore store;
+
+  /// Called after a collection / category filter is applied when the page is
+  /// embedded in the home content pane; null (standalone routed screen) falls
+  /// back to popping the route.
+  final VoidCallback? onApplied;
 
   /// Keeps labels whose name matches the trimmed query case-insensitively.
   /// Every whitespace-separated query token must appear as a substring; an
@@ -188,7 +193,12 @@ class _CollectionsPageState extends State<CollectionsPage> {
                                   } else {
                                     store.setCollectionFilter(entry.key);
                                   }
-                                  context.pop();
+                                  final applied = widget.onApplied;
+                                  if (applied != null) {
+                                    applied();
+                                  } else {
+                                    context.pop();
+                                  }
                                 },
                               ),
                           ],
@@ -210,7 +220,12 @@ class _CollectionsPageState extends State<CollectionsPage> {
                                   } else {
                                     store.setCategoryFilter(path);
                                   }
-                                  context.pop();
+                                  final applied = widget.onApplied;
+                                  if (applied != null) {
+                                    applied();
+                                  } else {
+                                    context.pop();
+                                  }
                                 },
                               ),
                           ],
