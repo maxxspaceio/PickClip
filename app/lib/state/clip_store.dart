@@ -123,6 +123,7 @@ class ClipStore extends ChangeNotifier {
         _remoteReloadDelay = remoteReloadDebounce ??
             const Duration(milliseconds: 500) {
     _enrichQueue.onChanged = notifyListeners;
+    _embeddingQueue.onChanged = notifyListeners;
     _authSub = _auth.authStateChanges.listen((_) {
       if (!_loading) load();
     });
@@ -137,6 +138,12 @@ class ClipStore extends ChangeNotifier {
   final BookmarkImporter bookmarkImporter;
   final Duration _remoteReloadDelay;
   final TaskQueue _enrichQueue = TaskQueue();
+
+  /// Dedicated bounded queue for standalone vectorization retry jobs. Kept
+  /// separate from the AI organizer pipeline so an embedding outage never
+  /// blocks or fails enrichment; vector failures are retained here for an
+  /// explicit later retry.
+  final TaskQueue _embeddingQueue = TaskQueue();
 
   final _uuid = const Uuid();
   List<ClipItem> _items = [];
@@ -486,6 +493,25 @@ class ClipStore extends ChangeNotifier {
   /// item-level metadata markers untouched.
   void clearAllFailedEnrichment() => _enrichQueue.clearAllFailed();
 
+  /// Standalone vectorization queue visibility: jobs waiting to run, active
+  /// embedding jobs, and those retained after exhausting the retry budget.
+  int get embeddingPendingCount => _embeddingQueue.pendingCount;
+  int get embeddingActiveCount => _embeddingQueue.activeCount;
+  int get embeddingFailedCount => _embeddingQueue.failedCount;
+
+  /// Active embedding jobs that failed at least once and are waiting on or
+  /// between retry attempts (backoff interval included).
+  int get embeddingRetryingCount => _embeddingQueue.retryingCount;
+
+  /// Ids of vectorization jobs retained after exhausting the retry budget.
+  List<String> get embeddingFailedIds =>
+      List.unmodifiable(_embeddingQueue.failedJobIds);
+
+  /// Retained readable failure message for a failed embedding job, or null
+  /// when the job succeeded, is queued/running, or was requeued.
+  String? embeddingFailureMessage(String id) =>
+      _embeddingQueue.failureMessageFor(id);
+
   Future<void> _clearPendingMarker(String itemId) async {
     final current = await _repository.getById(itemId);
     if (current == null) return;
@@ -773,6 +799,31 @@ class ClipStore extends ChangeNotifier {
     return failed.length;
   }
 
+  /// Re-enqueues items whose previous vectorization run exhausted the embedding
+  /// queue's retry budget. Clears the persisted embedding error detail and
+  /// submits each item to the standalone embedding queue again. Returns the
+  /// number of items retried. The AI enrichment failure marker is left
+  /// untouched: a vector outage never fails organization.
+  Future<int> retryFailedEmbedding() async {
+    final failed = _items
+        .where((e) => e.embeddingErrorDetail.isNotEmpty)
+        .toList();
+    for (final item in failed) {
+      final updated = item.copyWith(
+        metadata: _mergeMetadata(item, const {
+          'embeddingErrorDetail': '',
+        }),
+      );
+      await _repository.update(updated);
+      unawaited(_enqueueEmbedding(item.id));
+    }
+    if (failed.isNotEmpty) {
+      await _refreshLocal();
+      notifyListeners();
+    }
+    return failed.length;
+  }
+
   /// Background enrichment: organize summary/tags, persist the item, then
   /// produce the embedding vector. Errors propagate to the queue, which
   /// retries within its bounded budget before reporting final failure.
@@ -795,20 +846,62 @@ class ClipStore extends ChangeNotifier {
     );
     await _repository.update(next);
 
-    // Vectorization is isolated from the AI organize step: an embedder or
-    // embedding-persistence failure must not discard the persisted summary
-    // and tags, nor mark the item as enrichment-failed. Record an
-    // embedding-only detail and leave the enriched item in the library; the
-    // AI result stands on its own and a later pass can retry the vector.
+    // Vectorization runs on a dedicated queue, isolated from the AI organize
+    // step: an embedder or embedding-persistence failure must not discard the
+    // persisted summary and tags, nor mark the item as enrichment-failed. The
+    // embedding queue retries within its own budget and retains the job for an
+    // explicit later retry via [retryFailedEmbedding].
+    unawaited(_enqueueEmbedding(next.id));
+  }
+
+  /// Submits a standalone vectorization job for [itemId] to the dedicated
+  /// embedding queue. An embedding failure never flips the AI enrichment
+  /// marker; only the embedding-only detail is persisted for retry.
+  Future<void> _enqueueEmbedding(String itemId) {
+    return _embeddingQueue
+        .submit(itemId, () => _runEmbedding(itemId))
+        .catchError((Object error) async {
+          // A cancelled job clears nothing on the item; it is not a terminal
+          // vectorization failure.
+          if (error is TaskCancelledException) return;
+          final current = await _repository.getById(itemId);
+          if (current == null) return;
+          await _repository.update(current.copyWith(
+            metadata: _mergeMetadata(current, {
+              'embeddingErrorDetail': _failureDetail(error),
+            }),
+          ));
+        })
+        .whenComplete(() async {
+          await _refreshLocal();
+          notifyListeners();
+        });
+  }
+
+  /// Vectorize the item and persist the vector. On success any prior embedding
+  /// error detail is cleared; failures are recorded per attempt and rethrown
+  /// so the queue applies its bounded retry budget and backoff before retaining
+  /// the job for an explicit later retry.
+  Future<void> _runEmbedding(String itemId) async {
+    final item = await _repository.getById(itemId);
+    if (item == null) return;
     try {
-      final vector = await embedder.embed(_embeddingText(next));
+      final vector = await embedder.embed(_embeddingText(item));
       if (vector.isNotEmpty && vector.length == Env.cloudEmbeddingDims) {
         await _repository.upsertEmbedding(
-          itemId: next.id,
+          itemId: item.id,
           vector: vector,
           model: Env.cloudEmbeddingModel,
           dims: Env.cloudEmbeddingDims,
         );
+      }
+      final current = await _repository.getById(itemId);
+      if (current != null) {
+        await _repository.update(current.copyWith(
+          metadata: _mergeMetadata(current, const {
+            'embeddingErrorDetail': '',
+          }),
+        ));
       }
     } catch (error) {
       final current = await _repository.getById(itemId);
@@ -819,6 +912,7 @@ class ClipStore extends ChangeNotifier {
           }),
         ));
       }
+      rethrow;
     }
   }
 
@@ -1359,6 +1453,7 @@ class ClipStore extends ChangeNotifier {
     // Release pending enrichment jobs so detached provider calls do not keep
     // running against a released store; active jobs finish on their own.
     _enrichQueue.cancelPending();
+    _embeddingQueue.cancelPending();
     super.dispose();
   }
 }
