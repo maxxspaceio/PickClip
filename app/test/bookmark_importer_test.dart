@@ -352,6 +352,66 @@ created: 2026-11-30T08:30:00Z
       });
     });
 
+    test('extracts Obsidian wikilink targets, headings and aliases', () {
+      const markdown = '''# 笔记标题
+
+参见 [[Other Note]]、[[Other Note#章节|显示别名]] 和
+[[assets/design.md|设计稿]]，重复的 [[Other Note]] 只保留一次。
+''';
+
+      final item = importer.parse(
+        markdown,
+        fileName: 'note.md',
+        sourcePath: '/vault/工作/note.md',
+      ).single;
+
+      expect(item.metadata['wikilinks'], [
+        {'target': 'Other Note'},
+        {
+          'target': 'Other Note',
+          'heading': '章节',
+          'alias': '显示别名',
+        },
+        {'target': 'assets/design', 'alias': '设计稿'},
+      ]);
+      expect(item.content, contains('[[Other Note]]'));
+      expect(item.excerpt, contains('Other Note'));
+      expect(item.excerpt, contains('显示别名'));
+    });
+
+    test('ignores wikilink-like text inside Markdown code spans and blocks', () {
+      const markdown = '''# 代码笔记
+
+行内示例 `[[Not A Link]]`。
+
+```markdown
+[[Also Not A Link]]
+```
+
+真实链接：[[Real Note]]。
+''';
+
+      final item = importer.parse(markdown, fileName: 'code.md').single;
+
+      expect(item.metadata['wikilinks'], [
+        {'target': 'Real Note'},
+      ]);
+    });
+
+    test('resolves heading-only wikilinks to the current note name', () {
+      const markdown = '# 当前笔记\n\n见 [[#本章节]]。';
+
+      final item = importer.parse(
+        markdown,
+        fileName: 'current.md',
+        sourcePath: '/vault/current.md',
+      ).single;
+
+      expect(item.metadata['wikilinks'], [
+        {'target': 'current', 'heading': '本章节'},
+      ]);
+    });
+
     test('uses first body markdown link when front matter has no URL', () {
       const markdown = '''# 无 front matter
 

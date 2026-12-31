@@ -47,6 +47,7 @@ class BookmarkRecord {
     this.savedAt,
     this.publishedAt,
     this.sourceFields = const {},
+    this.wikilinks = const [],
   });
 
   final String url;
@@ -73,6 +74,9 @@ class BookmarkRecord {
   /// The raw names are retained for import provenance and failure diagnostics.
   final Map<String, String> sourceFields;
 
+  /// Obsidian-style wikilinks extracted from a Markdown note body.
+  final List<MarkdownWikilink> wikilinks;
+
   /// Time the bookmark was saved / clipped in the source service; maps to
   /// [ClipItem.clippedAt] / [ClipItem.createdAt].
   final DateTime? savedAt;
@@ -80,6 +84,27 @@ class BookmarkRecord {
   /// Article publication date when the export exposes one separately from the
   /// save time; maps to [ClipItem.publishedAt]. Null when absent.
   final DateTime? publishedAt;
+}
+
+/// A parsed Obsidian-style `[[target#heading|alias]]` reference. The target is
+/// a vault-relative note name/path; this parser does not resolve it against the
+/// filesystem because folder imports may not include every linked note.
+class MarkdownWikilink {
+  const MarkdownWikilink({
+    required this.target,
+    this.heading,
+    this.alias,
+  });
+
+  final String target;
+  final String? heading;
+  final String? alias;
+
+  Map<String, String> toMetadata() => {
+        'target': target,
+        if (heading != null && heading!.isNotEmpty) 'heading': heading!,
+        if (alias != null && alias!.isNotEmpty) 'alias': alias!,
+      };
 }
 
 /// Pair returned by the JSON parser: parsed records and detected format.
@@ -431,6 +456,79 @@ class BookmarkImporter {
 
   static final RegExp _markdownLink =
       RegExp(r'\[([^\]]*)\]\((https?://[^)\s]+)\)');
+  static final RegExp _wikilink = RegExp(r'\[\[([^\[\]]+)\]\]');
+  static final RegExp _markdownCodeBlock =
+      RegExp(r'```.*?```', multiLine: true, dotAll: true);
+  static final RegExp _markdownInlineCode = RegExp(r'`[^`\n]*`');
+
+  List<MarkdownWikilink> _extractWikilinks(
+    String body, {
+    String? sourcePath,
+  }) {
+    final visibleBody = body
+        .replaceAll(_markdownCodeBlock, ' ')
+        .replaceAll(_markdownInlineCode, ' ');
+    final currentNote = _markdownNoteName(sourcePath);
+    final result = <MarkdownWikilink>[];
+    final seen = <String>{};
+
+    for (final match in _wikilink.allMatches(visibleBody)) {
+      final raw = match.group(1)?.trim() ?? '';
+      if (raw.isEmpty) continue;
+
+      final parts = raw.split('|');
+      final targetPart = parts.first.trim();
+      final alias =
+          parts.length > 1 ? parts.sublist(1).join('|').trim() : null;
+      final hashIndex = targetPart.indexOf('#');
+      var target = hashIndex >= 0
+          ? targetPart.substring(0, hashIndex).trim()
+          : targetPart;
+      final heading =
+          hashIndex >= 0 ? targetPart.substring(hashIndex + 1).trim() : null;
+      if (target.isEmpty) target = currentNote ?? '';
+      target = target
+          .replaceAll(RegExp(r'\.markdown$', caseSensitive: false), '')
+          .replaceAll(RegExp(r'\.md$', caseSensitive: false), '');
+      if (target.isEmpty) continue;
+
+      final normalizedHeading =
+          heading == null || heading.isEmpty ? null : heading;
+      final normalizedAlias = alias == null || alias.isEmpty ? null : alias;
+      final dedupeKey =
+          [target, normalizedHeading ?? '', normalizedAlias ?? ''].join('\u0000');
+      if (!seen.add(dedupeKey)) continue;
+      result.add(MarkdownWikilink(
+        target: target,
+        heading: normalizedHeading,
+        alias: normalizedAlias,
+      ));
+    }
+    return List.unmodifiable(result);
+  }
+
+  String? _markdownNoteName(String? sourcePath) {
+    if (sourcePath == null || sourcePath.trim().isEmpty) return null;
+    final normalized = sourcePath.trim().replaceAll('\\', '/');
+    var name =
+        normalized.contains('/') ? normalized.split('/').last : normalized;
+    name = name
+        .replaceAll(RegExp(r'\.markdown$', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\.md$', caseSensitive: false), '');
+    return name.isEmpty ? null : name;
+  }
+
+  String _wikilinkDisplayText(String raw) {
+    final parts = raw.split('|');
+    final alias = parts.length > 1 ? parts.sublist(1).join('|').trim() : '';
+    if (alias.isNotEmpty) return alias;
+    var target = parts.first.trim();
+    final hashIndex = target.indexOf('#');
+    if (hashIndex >= 0) target = target.substring(hashIndex + 1).trim();
+    return target
+        .replaceAll(RegExp(r'\.markdown$', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\.md$', caseSensitive: false), '');
+  }
 
   bool _looksLikeMarkdownLinkList(String text) {
     if (text.startsWith('---')) return false;
@@ -471,6 +569,7 @@ class BookmarkImporter {
       }
     }
 
+    final wikilinks = _extractWikilinks(body, sourcePath: sourcePath);
     final explicitUrl = _firstScalarField(values, const [
       'url',
       'link',
@@ -573,6 +672,7 @@ class BookmarkImporter {
       savedAt: savedAt,
       publishedAt: publishedAt,
       sourceFields: sourceFields,
+      wikilinks: wikilinks,
     );
   }
 
@@ -786,6 +886,10 @@ class BookmarkImporter {
           RegExp(r'\[([^\]]+)\]\([^)]*\)'),
           (match) => match.group(1)!,
         )
+        .replaceAllMapped(
+          _wikilink,
+          (match) => _wikilinkDisplayText(match.group(1)!),
+        )
         .replaceAll(RegExp(r'[`*_~>]+'), ' ')
         .replaceAll(RegExp(r'<[^>]+>'), ' ');
     return text.replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -876,6 +980,9 @@ class BookmarkImporter {
             'sourcePath': record.sourcePath,
           if (record.sourceFields.isNotEmpty)
             'sourceFields': Map<String, String>.from(record.sourceFields),
+          if (record.wikilinks.isNotEmpty)
+            'wikilinks':
+                record.wikilinks.map((link) => link.toMetadata()).toList(),
         },
       );
     }).toList();
