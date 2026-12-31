@@ -97,6 +97,11 @@
   受支持的 Markdown、书签 HTML、JSON、CSV 与 TXT 文件；扫描会跳过
   `.git`、`.obsidian` 等隐藏目录。附件复制与移动端 content URI 目录读取
   仍未接入。
+- Markdown 导入后会在当前库内按 vault 相对路径、文件名和笔记标题解析
+  wikilink；唯一命中写入 `resolvedItemId` / `resolvedSourcePath`，多命中
+  标记为 `ambiguous` 并保留候选 ID，未命中标记为 `unresolved`。目标笔记
+  晚于来源笔记导入时，后续导入会回填此前未解析的链接。阅读器内跳转
+  与附件二进制复制仍未接入。
 
 ## 未落地（后续阶段）
 

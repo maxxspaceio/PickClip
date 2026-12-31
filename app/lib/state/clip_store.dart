@@ -25,6 +25,7 @@ import '../services/import_export/bookmark_importer.dart';
 import '../services/import_export/exporter.dart';
 import '../services/import_export/import_file_discovery.dart';
 import '../services/import_export/import_queue.dart';
+import '../services/import_export/wikilink_resolver.dart';
 import '../services/library/library_view_preferences.dart';
 import '../services/link_preview/link_fetcher.dart';
 import '../services/link_preview/link_metadata.dart';
@@ -180,6 +181,9 @@ class ClipStore extends ChangeNotifier {
   /// Per-record queue for bulk imports: dedup by canonical URL, per-item
   /// failure retention, pending/running counters and explicit retry.
   final ImportQueue _importQueue = ImportQueue();
+
+  /// Resolves Obsidian wikilinks after one or more Markdown notes are available.
+  final WikilinkResolver _wikilinkResolver = const WikilinkResolver();
 
   /// Persists the selected sort order and library filters across restarts.
   final LibraryViewPreferences? _viewPreferences;
@@ -1445,7 +1449,10 @@ class ClipStore extends ChangeNotifier {
       seen,
       fileName ?? '',
     );
-    if (added > 0) await load();
+    if (added > 0) {
+      await load();
+      await _resolveImportedWikilinks();
+    }
     return ImportResult(
       parsed: parsed.length,
       added: added,
@@ -1552,7 +1559,10 @@ class ClipStore extends ChangeNotifier {
     }
 
     onProgress?.call(expandedPaths.length, expandedPaths.length, '');
-    if (totalAdded > 0) await load();
+    if (totalAdded > 0) {
+      await load();
+      await _resolveImportedWikilinks();
+    }
     return BatchImportResult(
       files: results,
       totalParsed: totalParsed,
@@ -1616,6 +1626,31 @@ class ClipStore extends ChangeNotifier {
       }
     }
     return (added, skipped, failedItems);
+  }
+
+  /// Backfills wikilink target associations after an import batch. This also
+  /// resolves links from an earlier batch when their target note arrives later.
+  Future<void> _resolveImportedWikilinks() async {
+    final changes = _wikilinkResolver.resolveChanged(_items);
+    if (changes.isEmpty) return;
+
+    for (final entry in changes.entries) {
+      ClipItem? current;
+      for (final item in _items) {
+        if (item.id == entry.key) {
+          current = item;
+          break;
+        }
+      }
+      if (current == null) continue;
+
+      await _repository.update(
+        current.copyWith(
+          metadata: {...current.metadata, 'wikilinks': entry.value},
+        ),
+      );
+    }
+    await load();
   }
 
   /// Retained per-item import failures for the failure list UI.

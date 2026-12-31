@@ -245,6 +245,54 @@ tags: [笔记, 导入]
       expect(item.metadata['sourcePath'], '/vault/note.md');
       expect(item.metadata['sourceIndex'], 0);
     });
+
+    test('resolves wikilinks after the linked note is imported later',
+        () async {
+      final local = _FakeLocalStore();
+      final repo = ItemRepository(local: local);
+      final store = ClipStore(repository: repo);
+      await store.load();
+
+      const sourceMarkdown = '''# Source
+
+See [[Target Note]] and [[Missing Note]].
+''';
+      await store.importFromText(
+        sourceMarkdown,
+        fileName: 'source.md',
+        sourcePath: '/vault/source.md',
+      );
+
+      ClipItem source = store.items.singleWhere(
+        (item) => item.metadata['sourcePath'] == '/vault/source.md',
+      );
+      var links = source.metadata['wikilinks'] as List;
+      expect(links[0]['resolutionStatus'], 'unresolved');
+      expect(links[1]['resolutionStatus'], 'unresolved');
+
+      const targetMarkdown = '''# Target Note
+
+Linked body.
+''';
+      await store.importFromText(
+        targetMarkdown,
+        fileName: 'target.md',
+        sourcePath: '/vault/target.md',
+      );
+
+      final target = store.items.singleWhere(
+        (item) => item.metadata['sourcePath'] == '/vault/target.md',
+      );
+      source = store.items.singleWhere(
+        (item) => item.metadata['sourcePath'] == '/vault/source.md',
+      );
+      links = source.metadata['wikilinks'] as List;
+
+      expect(links[0]['resolutionStatus'], 'resolved');
+      expect(links[0]['resolvedItemId'], target.id);
+      expect(links[0]['resolvedSourcePath'], '/vault/target.md');
+      expect(links[1]['resolutionStatus'], 'unresolved');
+    });
   });
 
   group('ClipStore.importFromFiles', () {
