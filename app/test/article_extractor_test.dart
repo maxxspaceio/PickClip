@@ -174,5 +174,74 @@ void main() {
       // out of scope and is not claimed here.
       expect(meta.content, contains('简短的登录提示文本'));
     });
+
+    test('wires wechat author and date selectors and overrides meta', () {
+      const html = '''
+      <html><head>
+        <meta property="article:author" content="元数据里的旧作者">
+      </head><body>
+        <div id="js_name"> 示例公众号 </div>
+        <div id="publish_time">2026-12-01 08:30</div>
+        <div id="js_content"><p>正文内容，用于确认选择器字段提取不影响正文路径。</p></div>
+      </body></html>
+      ''';
+      final meta = LinkMetadata.parseHtml(
+        html,
+        baseUrl: 'https://mp.weixin.qq.com/s/abc',
+      );
+      expect(meta.platform, 'wechat-mp');
+      expect(meta.author, '示例公众号');
+      expect(meta.publishedAt, contains('2026-12-01'));
+    });
+
+    test('wires bilibili author and date selectors', () {
+      const html = '''
+      <html><body>
+        <div class="up-name">某个UP主</div>
+        <span class="pubdate-ip-text">2026-11-30 20:00</span>
+        <div class="desc-info-text">视频简介正文，包含足够多的文字用于正文选择器。</div>
+      </body></html>
+      ''';
+      final meta = LinkMetadata.parseHtml(
+        html,
+        baseUrl: 'https://www.bilibili.com/read/cv123',
+      );
+      expect(meta.platform, 'bilibili');
+      expect(meta.author, '某个UP主');
+      expect(meta.publishedAt, contains('2026-11-30'));
+    });
+
+    test('empty author selector falls back to meta author', () {
+      const html = '''
+      <html><head>
+        <meta property="article:author" content="元数据作者">
+      </head><body>
+        <div id="js_name"></div>
+        <div id="js_content"><p>正文内容，用于验证空选择器不会覆盖已有元数据作者。</p></div>
+      </body></html>
+      ''';
+      final meta = LinkMetadata.parseHtml(
+        html,
+        baseUrl: 'https://mp.weixin.qq.com/s/empty-author',
+      );
+      expect(meta.author, '元数据作者');
+    });
+  });
+
+  group('ArticleExtractor single-field selector', () {
+    test('returns null for empty or unsupported selectors', () {
+      const html = '<div class="a">有文字内容的节点</div>';
+      expect(extractor.extractBySelector(html, ''), isNull);
+      expect(extractor.extractBySelector(html, ':first-child'), isNull);
+      expect(extractor.extractBySelector(html, '.missing'), isNull);
+    });
+
+    test('returns inner html of a nested selector node', () {
+      const html = '<div class="author"><span>作者</span><a>主页</a></div>';
+      final raw = extractor.extractBySelector(html, '.author');
+      expect(raw, isNotNull);
+      expect(raw, contains('作者'));
+      expect(raw, contains('主页'));
+    });
   });
 }

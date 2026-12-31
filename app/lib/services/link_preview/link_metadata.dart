@@ -125,19 +125,24 @@ class _HtmlParser {
         .ifEmpty(_titleFromTag());
     final siteName = _firstMeta(['og:site_name'])
         .ifEmpty(adapter?.label ?? _hostSiteName());
-    final author = _firstMeta([
+    var author = _firstMeta([
       'article:author',
       'og:author',
       'author',
       'twitter:creator',
       'dc.creator',
     ]).ifEmpty(ld['author'] ?? '');
+    // A site-specific author node is more accurate than generic meta tags on
+    // platforms that expose the byline only in markup (e.g. WeChat).
+    final selectorAuthor = _selectorText(adapter?.authorSelector);
+    if (selectorAuthor != null) author = selectorAuthor;
+
     final description = _firstMeta([
       'og:description',
       'description',
       'twitter:description',
     ]).ifEmpty(ld['description'] ?? '');
-    final publishedAt = _firstMeta([
+    var publishedAt = _firstMeta([
       'article:published_time',
       'og:article:published_time',
       'date',
@@ -147,6 +152,10 @@ class _HtmlParser {
       'datepublished',
       'datecreated',
     ]).ifEmpty(ld['datePublished'] ?? '');
+    // Prefer the adapter's visible date node when it resolves; meta/JSON-LD
+    // remain the fallback for pages that only expose structured dates.
+    final selectorDate = _selectorText(adapter?.dateSelector);
+    if (selectorDate != null) publishedAt = selectorDate;
     final favicon = _faviconUrl();
     final content = _mainText(adapter);
     final wordCount = _countWords(content);
@@ -333,6 +342,23 @@ class _HtmlParser {
     // is a root-relative or path-relative link, so favicon resolution stays
     // correct for pages reached with tracking parameters.
     return base.resolve(href).toString();
+  }
+
+  /// Extracts cleaned visible text for a single-field adapter selector
+  /// (author / date). Returns null when the selector is absent, unsupported
+  /// or matches only empty/dropped content. Reuses the same tag stripping and
+  /// entity decoding as the body path so whitespace and HTML entities behave
+  /// identically.
+  String? _selectorText(String? selector) {
+    if (selector == null || selector.trim().isEmpty) return null;
+    final raw = const ArticleExtractor().extractBySelector(html, selector);
+    if (raw == null) return null;
+    var text = raw
+        .replaceAll(_comment, ' ')
+        .replaceAll(_droppedBlock, ' ')
+        .replaceAll(_tag, ' ');
+    text = _decode(text).replaceAll(RegExp(r'\s+'), ' ').trim();
+    return text.isEmpty ? null : text;
   }
 
   String _mainText(SiteAdapter? adapter) {

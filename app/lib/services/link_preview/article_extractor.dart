@@ -277,28 +277,44 @@ class ArticleExtractor {
     final doc = _parse(html);
 
     for (final rawSelector in preferredSelectors) {
-      final groups = _splitSelectorGroups(rawSelector);
-      for (final group in groups) {
-        final selector = _Selector.parse(group);
-        if (selector == null) continue;
-        _Element? best;
-        var bestLength = 0;
-        for (final el in doc.all) {
-          if (!_matches(el, selector)) continue;
-          if (el.visible <= 0) continue;
-          if (el.visible > bestLength) {
-            bestLength = el.visible;
-            best = el;
-          }
-        }
-        final inner = _innerHtml(html, best);
-        if (inner != null && inner.trim().isNotEmpty) return inner;
-      }
+      final selected = _selectFromDoc(doc, rawSelector);
+      if (selected != null && selected.trim().isNotEmpty) return selected;
     }
 
     final dense = _densityNode(doc);
     final denseInner = _innerHtml(html, dense);
     if (denseInner != null && denseInner.trim().isNotEmpty) return denseInner;
+    return null;
+  }
+
+  /// Raw inner HTML of the first non-empty match for [selector]. Comma
+  /// groups are tried in declared order and, within a group, the longest
+  /// visible match wins. Used for single-field adapters such as author and
+  /// date. Returns null when the selector is empty/unsupported or no match
+  /// contains visible text.
+  String? extractBySelector(String html, String selector) {
+    if (html.trim().isEmpty || selector.trim().isEmpty) return null;
+    final doc = _parse(html);
+    return _selectFromDoc(doc, selector);
+  }
+
+  String? _selectFromDoc(_Document doc, String selector) {
+    for (final group in _splitSelectorGroups(selector)) {
+      final parsed = _Selector.parse(group);
+      if (parsed == null) continue;
+      _Element? best;
+      var bestLength = 0;
+      for (final el in doc.all) {
+        if (!_matches(el, parsed)) continue;
+        if (el.visible <= 0) continue;
+        if (el.visible > bestLength) {
+          bestLength = el.visible;
+          best = el;
+        }
+      }
+      final inner = _innerHtml(doc.html, best);
+      if (inner != null && inner.trim().isNotEmpty) return inner;
+    }
     return null;
   }
 

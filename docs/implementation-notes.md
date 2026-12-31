@@ -74,8 +74,12 @@
 - 微信公众号（`#js_content`）、B 站（`#view_report, .article-content,
   .desc-info-text`）等已登记选择器此前未被 Flutter 侧使用，本轮真正接入；
   登录墙/客户端渲染页仍不伪造正文，提取不到时维持 metadata-only。
-- 新增 `test/article_extractor_test.dart` 10 个用例（选择器优先级、逗号回退、
-  属性/后代选择器、空选择器密度回退、密度 vs 短摘要卡片、端到端微信/B 站）。
+- 新增 `test/article_extractor_test.dart` 15 个用例（选择器优先级、逗号回退、
+  属性/后代选择器、空选择器密度回退、密度 vs 短摘要卡片、端到端微信/B 站，
+  以及微信/B 站作者与日期选择器接线、空作者选择器回退元数据）。
+- 适配器的 `authorSelector` / `dateSelector` 此前同样未被消费；现由
+  `ArticleExtractor.extractBySelector` 取节点并复用正文的去标签/实体解码，
+  选择器命中非空文本时优先于 meta/JSON-LD，空节点则回退既有元数据链路。
 
 ## 未落地（后续阶段）
 
