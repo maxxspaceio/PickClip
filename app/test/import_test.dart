@@ -168,6 +168,30 @@ https://example.com/new2,新链接二''';
         ]),
       );
     });
+
+    test('persists source column mapping and row provenance', () async {
+      final local = _FakeLocalStore();
+      final repo = ItemRepository(local: local);
+      final store = ClipStore(repository: repo);
+      await store.load();
+
+      const csv = '''网址,标题,备注
+https://example.com/mapped,映射标题,映射备注''';
+      await store.importFromText(csv, fileName: 'mapping.csv');
+
+      final item = store.items.singleWhere(
+        (e) => e.canonicalUrl == 'https://example.com/mapped',
+      );
+      expect(item.title, '映射标题');
+      expect(item.excerpt, '映射备注');
+      expect(item.metadata['sourceFile'], 'mapping.csv');
+      expect(item.metadata['sourceIndex'], 0);
+      expect(item.metadata['sourceFields'], {
+        '网址': 'url',
+        '标题': 'title',
+        '备注': 'excerpt',
+      });
+    });
   });
 
   group('ClipStore.importFromFiles', () {

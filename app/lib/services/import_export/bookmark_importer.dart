@@ -43,6 +43,7 @@ class BookmarkRecord {
     this.collections = const [],
     this.savedAt,
     this.publishedAt,
+    this.sourceFields = const {},
   });
 
   final String url;
@@ -52,6 +53,10 @@ class BookmarkRecord {
   final String? siteName;
   final List<String> tags;
   final List<String> collections;
+
+  /// Source column/element/attribute names → normalized semantic fields.
+  /// The raw names are retained for import provenance and failure diagnostics.
+  final Map<String, String> sourceFields;
 
   /// Time the bookmark was saved / clipped in the source service; maps to
   /// [ClipItem.clippedAt] / [ClipItem.createdAt].
@@ -147,6 +152,7 @@ class BookmarkImporter {
         collections: collectionTitle == null ? const [] : [collectionTitle],
         savedAt: savedAt,
         publishedAt: publishedAt,
+        sourceFields: _raindropSourceFields(raw),
       ));
     }
     return records;
@@ -165,6 +171,7 @@ class BookmarkImporter {
         excerpt: _string(raw['extended']),
         tags: tags,
         savedAt: savedAt,
+        sourceFields: _pinboardSourceFields(raw),
       ));
     });
     return records;
@@ -228,6 +235,10 @@ class BookmarkImporter {
             tags: last.tags,
             collections: last.collections,
             savedAt: last.savedAt,
+            sourceFields: {
+              ...last.sourceFields,
+              'DD': 'excerpt',
+            },
           );
         }
         continue;
@@ -247,6 +258,13 @@ class BookmarkImporter {
         tags: tags,
         collections: List.unmodifiable(folderStack),
         savedAt: savedAt,
+        sourceFields: {
+          'href': 'url',
+          'A:text': 'title',
+          if (tagsReg.hasMatch(anchor)) 'TAGS': 'tag',
+          if (addDateReg.hasMatch(anchor)) 'ADD_DATE': 'savedAt',
+          if (folderStack.isNotEmpty) 'H3': 'collection',
+        },
       ));
     }
     return records;
@@ -273,6 +291,13 @@ class BookmarkImporter {
     var hasHeader = false;
 
     final firstRow = rows.first;
+    final sourceFields = <String, String>{};
+    void mapColumn(int col, String semantic) {
+      if (col < 0 || col >= firstRow.length) return;
+      final rawName = firstRow[col].trim();
+      if (rawName.isNotEmpty) sourceFields[rawName] = semantic;
+    }
+
     final looksLikeHeader =
         firstRow.every((c) => !c.trim().startsWith('http'));
     if (looksLikeHeader) {
@@ -307,6 +332,25 @@ class BookmarkImporter {
       }
     }
 
+    if (hasHeader) {
+      mapColumn(urlCol, 'url');
+      mapColumn(titleCol, 'title');
+      mapColumn(excerptCol, 'excerpt');
+      mapColumn(folderCol, 'collection');
+      mapColumn(tagsCol, 'tag');
+      mapColumn(siteCol, 'siteName');
+      mapColumn(authorCol, 'author');
+      mapColumn(dateCol, 'savedAt');
+      mapColumn(publishedCol, 'publishedAt');
+    } else {
+      // Position-based fallback for headerless CSV/TSV exports.
+      sourceFields['column_0'] = 'url';
+      if (titleCol == 1) sourceFields['column_1'] = 'title';
+      if (excerptCol >= 0) {
+        sourceFields['column_$excerptCol'] = 'excerpt';
+      }
+    }
+
     final records = <BookmarkRecord>[];
     final start = hasHeader ? 1 : 0;
     for (var r = start; r < rows.length; r++) {
@@ -328,6 +372,7 @@ class BookmarkImporter {
         collections: folder.isEmpty ? const [] : [folder],
         savedAt: _parseDate(cell(dateCol)),
         publishedAt: publishedCol >= 0 ? _parseDate(cell(publishedCol)) : null,
+        sourceFields: Map<String, String>.from(sourceFields),
       ));
     }
     return records;
@@ -395,7 +440,12 @@ class BookmarkImporter {
         clippedAt: savedAt,
         createdAt: savedAt,
         updatedAt: now,
-        metadata: {'imported': true, 'sourceFormat': sourceFormat},
+        metadata: {
+          'imported': true,
+          'sourceFormat': sourceFormat,
+          if (record.sourceFields.isNotEmpty)
+            'sourceFields': Map<String, String>.from(record.sourceFields),
+        },
       );
     }).toList();
   }
@@ -406,6 +456,57 @@ class BookmarkImporter {
 
   static bool _isHttp(String url) =>
       url.startsWith('http://') || url.startsWith('https://');
+
+  /// Actual Raindrop JSON keys present on one record and their normalized
+  /// semantic fields. Nested object paths use dotted notation.
+  static Map<String, String> _raindropSourceFields(Map<String, dynamic> raw) {
+    final fields = <String, String>{};
+    void putIfPresent(String key, String semantic) {
+      if (raw[key] != null) fields[key] = semantic;
+    }
+
+    putIfPresent('link', 'url');
+    putIfPresent('url', 'url');
+    putIfPresent('title', 'title');
+    putIfPresent('excerpt', 'excerpt');
+    putIfPresent('note', 'excerpt');
+    putIfPresent('tags', 'tag');
+    putIfPresent('author', 'author');
+    putIfPresent('creator', 'author');
+    putIfPresent('created', 'savedAt');
+    putIfPresent('createdAt', 'savedAt');
+    putIfPresent('added', 'savedAt');
+    putIfPresent('datePublished', 'publishedAt');
+    putIfPresent('published', 'publishedAt');
+    putIfPresent('publishedDate', 'publishedAt');
+    putIfPresent('publicationDate', 'publishedAt');
+
+    final collection = raw['collection'];
+    if (collection is Map<String, dynamic>) {
+      if (collection['title'] != null) {
+        fields['collection.title'] = 'collection';
+      }
+    } else if (collection != null) {
+      fields['collection'] = 'collection';
+    }
+
+    final author = raw['author'] ?? raw['creator'];
+    if (author is Map<String, dynamic> && author['name'] != null) {
+      fields['author.name'] = 'author';
+    }
+    return fields;
+  }
+
+  /// Actual Pinboard JSON fields present on one record. The URL is the map's
+  /// object key and remains the record's canonical URL rather than a column.
+  static Map<String, String> _pinboardSourceFields(Map<String, dynamic> raw) {
+    final fields = <String, String>{};
+    if (raw['description'] != null) fields['description'] = 'title';
+    if (raw['extended'] != null) fields['extended'] = 'excerpt';
+    if (raw['tags'] != null) fields['tags'] = 'tag';
+    if (raw['time'] != null) fields['time'] = 'savedAt';
+    return fields;
+  }
 
   static String? _string(Object? value) {
     if (value == null) return null;

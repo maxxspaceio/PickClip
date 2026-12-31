@@ -1542,6 +1542,7 @@ class ClipStore extends ChangeNotifier {
         title: item.title,
         sourceFile: sourceFile,
         sourceIndex: i,
+        sourceFields: ImportEntry.sourceFieldsFromMetadata(item.metadata),
         metadata: item.metadata,
         task: (entry) => _repository.add(
           item.copyWith(

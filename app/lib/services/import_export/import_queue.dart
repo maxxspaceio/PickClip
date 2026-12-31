@@ -51,13 +51,35 @@ class ImportEntry {
   bool get isFailed => status == ImportEntryStatus.failed;
 
   /// Provenance metadata merged onto the imported item's metadata. Queue
-  /// provenance is layered on top of any caller-supplied [metadata].
+  /// provenance is layered on top of any caller-supplied [metadata], so the
+  /// file/row identity and source-column mapping cannot be overwritten by a
+  /// parsed item's own metadata.
   Map<String, dynamic> toItemMetadata() => <String, dynamic>{
+    ...metadata,
     'imported': true,
     'sourceFile': sourceFile,
     'sourceIndex': sourceIndex,
-    ...metadata,
+    if (sourceFields.isNotEmpty)
+      'sourceFields': Map<String, String>.from(sourceFields),
   };
+
+  /// Normalizes a `sourceFields` map stored in item metadata. JSON metadata can
+  /// arrive with dynamic keys/values after persistence or remote sync.
+  static Map<String, String> sourceFieldsFromMetadata(
+    Map<dynamic, dynamic> metadata,
+  ) {
+    final raw = metadata['sourceFields'];
+    if (raw is! Map) return const {};
+    final result = <String, String>{};
+    raw.forEach((key, value) {
+      final source = key?.toString().trim() ?? '';
+      final semantic = value?.toString().trim() ?? '';
+      if (source.isNotEmpty && semantic.isNotEmpty) {
+        result[source] = semantic;
+      }
+    });
+    return Map<String, String>.unmodifiable(result);
+  }
 }
 
 /// Outcome of registering one record with [ImportQueue.submit].

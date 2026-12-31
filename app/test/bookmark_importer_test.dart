@@ -38,6 +38,14 @@ void main() {
       expect(first.siteName, 'example.com');
       expect(first.clippedAt.toIso8601String(), '2026-12-01T08:30:00.000Z');
       expect(first.metadata['imported'], true);
+      expect(first.metadata['sourceFields'], {
+        'link': 'url',
+        'title': 'title',
+        'excerpt': 'excerpt',
+        'tags': 'tag',
+        'created': 'savedAt',
+        'collection.title': 'collection',
+      });
 
       final second = items[1];
       expect(second.collectionIds, isEmpty);
@@ -116,6 +124,12 @@ void main() {
       expect(item.tagIds, ['research', 'flutter']);
       expect(item.clippedAt.toIso8601String(), '2026-11-20T10:00:00.000Z');
       expect(item.metadata['sourceFormat'], 'pinboard-json');
+      expect(item.metadata['sourceFields'], {
+        'description': 'title',
+        'extended': 'excerpt',
+        'tags': 'tag',
+        'time': 'savedAt',
+      });
       expect(item.publishedAt, isNull);
     });
   });
@@ -135,6 +149,13 @@ void main() {
       expect(first.clippedAt.toIso8601String(), '2026-10-05T09:00:00.000Z');
       expect(items[1].collectionIds, isEmpty);
       expect(items[1].excerpt, isNull);
+      expect(first.metadata['sourceFields'], {
+        'Title': 'title',
+        'URL': 'url',
+        'Selection': 'excerpt',
+        'Folder': 'collection',
+        'Timestamp': 'savedAt',
+      });
     });
   });
 
@@ -155,10 +176,23 @@ void main() {
       expect(first.collectionIds, ['技术收藏']);
       expect(first.tagIds, ['dart', 'db']);
       expect(first.excerpt, '这是条目备注。');
+      expect(first.metadata['sourceFields'], {
+        'href': 'url',
+        'A:text': 'title',
+        'TAGS': 'tag',
+        'ADD_DATE': 'savedAt',
+        'H3': 'collection',
+        'DD': 'excerpt',
+      });
       // ADD_DATE is a Unix second timestamp (1733049000 ≈ 2024-12-01).
       expect(first.clippedAt.year, 2024);
 
       expect(items[1].collectionIds, ['技术收藏']);
+      expect(items[1].metadata['sourceFields'], {
+        'href': 'url',
+        'A:text': 'title',
+        'H3': 'collection',
+      });
       expect(items[1].tagIds, isEmpty);
     });
 
@@ -199,6 +233,11 @@ void main() {
       expect(item.url, 'https://example.com/c');
       expect(item.title, '中文标题');
       expect(item.excerpt, '一条备注');
+      expect(item.metadata['sourceFields'], {
+        '网址': 'url',
+        '标题': 'title',
+        '备注': 'excerpt',
+      });
     });
 
     test('maps author column from English and Chinese headers', () {

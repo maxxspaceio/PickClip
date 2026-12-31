@@ -236,7 +236,16 @@ void main() {
         canonicalUrl: 'https://example.com/p',
         sourceFile: 'pocket.html',
         sourceIndex: 7,
-        metadata: const {'sourceFormat': 'netscape-html', 'tag': 'read'},
+        sourceFields: const {'folder': 'collection', 'tags': 'tag'},
+        metadata: const {
+          'sourceFormat': 'netscape-html',
+          'tag': 'read',
+          // Parsed metadata cannot override queue-level row provenance.
+          'sourceFile': 'wrong.html',
+          'sourceIndex': 99,
+          'imported': false,
+          'sourceFields': {'stale': 'stale'},
+        },
       );
 
       final metadata = entry.toItemMetadata();
@@ -245,6 +254,23 @@ void main() {
       expect(metadata['sourceIndex'], 7);
       expect(metadata['sourceFormat'], 'netscape-html');
       expect(metadata['tag'], 'read');
+      expect(metadata['sourceFields'], {
+        'folder': 'collection',
+        'tags': 'tag',
+      });
+    });
+
+    test('sourceFieldsFromMetadata tolerates dynamic JSON maps', () {
+      expect(
+        ImportEntry.sourceFieldsFromMetadata(const {
+          'sourceFields': {'网址': 'url', '': 'ignored', 'tags': ''},
+        }),
+        {'网址': 'url'},
+      );
+      expect(
+        ImportEntry.sourceFieldsFromMetadata(const {'sourceFields': 'nope'}),
+        isEmpty,
+      );
     });
   });
 }
