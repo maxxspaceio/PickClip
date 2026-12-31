@@ -42,6 +42,23 @@ void main() {
   }
 
   group('SQLite split metadata / body', () {
+    test('sync metadata cursors persist across reads', () async {
+      final store = await openInMemory();
+
+      expect(await store.readSyncMeta('item_deletion_cursor:user-1'), isNull);
+      await store.writeSyncMeta('item_deletion_cursor:user-1', 1766313600000);
+
+      expect(
+        await store.readSyncMeta('item_deletion_cursor:user-1'),
+        1766313600000,
+      );
+      await store.writeSyncMeta('item_deletion_cursor:user-1', 1766317200000);
+      expect(
+        await store.readSyncMeta('item_deletion_cursor:user-1'),
+        1766317200000,
+      );
+    });
+
     test('summary projection excludes body; full load keeps content', () async {
       final store = await openInMemory();
       await store.upsert(_item('a', content: '很长的正文内容'));
@@ -215,6 +232,38 @@ void main() {
     );
 
     test(
+      'deletion feed uses and advances a persisted per-user cursor',
+      () async {
+        final local = _FakeLocalStore();
+        final deletionTime = DateTime.utc(2026, 12, 21, 9);
+        final gone = _item(
+          'gone',
+          updatedAt: deletionTime,
+        ).copyWith(deletedAt: deletionTime);
+        final deletionCursorMs = gone.updatedAt.millisecondsSinceEpoch;
+        await local.upsert(gone);
+        const cursorKey = 'item_deletion_cursor:anonymous';
+        await local.writeSyncMeta(cursorKey, 1);
+
+        final remote = _RecordingRemote(deletedItems: [gone]);
+        final repo = ItemRepository(local: local, remote: remote);
+
+        await repo.fetchChangedSinceLocalCursor();
+
+        expect(remote.lastDeletedSinceMs, 1);
+        expect(await local.readSyncMeta(cursorKey), deletionCursorMs);
+        expect(await local.getItemById('gone'), isNull);
+
+        // Once the feed is empty, the stored cursor remains and subsequent
+        // pulls do not fall back to the full tombstone feed.
+        remote.deletedItems = [];
+        await repo.fetchChangedSinceLocalCursor();
+        expect(remote.lastDeletedSinceMs, deletionCursorMs);
+        expect(await local.readSyncMeta(cursorKey), deletionCursorMs);
+      },
+    );
+
+    test(
       'fetchAll reconciles remote tombstones through the full pull path',
       () async {
         final local = _FakeLocalStore();
@@ -241,6 +290,7 @@ void main() {
 class _FakeLocalStore extends LocalStore {
   final Map<String, ClipItem> _rows = {};
   final Map<String, List<ItemRevision>> _revisions = {};
+  final Map<String, int> syncMeta = {};
 
   @override
   Future<List<ClipItem>> loadItems() async => _rows.values.toList();
@@ -279,15 +329,25 @@ class _FakeLocalStore extends LocalStore {
   @override
   Future<List<String>> searchFts(String query, {int limit = 50}) async =>
       const [];
+
+  @override
+  Future<int?> readSyncMeta(String key) async => syncMeta[key];
+
+  @override
+  Future<void> writeSyncMeta(String key, int value) async {
+    syncMeta[key] = value;
+  }
 }
 
 class _RecordingRemote extends RemoteItemStore {
-  _RecordingRemote({required this.remoteItems, List<ClipItem>? deletedItems})
-    : deletedItems = deletedItems ?? [];
+  _RecordingRemote({List<ClipItem>? remoteItems, List<ClipItem>? deletedItems})
+    : remoteItems = remoteItems ?? const [],
+      deletedItems = deletedItems ?? [];
 
   List<ClipItem> remoteItems;
   List<ClipItem> deletedItems;
   int? lastSinceMs;
+  int? lastDeletedSinceMs;
 
   @override
   Future<List<ClipItem>> fetchItems({int? sinceMs}) async {
@@ -296,9 +356,14 @@ class _RecordingRemote extends RemoteItemStore {
   }
 
   @override
-  Future<List<ClipItem>> fetchDeletedItems({int? sinceMs}) async => [
-    ...deletedItems,
-  ];
+  Future<List<ClipItem>> fetchDeletedItems({int? sinceMs}) async {
+    lastDeletedSinceMs = sinceMs;
+    if (sinceMs == null) return [...deletedItems];
+    final cursor = DateTime.fromMillisecondsSinceEpoch(sinceMs, isUtc: true);
+    return deletedItems
+        .where((item) => !item.updatedAt.isBefore(cursor))
+        .toList();
+  }
 
   @override
   Future<void> upsertItem(ClipItem item) async {}

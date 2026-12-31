@@ -151,9 +151,18 @@ class _FakeLocalStore implements LocalStore {
 
   @override
   Future<void> deleteSyncBase(String itemId) async {}
+
+  @override
+  Future<int?> readSyncMeta(String key) async => null;
+
+  @override
+  Future<void> writeSyncMeta(String key, int value) async {}
 }
 
 class _FakeRemote implements RemoteItemStore {
+  @override
+  String? get currentUserId => null;
+
   final List<Attachment> pushed = [];
   final List<Attachment> remoteAttachments = [];
   bool failAttachments = false;

@@ -124,6 +124,14 @@ abstract class LocalStore {
 
   /// Removes the base snapshot for an item (called on hard delete).
   Future<void> deleteSyncBase(String itemId) async {}
+
+  /// Reads a small persistent sync cursor/metadata value. Stores without a
+  /// key-value table return null; callers treat that as a full feed.
+  Future<int?> readSyncMeta(String key) async => null;
+
+  /// Persists a small sync cursor/metadata value. Default is a no-op for
+  /// in-memory and legacy JSON stores.
+  Future<void> writeSyncMeta(String key, int value) async {}
 }
 
 /// JSON-file-backed cache. Used as the fallback when SQLite cannot open,
@@ -429,6 +437,15 @@ class JsonLocalStore implements LocalStore {
     if (bases.remove(itemId) != null) await _saveAllSyncBase(bases);
   }
 
+  // The JSON fallback is used only when SQLite cannot open. Keeping deletion
+  // cursors in memory means a fallback launch reconciles the full tombstone
+  // feed, which remains safe and idempotent.
+  @override
+  Future<int?> readSyncMeta(String key) async => null;
+
+  @override
+  Future<void> writeSyncMeta(String key, int value) async {}
+
   @override
   Future<List<String>> searchFts(String query, {int limit = 50}) async => const [];
 
@@ -603,4 +620,12 @@ class LazyLocalStore implements LocalStore {
   @override
   Future<void> deleteSyncBase(String itemId) async =>
       (await _resolve()).deleteSyncBase(itemId);
+
+  @override
+  Future<int?> readSyncMeta(String key) =>
+      _resolve().then((store) => store.readSyncMeta(key));
+
+  @override
+  Future<void> writeSyncMeta(String key, int value) =>
+      _resolve().then((store) => store.writeSyncMeta(key, value));
 }

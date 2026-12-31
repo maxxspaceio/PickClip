@@ -28,6 +28,9 @@ class SupabaseItemsApi implements RemoteItemStore {
 
   final SupabaseClient _client;
 
+  @override
+  String? get currentUserId => _client.auth.currentUser?.id;
+
   String get _userId => _client.auth.currentUser!.id;
 
   /// Pulls non-deleted items, flattening embedded tag / collection links.

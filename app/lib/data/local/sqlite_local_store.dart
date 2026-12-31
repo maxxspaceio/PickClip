@@ -49,7 +49,7 @@ class SqliteLocalStore implements LocalStore {
     final db = await f.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 7,
+        version: 8,
         onCreate: (db, version) async {
           await _createItemsTable(db);
           await _createRevisionsTable(db);
@@ -57,6 +57,7 @@ class SqliteLocalStore implements LocalStore {
           await _createHighlightsTable(db);
           await _createAttachmentsTable(db);
           await _createSyncBaseTable(db);
+          await _createSyncMetaTable(db);
         },
         onUpgrade: (db, oldVersion, newVersion) async {
           if (oldVersion < 2) {
@@ -77,6 +78,9 @@ class SqliteLocalStore implements LocalStore {
           }
           if (oldVersion < 7) {
             await _splitBodyColumns(db);
+          }
+          if (oldVersion < 8) {
+            await _createSyncMetaTable(db);
           }
         },
       ),
@@ -274,6 +278,15 @@ class SqliteLocalStore implements LocalStore {
     ''');
   }
 
+  static Future<void> _createSyncMetaTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS sync_meta (
+        key TEXT PRIMARY KEY,
+        value INTEGER NOT NULL
+      )
+    ''');
+  }
+
   @override
   Future<ClipItem?> loadSyncBase(String itemId) async {
     final rows = await _db.query(
@@ -339,6 +352,27 @@ class SqliteLocalStore implements LocalStore {
   @override
   Future<void> deleteSyncBase(String itemId) async {
     await _db.delete('sync_base', where: 'item_id = ?', whereArgs: [itemId]);
+  }
+
+  @override
+  Future<int?> readSyncMeta(String key) async {
+    final rows = await _db.query(
+      'sync_meta',
+      where: 'key = ?',
+      whereArgs: [key],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return rows.first['value'] as int?;
+  }
+
+  @override
+  Future<void> writeSyncMeta(String key, int value) async {
+    await _db.insert(
+      'sync_meta',
+      {'key': key, 'value': value},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
   }
 
   static Future<void> _createAttachmentsTable(Database db) async {

@@ -170,14 +170,29 @@ class ItemRepository {
     RemoteItemStore remote,
     List<ClipItem> localRows,
   ) async {
-    final deleted = await remote.fetchDeletedItems();
+    final cursorKey =
+        'item_deletion_cursor:${remote.currentUserId ?? 'anonymous'}';
+    final storedCursor = await _local.readSyncMeta(cursorKey);
+    final sinceMs = (storedCursor == null || storedCursor == 0)
+        ? null
+        : storedCursor;
+    final deleted = await remote.fetchDeletedItems(sinceMs: sinceMs);
     if (deleted.isEmpty) return;
+
     final deletedIds = deleted.map((e) => e.id).toSet();
+    var latestDeletedMs = sinceMs ?? 0;
     for (final local in localRows) {
       if (deletedIds.contains(local.id)) {
         await _local.delete(local.id);
       }
     }
+    for (final tombstone in deleted) {
+      final ms = tombstone.updatedAt.millisecondsSinceEpoch;
+      if (ms > latestDeletedMs) latestDeletedMs = ms;
+    }
+    // Advance only after every local purge succeeds. A failure leaves the
+    // cursor at its old value so the next pull replays the deletion feed.
+    await _local.writeSyncMeta(cursorKey, latestDeletedMs);
   }
 
   Future<ClipItem?> getById(String id) => _local.getItemById(id);
