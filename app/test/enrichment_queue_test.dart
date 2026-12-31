@@ -119,6 +119,18 @@ class _ThrowingEmbeddingProvider implements EmbeddingProvider {
 
 /// Throws on the first [throwCount] embed calls, then returns a valid
 /// vector; lets a standalone embedding job recover within the queue budget.
+class _HangingEmbeddingProvider implements EmbeddingProvider {
+  _HangingEmbeddingProvider(this.gate);
+
+  final Completer<List<double>> gate;
+
+  @override
+  String get id => 'hanging-embed';
+
+  @override
+  Future<List<double>> embed(String text) => gate.future;
+}
+
 class _LimitedThrowingEmbeddingProvider implements EmbeddingProvider {
   _LimitedThrowingEmbeddingProvider(this.throwCount);
 
@@ -1028,4 +1040,196 @@ void main() {
     expect(store.visibleEmbeddingFailureCount, 0);
     store.dispose();
   });
+
+  test(
+    'delete clears retained AI failure and removes it from the panel',
+    () async {
+      final local = _FakeLocalStore();
+      final item = _seed(
+        'delete-enrich-fail',
+        metadata: const {'enrichmentPending': true},
+      );
+      await local.saveItems([item]);
+
+      final store = ClipStore(
+        repository: ItemRepository(local: local, remote: _FakeRemote()),
+        aiService: AiService(provider: _ThrowingAiProvider()),
+        embedder: _FakeEmbeddingProvider(),
+      );
+      await store.load();
+
+      final start = DateTime.now();
+      while (store.enrichmentFailedCount == 0 &&
+          DateTime.now().difference(start) < const Duration(seconds: 2)) {
+        await Future.delayed(const Duration(milliseconds: 50));
+      }
+      expect(store.visibleEnrichmentFailureCount, 1);
+
+      await store.delete(item.id);
+
+      expect(store.enrichmentFailedCount, 0);
+      expect(store.enrichmentFailedIds, isEmpty);
+      expect(store.enrichmentFailureEntries, isEmpty);
+      expect(store.visibleEnrichmentFailureCount, 0);
+      expect(store.items, isEmpty);
+      final deleted = (await local.loadItems()).single;
+      expect(deleted.isDeleted, isTrue);
+      expect(
+        deleted.enrichmentFailed,
+        isTrue,
+        reason: 'soft-deleted metadata is retained for tombstone sync',
+      );
+      store.dispose();
+    },
+  );
+
+  test(
+    'delete clears retained embedding failure and removes it from panel',
+    () async {
+      final local = _FakeLocalStore();
+      final item = _seed(
+        'delete-embed-fail',
+        metadata: const {'enrichmentPending': true},
+      );
+      await local.saveItems([item]);
+
+      final store = ClipStore(
+        repository: ItemRepository(local: local, remote: _FakeRemote()),
+        aiService: AiService(provider: _FakeAiProvider()),
+        embedder: _ThrowingEmbeddingProvider(),
+      );
+      await store.load();
+
+      final start = DateTime.now();
+      while (store.embeddingFailedCount == 0 &&
+          DateTime.now().difference(start) < const Duration(seconds: 2)) {
+        await Future.delayed(const Duration(milliseconds: 50));
+      }
+      expect(store.visibleEmbeddingFailureCount, 1);
+
+      await store.delete(item.id);
+
+      expect(store.embeddingFailedCount, 0);
+      expect(store.embeddingFailedIds, isEmpty);
+      expect(store.embeddingFailureEntries, isEmpty);
+      expect(store.visibleEmbeddingFailureCount, 0);
+      expect(store.items, isEmpty);
+      store.dispose();
+    },
+  );
+
+  test(
+    'remote purge hides a queue failure retained for a deleted item',
+    () async {
+      final local = _FakeLocalStore();
+      final item = _seed(
+        'remote-purge-fail',
+        metadata: const {'enrichmentPending': true},
+      );
+      await local.saveItems([item]);
+
+      final store = ClipStore(
+        repository: ItemRepository(local: local, remote: _FakeRemote()),
+        aiService: AiService(provider: _ThrowingAiProvider()),
+        embedder: _FakeEmbeddingProvider(),
+      );
+      await store.load();
+
+      final start = DateTime.now();
+      while (store.enrichmentFailedCount == 0 &&
+          DateTime.now().difference(start) < const Duration(seconds: 2)) {
+        await Future.delayed(const Duration(milliseconds: 50));
+      }
+      expect(store.visibleEnrichmentFailureCount, 1);
+
+      // The deletion feed hard-purges the local row after the remote tombstone
+      // is confirmed; the in-memory queue may settle slightly later.
+      await local.delete(item.id);
+      await store.load();
+
+      expect(store.items, isEmpty);
+      expect(store.visibleEnrichmentFailureCount, 0);
+      expect(store.enrichmentFailureEntries, isEmpty);
+      store.dispose();
+    },
+  );
+
+  test(
+    'deleting an active AI job prevents a late failure from being retained',
+    () async {
+      final local = _FakeLocalStore();
+      final item = _seed(
+        'active-ai-delete',
+        metadata: const {'enrichmentPending': true},
+      );
+      await local.saveItems([item]);
+      final gate = Completer<AiOrganizeResult>();
+      final store = ClipStore(
+        repository: ItemRepository(local: local, remote: _FakeRemote()),
+        aiService: AiService(provider: _HangingAiProvider(gate)),
+        embedder: _FakeEmbeddingProvider(),
+      );
+      await store.load();
+      expect(store.enrichmentActiveCount, 1);
+
+      await store.delete(item.id);
+      gate.complete(
+        const AiOrganizeResult(
+          summary: '迟到的摘要',
+          categoryPath: 'AI/测试',
+          tags: ['测试'],
+        ),
+      );
+      await Future.delayed(const Duration(milliseconds: 80));
+
+      expect(store.enrichmentFailedCount, 0);
+      expect(store.visibleEnrichmentFailureCount, 0);
+      final saved = (await local.loadItems()).single;
+      expect(saved.isDeleted, isTrue);
+      expect(
+        saved.excerpt,
+        isNull,
+        reason: 'a deleted item must not be resurrected by a late AI result',
+      );
+      store.dispose();
+    },
+  );
+
+  test(
+    'deleting an active embedding job prevents a late failure from retained',
+    () async {
+      final local = _FakeLocalStore();
+      final item = _seed(
+        'active-embed-delete',
+        metadata: const {'enrichmentPending': true},
+      );
+      await local.saveItems([item]);
+      final gate = Completer<List<double>>();
+      final store = ClipStore(
+        repository: ItemRepository(local: local, remote: _FakeRemote()),
+        aiService: AiService(provider: _FakeAiProvider()),
+        embedder: _HangingEmbeddingProvider(gate),
+      );
+      await store.load();
+
+      final start = DateTime.now();
+      while (store.embeddingActiveCount == 0 &&
+          DateTime.now().difference(start) < const Duration(seconds: 2)) {
+        await Future.delayed(const Duration(milliseconds: 20));
+      }
+      expect(store.embeddingActiveCount, 1);
+
+      await store.delete(item.id);
+      gate.complete(List<double>.filled(Env.cloudEmbeddingDims, 0.1));
+      await Future.delayed(const Duration(milliseconds: 80));
+
+      expect(store.embeddingFailedCount, 0);
+      expect(store.visibleEmbeddingFailureCount, 0);
+      final saved = (await local.loadItems()).single;
+      expect(saved.isDeleted, isTrue);
+      expect(saved.embeddingErrorDetail, isEmpty);
+      store.dispose();
+    },
+  );
+
 }

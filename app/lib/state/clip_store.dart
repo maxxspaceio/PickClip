@@ -541,6 +541,8 @@ class ClipStore extends ChangeNotifier {
   /// empty when semantic search did not run or returned no matches.
   Map<String, double> get semanticScore => Map.unmodifiable(_semanticMatches);
 
+  bool _isActiveLibraryItem(String id) => _items.any((item) => item.id == id);
+
   /// Background enrichment queue visibility: jobs waiting to run, currently
   /// running, and those that failed after the bounded retry budget.
   int get enrichmentPendingCount => _enrichQueue.pendingCount;
@@ -590,6 +592,9 @@ class ClipStore extends ChangeNotifier {
   List<BackgroundJobFailure> get enrichmentFailureEntries {
     final byId = <String, BackgroundJobFailure>{};
     for (final id in _enrichQueue.failedJobIds) {
+      // Remote deletion reconciliation can hard-remove a row while its queue
+      // failure is still retained. Deleted items must not appear as failures.
+      if (!_isActiveLibraryItem(id)) continue;
       byId[id] = BackgroundJobFailure(
         id: id,
         message: enrichmentFailureMessage(id) ?? 'AI 整理失败',
@@ -717,6 +722,7 @@ class ClipStore extends ChangeNotifier {
   List<BackgroundJobFailure> get embeddingFailureEntries {
     final byId = <String, BackgroundJobFailure>{};
     for (final id in _embeddingQueue.failedJobIds) {
+      if (!_isActiveLibraryItem(id)) continue;
       byId[id] = BackgroundJobFailure(
         id: id,
         message: embeddingFailureMessage(id) ?? '向量嵌入失败',
@@ -1118,7 +1124,7 @@ class ClipStore extends ChangeNotifier {
         .submit(itemId, () => _enrichInBackground(itemId))
         .catchError((Object error) async {
           final current = await _repository.getById(itemId);
-          if (current == null) return;
+          if (current == null || current.isDeleted) return;
           // A cancelled job only clears the pending marker; it is not a
           // terminal enrichment failure. A terminal failure records a short
           // trimmed reason on the item so the detail survives a reload.
@@ -1237,29 +1243,39 @@ class ClipStore extends ChangeNotifier {
   /// retries within its bounded budget before reporting final failure.
   Future<void> _enrichInBackground(String itemId) async {
     final item = await _repository.getById(itemId);
-    if (item == null) return;
-    final aiResult = await ai.organize(
-      title: item.title,
-      content: item.content ?? '',
-      siteName: item.siteName ?? '',
-    );
-    final aiTags = normalizeCollectionNames(aiResult.tags);
-    final next = item.copyWith(
-      excerpt: aiResult.summary.isEmpty ? item.excerpt : aiResult.summary,
-      categoryPath: aiResult.categoryPath,
-      // Offline / local placeholder providers may return an empty tag list;
-      // keep the existing tags instead of wiping manually assigned ones.
-      tagIds: aiTags.isEmpty ? item.tagIds : aiTags,
-      metadata: _mergeMetadata(item, const {'enrichmentPending': false}),
-    );
-    await _repository.update(next);
+    if (item == null || item.isDeleted) return;
+    try {
+      final aiResult = await ai.organize(
+        title: item.title,
+        content: item.content ?? '',
+        siteName: item.siteName ?? '',
+      );
+      final current = await _repository.getById(itemId);
+      if (current == null || current.isDeleted) return;
+      final aiTags = normalizeCollectionNames(aiResult.tags);
+      final next = current.copyWith(
+        excerpt: aiResult.summary.isEmpty ? current.excerpt : aiResult.summary,
+        categoryPath: aiResult.categoryPath,
+        // Offline / local placeholder providers may return an empty tag list;
+        // keep the existing tags instead of wiping manually assigned ones.
+        tagIds: aiTags.isEmpty ? current.tagIds : aiTags,
+        metadata: _mergeMetadata(current, const {'enrichmentPending': false}),
+      );
+      await _repository.update(next);
 
-    // Vectorization runs on a dedicated queue, isolated from the AI organize
-    // step: an embedder or embedding-persistence failure must not discard the
-    // persisted summary and tags, nor mark the item as enrichment-failed. The
-    // embedding queue retries within its own budget and retains the job for an
-    // explicit later retry via [retryFailedEmbedding].
-    unawaited(_enqueueEmbedding(next.id));
+      // Vectorization runs on a dedicated queue, isolated from the AI organize
+      // step: an embedder or embedding-persistence failure must not discard the
+      // persisted summary and tags, nor mark the item as enrichment-failed. The
+      // embedding queue retries within its own budget and retains the job for an
+      // explicit later retry via [retryFailedEmbedding].
+      unawaited(_enqueueEmbedding(next.id));
+    } catch (error) {
+      // Deletion can race an in-flight provider call. The item is no longer
+      // visible, so don't retain a terminal queue failure or write metadata.
+      final latest = await _repository.getById(itemId);
+      if (latest == null || latest.isDeleted) return;
+      rethrow;
+    }
   }
 
   /// Submits a standalone vectorization job for [itemId] to the dedicated
@@ -1270,15 +1286,15 @@ class ClipStore extends ChangeNotifier {
     // longer appears in the failed list before the repository update below.
     _embeddingQueue.clearFailed(itemId);
     // Persist the pending marker before submitting so a process shutdown
-    // leaves a recoverable record for the next load.
+    // leaves a recoverable record for the next load. A row deleted while the
+    // job was queued must not be resurrected or enqueued.
     final current = await _repository.getById(itemId);
-    if (current != null) {
-      await _repository.update(
-        current.copyWith(
-          metadata: _mergeMetadata(current, const {'embeddingPending': true}),
-        ),
-      );
-    }
+    if (current == null || current.isDeleted) return;
+    await _repository.update(
+      current.copyWith(
+        metadata: _mergeMetadata(current, const {'embeddingPending': true}),
+      ),
+    );
     return _embeddingQueue
         .submit(itemId, () => _runEmbedding(itemId))
         .catchError((Object error) async {
@@ -1289,7 +1305,7 @@ class ClipStore extends ChangeNotifier {
             return;
           }
           final current = await _repository.getById(itemId);
-          if (current == null) return;
+          if (current == null || current.isDeleted) return;
           await _repository.update(
             current.copyWith(
               metadata: _mergeMetadata(current, {
@@ -1311,9 +1327,11 @@ class ClipStore extends ChangeNotifier {
   /// the job for an explicit later retry.
   Future<void> _runEmbedding(String itemId) async {
     final item = await _repository.getById(itemId);
-    if (item == null) return;
+    if (item == null || item.isDeleted) return;
     try {
       final vector = await embedder.embed(_embeddingText(item));
+      final current = await _repository.getById(itemId);
+      if (current == null || current.isDeleted) return;
       if (vector.isNotEmpty && vector.length == Env.cloudEmbeddingDims) {
         await _repository.upsertEmbedding(
           itemId: item.id,
@@ -1322,28 +1340,24 @@ class ClipStore extends ChangeNotifier {
           dims: Env.cloudEmbeddingDims,
         );
       }
-      final current = await _repository.getById(itemId);
-      if (current != null) {
-        await _repository.update(
-          current.copyWith(
-            metadata: _mergeMetadata(current, const {
-              'embeddingPending': false,
-              'embeddingErrorDetail': '',
-            }),
-          ),
-        );
-      }
+      await _repository.update(
+        current.copyWith(
+          metadata: _mergeMetadata(current, const {
+            'embeddingPending': false,
+            'embeddingErrorDetail': '',
+          }),
+        ),
+      );
     } catch (error) {
       final current = await _repository.getById(itemId);
-      if (current != null) {
-        await _repository.update(
-          current.copyWith(
-            metadata: _mergeMetadata(current, {
-              'embeddingErrorDetail': _failureDetail(error),
-            }),
-          ),
-        );
-      }
+      if (current == null || current.isDeleted) return;
+      await _repository.update(
+        current.copyWith(
+          metadata: _mergeMetadata(current, {
+            'embeddingErrorDetail': _failureDetail(error),
+          }),
+        ),
+      );
       rethrow;
     }
   }
@@ -1398,6 +1412,13 @@ class ClipStore extends ChangeNotifier {
   static bool isLocalOnly(ClipItem item) => item.metadata['localOnly'] == true;
 
   Future<void> delete(String id) async {
+    // Pending jobs can be cancelled immediately; retained failures belong to
+    // the deleted item and must not linger in the queue panel. Active jobs
+    // detect the soft-deleted row after their provider call settles and stop.
+    _enrichQueue.cancel(id);
+    _embeddingQueue.cancel(id);
+    _enrichQueue.clearFailed(id);
+    _embeddingQueue.clearFailed(id);
     await _repository.softDelete(id);
     await load();
   }
