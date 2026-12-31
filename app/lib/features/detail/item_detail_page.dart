@@ -50,6 +50,7 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
   bool _attaching = false;
   bool _loading = true;
   bool _loadFailed = false;
+  bool _retryingFailure = false;
 
   /// Latest selected plain text in the body, used by the context-menu
   /// "高亮选中" action.
@@ -193,6 +194,42 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
         _loading = false;
       });
     }
+  }
+
+  Future<void> _retryItemFailure(
+    ClipItem item, {
+    required bool embedding,
+  }) async {
+    if (_retryingFailure) return;
+    setState(() => _retryingFailure = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final retried = embedding
+          ? await widget.store.retryEmbeddingForItem(item.id)
+          : await widget.store.retryEnrichmentForItem(item.id);
+      if (!mounted) return;
+      await _load();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(retried ? '已重新加入后台队列' : '当前条目没有可重试的失败'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _retryingFailure = false);
+    }
+  }
+
+  Future<void> _dismissItemFailure(
+    ClipItem item, {
+    required bool embedding,
+  }) async {
+    if (embedding) {
+      await widget.store.dismissEmbeddingFailure(item.id);
+    } else {
+      await widget.store.dismissEnrichmentFailure(item.id);
+    }
+    if (!mounted) return;
+    await _load();
   }
 
   /// Dialog to add a highlight: quote (required), optional context, color.
@@ -1155,6 +1192,111 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
     );
   }
 
+  Widget _buildProcessingFailures(ClipItem item) {
+    final cards = <Widget>[];
+    if (item.enrichmentFailed) {
+      cards.add(_buildFailureCard(
+        icon: Icons.auto_awesome_outlined,
+        title: 'AI 整理失败',
+        detail: item.enrichmentErrorDetail,
+        retryLabel: '重试整理',
+        onRetry: () => _retryItemFailure(item, embedding: false),
+        onDismiss: () => _dismissItemFailure(item, embedding: false),
+      ));
+    }
+    if (item.embeddingErrorDetail.isNotEmpty) {
+      cards.add(_buildFailureCard(
+        icon: Icons.analytics_outlined,
+        title: '向量嵌入失败',
+        detail: item.embeddingErrorDetail,
+        retryLabel: '重试向量',
+        onRetry: () => _retryItemFailure(item, embedding: true),
+        onDismiss: () => _dismissItemFailure(item, embedding: true),
+      ));
+    }
+    if (cards.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ...cards,
+        const SizedBox(height: AppSpacing.md),
+      ],
+    );
+  }
+
+  Widget _buildFailureCard({
+    required IconData icon,
+    required String title,
+    required String detail,
+    required String retryLabel,
+    required VoidCallback onRetry,
+    required VoidCallback onDismiss,
+  }) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: colorScheme.errorContainer,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(
+          color: colorScheme.error.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 18, color: colorScheme.onErrorContainer),
+              const SizedBox(width: AppSpacing.xs),
+              Expanded(
+                child: Text(
+                  title,
+                  style: AppTextStyles.titleSm.copyWith(
+                    color: colorScheme.onErrorContainer,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (detail.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              detail,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.bodySm.copyWith(
+                color: colorScheme.onErrorContainer,
+              ),
+            ),
+          ],
+          const SizedBox(height: AppSpacing.sm),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                onPressed: _retryingFailure ? null : onDismiss,
+                child: const Text('忽略'),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              FilledButton.tonal(
+                onPressed: _retryingFailure ? null : onRetry,
+                child: _retryingFailure
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Text(retryLabel),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildSummaryCard(ClipItem item) {
     final lines = ReaderMeta.excerptLines(item.excerpt);
     return Container(
@@ -1309,6 +1451,7 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
+                              _buildProcessingFailures(item),
                               // Category badge row
                               if (item.categoryPath != null &&
                                   item.categoryPath!.isNotEmpty)

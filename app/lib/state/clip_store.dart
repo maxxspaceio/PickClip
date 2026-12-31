@@ -1163,6 +1163,28 @@ class ClipStore extends ChangeNotifier {
     return failed.length;
   }
 
+  /// Retries one persisted AI enrichment failure from the detail reader.
+  /// Returns false when the item is missing or has no terminal enrichment
+  /// failure. The retry is queued after the pending marker is persisted.
+  Future<bool> retryEnrichmentForItem(String itemId) async {
+    final current = await _repository.getById(itemId);
+    if (current == null || !current.enrichmentFailed) return false;
+
+    await _repository.update(
+      current.copyWith(
+        metadata: _mergeMetadata(current, const {
+          'enrichmentPending': true,
+          'enrichmentError': false,
+          'enrichmentErrorDetail': '',
+        }),
+      ),
+    );
+    await _refreshLocal();
+    notifyListeners();
+    unawaited(_enqueueEnrichment(itemId));
+    return true;
+  }
+
   /// Re-enqueues items whose previous vectorization run exhausted the embedding
   /// queue's retry budget. Clears the persisted embedding error detail and
   /// submits each item to the standalone embedding queue again. Returns the
@@ -1187,6 +1209,27 @@ class ClipStore extends ChangeNotifier {
       notifyListeners();
     }
     return failed.length;
+  }
+
+  /// Retries one persisted vectorization failure from the detail reader.
+  /// Returns false when the item is missing or has no embedding error. AI
+  /// organization state is intentionally untouched.
+  Future<bool> retryEmbeddingForItem(String itemId) async {
+    final current = await _repository.getById(itemId);
+    if (current == null || current.embeddingErrorDetail.isEmpty) return false;
+
+    await _repository.update(
+      current.copyWith(
+        metadata: _mergeMetadata(current, const {
+          'embeddingPending': true,
+          'embeddingErrorDetail': '',
+        }),
+      ),
+    );
+    await _refreshLocal();
+    notifyListeners();
+    unawaited(_enqueueEmbedding(itemId));
+    return true;
   }
 
   /// Background enrichment: organize summary/tags, persist the item, then

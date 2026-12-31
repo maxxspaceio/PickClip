@@ -141,10 +141,11 @@ class _DetailRouterState extends State<_DetailRouter> {
   }
 }
 
-ClipItem _item() {
+ClipItem _item({Map<String, dynamic> metadata = const {}}) {
   final now = DateTime.now().toUtc();
   return ClipItem(
     id: 'item-1',
+    metadata: metadata,
     userId: 'user-1',
     canonicalUrl: 'https://example.com/article',
     url: 'https://example.com/article',
@@ -207,6 +208,47 @@ void main() {
     expect(find.text('高亮'), findsOneWidget);
     expect(find.text('附件'), findsOneWidget);
 
+    store.dispose();
+  });
+
+  testWidgets('detail shows persisted AI and vector failures and dismisses '
+      'them independently', (tester) async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    await repo.add(_item(metadata: const {
+      'enrichmentError': true,
+      'enrichmentErrorDetail': 'organizer unavailable',
+      'embeddingErrorDetail': 'embedder unavailable',
+    }));
+    await store.load();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ItemDetailPage(store: store, itemId: 'item-1', embedded: true),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('AI 整理失败'), findsOneWidget);
+    expect(find.text('organizer unavailable'), findsOneWidget);
+    expect(find.text('向量嵌入失败'), findsOneWidget);
+    expect(find.text('embedder unavailable'), findsOneWidget);
+    expect(find.text('重试整理'), findsOneWidget);
+    expect(find.text('重试向量'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(TextButton, '忽略').first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('AI 整理失败'), findsNothing);
+    expect(find.text('organizer unavailable'), findsNothing);
+    expect(find.text('向量嵌入失败'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(TextButton, '忽略').first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('向量嵌入失败'), findsNothing);
+    expect(find.text('embedder unavailable'), findsNothing);
     store.dispose();
   });
 

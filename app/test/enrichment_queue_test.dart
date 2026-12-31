@@ -313,6 +313,34 @@ void main() {
     store.dispose();
   });
 
+  test('retryEnrichmentForItem clears only the selected persisted failure',
+      () async {
+    final local = _FakeLocalStore();
+    final failed = _seed(
+      'single-enrich-fail',
+      metadata: const {
+        'enrichmentError': true,
+        'enrichmentErrorDetail': 'organizer unavailable',
+      },
+    );
+    final healthy = _seed('single-enrich-ok');
+    await local.saveItems([failed, healthy]);
+    final store = _store(local);
+    await store.load();
+
+    expect(await store.retryEnrichmentForItem('missing'), isFalse);
+    expect(await store.retryEnrichmentForItem(healthy.id), isFalse);
+    expect(await store.retryEnrichmentForItem(failed.id), isTrue);
+
+    final saved =
+        (await local.loadItems()).firstWhere((e) => e.id == failed.id);
+    expect(saved.enrichmentFailed, isFalse);
+    expect(saved.enrichmentPending, isTrue);
+    expect(saved.enrichmentErrorDetail, isEmpty);
+    expect(store.enrichmentFailureMessage(failed.id), isNull);
+    store.dispose();
+  });
+
   test('retains failed job id and failure message, cleared on retry', () async {
     final local = _FakeLocalStore();
     final item = _seed('fail-1', metadata: const {'enrichmentPending': true});
@@ -805,6 +833,33 @@ void main() {
       store.dispose();
     },
   );
+
+  test('retryEmbeddingForItem clears only the selected vector failure',
+      () async {
+    final local = _FakeLocalStore();
+    final failed = _seed(
+      'single-embed-fail',
+      metadata: const {
+        'embeddingPending': false,
+        'embeddingErrorDetail': 'embedder unavailable',
+      },
+    );
+    final healthy = _seed('single-embed-ok');
+    await local.saveItems([failed, healthy]);
+    final store = _store(local);
+    await store.load();
+
+    expect(await store.retryEmbeddingForItem('missing'), isFalse);
+    expect(await store.retryEmbeddingForItem(healthy.id), isFalse);
+    expect(await store.retryEmbeddingForItem(failed.id), isTrue);
+
+    final saved =
+        (await local.loadItems()).firstWhere((e) => e.id == failed.id);
+    expect(saved.embeddingErrorDetail, isEmpty);
+    expect(saved.embeddingPending, isTrue);
+    expect(store.embeddingFailureMessage(failed.id), isNull);
+    store.dispose();
+  });
 
   test('a recovering embedder succeeds on a later queue attempt and clears '
       'the persisted embedding detail', () async {
