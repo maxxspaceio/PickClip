@@ -19,6 +19,7 @@ library;
 import 'dart:convert';
 
 import '../../core/utils/url_normalizer.dart';
+import 'article_extractor.dart';
 import 'site_adapters.dart';
 
 /// Metadata extracted from a fetched web page.
@@ -122,8 +123,8 @@ class _HtmlParser {
     final title = _firstMeta(['og:title', 'twitter:title', 'title', 'headline'])
         .ifEmpty(ld['headline'] ?? '')
         .ifEmpty(_titleFromTag());
-    final siteName =
-        _firstMeta(['og:site_name']).ifEmpty(adapter?.label ?? _hostSiteName());
+    final siteName = _firstMeta(['og:site_name'])
+        .ifEmpty(adapter?.label ?? _hostSiteName());
     final author = _firstMeta([
       'article:author',
       'og:author',
@@ -147,7 +148,7 @@ class _HtmlParser {
       'datecreated',
     ]).ifEmpty(ld['datePublished'] ?? '');
     final favicon = _faviconUrl();
-    final content = _mainText();
+    final content = _mainText(adapter);
     final wordCount = _countWords(content);
     final readingMinutes = wordCount == 0
         ? 0
@@ -266,8 +267,11 @@ class _HtmlParser {
 
     void absorbNode(Map<dynamic, dynamic> node) {
       author ??= pickField(node['author'] ?? node['creator']);
-      datePublished ??= pickScalar(node['datePublished'] ?? node['dateCreated']);
-      final nodeHeadline = pickScalar(node['headline']) ?? pickScalar(node['name']);
+      datePublished ??= pickScalar(
+        node['datePublished'] ?? node['dateCreated'],
+      );
+      final nodeHeadline =
+          pickScalar(node['headline']) ?? pickScalar(node['name']);
       // An explicit `headline` on a later article node overrides a website
       // `name` picked from an earlier graph entry; name stays a last resort.
       if (node.containsKey('headline')) {
@@ -303,7 +307,9 @@ class _HtmlParser {
     final authorLocal = author;
     if (authorLocal != null) result['author'] = authorLocal;
     final datePublishedLocal = datePublished;
-    if (datePublishedLocal != null) result['datePublished'] = datePublishedLocal;
+    if (datePublishedLocal != null) {
+      result['datePublished'] = datePublishedLocal;
+    }
     final headlineLocal = headline;
     if (headlineLocal != null) result['headline'] = headlineLocal;
     final descriptionLocal = description;
@@ -329,17 +335,32 @@ class _HtmlParser {
     return base.resolve(href).toString();
   }
 
-  String _mainText() {
-    var region = html;
-    final article = _articleTag.firstMatch(html);
-    final main = _mainTag.firstMatch(html);
-    final body = _bodyTag.firstMatch(html);
-    if (article != null) {
-      region = article.group(1) ?? region;
-    } else if (main != null) {
-      region = main.group(1) ?? region;
-    } else if (body != null) {
-      region = body.group(1) ?? region;
+  String _mainText(SiteAdapter? adapter) {
+    // Prefer the adapter's known body container, then a text-density
+    // extraction. Both return raw inner HTML; the structural landmarks
+    // below remain the last-resort region for short pages.
+    final extractor = const ArticleExtractor();
+    final selector = adapter?.bodySelector;
+    final extracted = extractor.extract(
+      html,
+      preferredSelectors: (selector == null || selector.trim().isEmpty)
+          ? const []
+          : [selector],
+    );
+
+    var region = extracted;
+    if (region == null || region.trim().isEmpty) {
+      region = html;
+      final article = _articleTag.firstMatch(html);
+      final main = _mainTag.firstMatch(html);
+      final body = _bodyTag.firstMatch(html);
+      if (article != null) {
+        region = article.group(1) ?? region;
+      } else if (main != null) {
+        region = main.group(1) ?? region;
+      } else if (body != null) {
+        region = body.group(1) ?? region;
+      }
     }
 
     region = region.replaceAll(_comment, ' ');

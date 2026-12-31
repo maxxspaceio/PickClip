@@ -62,22 +62,35 @@
   再次检查；单个大文件导入中途点“取消”不再需要等整个文件写完。谓词在批次
   结束的 `finally` 中清除，不影响后续导入。
 
+### 6. 正文提取：站点选择器 + 文本密度评分
+
+- 新增纯离线、无 DOM 依赖的 `lib/services/link_preview/article_extractor.dart`：
+  轻量标签栈解析 HTML，支持 `#id`、`.class`、标签、`[attr]`/`[attr="v"]`、
+  后代组合子与逗号分组。
+- `LinkMetadata._mainText` 的取区顺序改为：适配器 `bodySelector`（按逗号顺序，
+  空匹配节点自动跳过）→ 文本密度评分（可见长度、段落数、链接密度、标点；
+  命中外层容器时向下收敛到主导内容子节点）→ 原 `<article>/<main>/<body>`
+  结构兜底。实体解码、脚本/导航等标签剔除、空白折叠与 20k 截断保持不变。
+- 微信公众号（`#js_content`）、B 站（`#view_report, .article-content,
+  .desc-info-text`）等已登记选择器此前未被 Flutter 侧使用，本轮真正接入；
+  登录墙/客户端渲染页仍不伪造正文，提取不到时维持 metadata-only。
+- 新增 `test/article_extractor_test.dart` 10 个用例（选择器优先级、逗号回退、
+  属性/后代选择器、空选择器密度回退、密度 vs 短摘要卡片、端到端微信/B 站）。
+
 ## 未落地（后续阶段）
 
-- **正文可读性引擎**：接入 Readability 一类算法，并为微信、B 站、PDF、代码托管
-  站做站点适配；`extract.ts` 仍是分块打分。
+- **完整 Readability 与 PDF/代码站适配**：本轮落地的是选择器 + 密度评分的
+  轻量引擎；更完整的 Readability 节点打分、PDF 正文抽取与代码托管站专用
+  适配仍未做。扩展 `extract.ts` 仍是独立的分块打分实现。
 - **深色主题与字体**：`theme.dart` 目前只有浅色 `ColorScheme`；设计稿中的
   Red Hat Display / Commissioner / Reddit Mono 字体文件不在 `assets/`，未注册进
   `pubspec`；等字体资源与深色令牌补齐后再接。
 - **本地向量索引（sqlite-vec）**：离线语义检索尚未落地；断网时仍只有 FTS5。
 - **标签稳定 id**：本地缓存当前仍把展示名称存进历史命名的 `tagIds` 字段；
   稳定 id 与展示名解析分离需要本地表与服务端关联表一起演进。
-- **标签 / 集合管理 CRUD**：页面目前只做过滤选择，缺少重命名、删除、新建等
-  管理操作。
 - **命令面板合并**：Ctrl+K 独立搜索页与列表内搜索框仍是两个输入面，尚未收成
   同一命令面板；阅读栏固定元信息布局、高亮按段落 position 回跳未重做。
-- **分页**：库过千条后的列表分页未做；服务端中文分词（zhparser 等）按建议不超前
-  重做。
+- 服务端中文分词（zhparser 等）按建议不超前重做。
 
 ## 保留不变的内部标识
 

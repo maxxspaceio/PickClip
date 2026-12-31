@@ -11,6 +11,8 @@
 /// data.
 library;
 
+import 'article_extractor.dart';
+
 class SiteAdapter {
   const SiteAdapter({
     required this.id,
@@ -31,8 +33,9 @@ class SiteAdapter {
   /// are matched loosely.
   final List<String> hosts;
 
-  /// Body container selector; unused on the Flutter side but kept in sync with
-  /// the extension registry for future DOM reuse.
+  /// Body container selector consumed by [ArticleExtractor]; kept in sync
+  /// with the extension registry. A comma list is tried in declared order,
+  /// and an empty matching node falls through to density/landmark extraction.
   final String? bodySelector;
   final String? authorSelector;
   final String? dateSelector;
