@@ -154,6 +154,7 @@ class ClipItem {
     Map<String, dynamic>? metadata,
     int? revision,
     DateTime? deletedAt,
+    DateTime? updatedAt,
   }) {
     return ClipItem(
       id: id,
@@ -178,7 +179,7 @@ class ClipItem {
       deviceSource: deviceSource,
       deletedAt: deletedAt ?? this.deletedAt,
       createdAt: createdAt,
-      updatedAt: DateTime.now().toUtc(),
+      updatedAt: updatedAt ?? DateTime.now().toUtc(),
       tagIds: tagIds ?? this.tagIds,
       collectionIds: collectionIds ?? this.collectionIds,
     );

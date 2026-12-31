@@ -172,9 +172,11 @@ class ItemRepository {
 
   /// Removes local copies of items soft-deleted on another device. The feed
   /// is reconciled idempotently: an absent local row is a no-op, and an empty
-  /// deletion list leaves the local cache untouched. Rows still pending a
-  /// local-only edit are not consulted here; tombstone propagation follows
-  /// the same soft-delete semantics as highlights and attachments.
+  /// deletion list leaves the local cache untouched. A newer local edit wins
+  /// over the tombstone and is pushed back as a resurrection; a failed
+  /// resurrection does not advance the deletion cursor past that tombstone.
+  /// Tombstone propagation for local deletes follows the same soft-delete
+  /// semantics as highlights and attachments.
   Future<void> _reconcileRemoteDeletions(
     RemoteItemStore remote,
     List<ClipItem> localRows,
@@ -188,20 +190,53 @@ class ItemRepository {
     final deleted = await remote.fetchDeletedItems(sinceMs: sinceMs);
     if (deleted.isEmpty) return;
 
-    final deletedIds = deleted.map((e) => e.id).toSet();
+    final localById = {for (final local in localRows) local.id: local};
     var latestDeletedMs = sinceMs ?? 0;
-    for (final local in localRows) {
-      if (deletedIds.contains(local.id)) {
-        await _local.delete(local.id);
-      }
-    }
     for (final tombstone in deleted) {
       final ms = tombstone.updatedAt.millisecondsSinceEpoch;
-      if (ms > latestDeletedMs) latestDeletedMs = ms;
+      final local = localById[tombstone.id];
+      if (local == null) {
+        if (ms > latestDeletedMs) latestDeletedMs = ms;
+        continue;
+      }
+
+      // A deletion feed must not erase an edit made after the remote deletion.
+      // The conflict merger applies the same tombstone/LWW rule as the active
+      // item pull: a newer local edit survives and is pushed back as a
+      // resurrection. Older local copies and already-soft-deleted rows are
+      // purged from the local cache.
+      final merge = local.isDeleted
+          ? MergeResult(
+              merged: tombstone,
+              conflictFields: const ['deleted_at'],
+              localWon: false,
+            )
+          : ItemConflictMerger.merge(local: local, remote: tombstone);
+      var processed = true;
+      if (merge.localWon) {
+        try {
+          await remote.upsertItem(merge.merged);
+          await _local.saveSyncBases([merge.merged]);
+          lastError = null;
+        } catch (e) {
+          // Keep the cursor before this tombstone so the next pull replays
+          // the deletion feed and retries the resurrection push.
+          lastError = e;
+          processed = false;
+        }
+      } else {
+        await _local.delete(tombstone.id);
+      }
+
+      if (processed && ms > latestDeletedMs) latestDeletedMs = ms;
     }
-    // Advance only after every local purge succeeds. A failure leaves the
-    // cursor at its old value so the next pull replays the deletion feed.
-    await _local.writeSyncMeta(cursorKey, latestDeletedMs);
+    // Advance only after every processed tombstone succeeds. A failed
+    // resurrection leaves the cursor before that tombstone so the next pull
+    // replays the feed and retries. A zero cursor means no deletion was
+    // processed successfully; keep the initial full-feed state.
+    if (latestDeletedMs > 0) {
+      await _local.writeSyncMeta(cursorKey, latestDeletedMs);
+    }
   }
 
   Future<ClipItem?> getById(String id) => _local.getItemById(id);

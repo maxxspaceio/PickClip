@@ -211,6 +211,69 @@ void main() {
     );
 
     test(
+      'local edit after a remote deletion survives and resurrects remotely',
+      () async {
+        final local = _FakeLocalStore();
+        final deletionTime = DateTime.utc(2026, 12, 21, 9);
+        final editedAfterDeletion = _item(
+          'revived',
+          updatedAt: DateTime.utc(2026, 12, 21, 10),
+          content: '本地删除后又编辑的正文',
+        );
+        final tombstone = _item('revived', updatedAt: deletionTime).copyWith(
+          deletedAt: deletionTime,
+          updatedAt: deletionTime,
+        );
+        await local.upsert(editedAfterDeletion);
+
+        final remote = _RecordingRemote(deletedItems: [tombstone]);
+        final repo = ItemRepository(local: local, remote: remote);
+
+        await repo.fetchChangedSinceLocalCursor();
+
+        final cached = await local.getItemById('revived');
+        expect(cached, isNotNull);
+        expect(cached?.content, '本地删除后又编辑的正文');
+        expect(cached?.isDeleted, isFalse);
+        expect(remote.upsertedItems.map((e) => e.id), ['revived']);
+        expect(remote.upsertedItems.single.deletedAt, isNull);
+        expect(
+          await local.readSyncMeta('item_deletion_cursor:anonymous'),
+          deletionTime.millisecondsSinceEpoch,
+        );
+      },
+    );
+
+    test(
+      'failed resurrection keeps the deletion cursor before the tombstone',
+      () async {
+        final local = _FakeLocalStore();
+        final deletionTime = DateTime.utc(2026, 12, 21, 9);
+        final editedAfterDeletion = _item(
+          'revived',
+          updatedAt: DateTime.utc(2026, 12, 21, 10),
+        );
+        final tombstone = _item('revived', updatedAt: deletionTime).copyWith(
+          deletedAt: deletionTime,
+          updatedAt: deletionTime,
+        );
+        await local.upsert(editedAfterDeletion);
+
+        final remote = _RecordingRemote(deletedItems: [tombstone])
+          ..failUpsert = true;
+        final repo = ItemRepository(local: local, remote: remote);
+
+        await repo.fetchChangedSinceLocalCursor();
+
+        expect(await local.getItemById('revived'), isNotNull);
+        expect(
+          await local.readSyncMeta('item_deletion_cursor:anonymous'),
+          isNull,
+        );
+      },
+    );
+
+    test(
       'tombstone reconciliation is idempotent across repeated pulls',
       () async {
         final local = _FakeLocalStore();
@@ -465,10 +528,12 @@ class _RecordingRemote extends RemoteItemStore {
 
   List<ClipItem> remoteItems;
   List<ClipItem> deletedItems;
+  final List<ClipItem> upsertedItems = [];
   int? lastSinceMs;
   int? lastDeletedSinceMs;
   int tombstoneCalls = 0;
   bool failTombstone = false;
+  bool failUpsert = false;
 
   @override
   Future<List<ClipItem>> fetchItems({int? sinceMs}) async {
@@ -487,7 +552,10 @@ class _RecordingRemote extends RemoteItemStore {
   }
 
   @override
-  Future<void> upsertItem(ClipItem item) async {}
+  Future<void> upsertItem(ClipItem item) async {
+    if (failUpsert) throw StateError('upsert unavailable');
+    upsertedItems.add(item);
+  }
 
   @override
   Future<void> tombstone(String id) async {
