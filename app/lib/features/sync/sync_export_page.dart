@@ -355,16 +355,15 @@ class _SyncExportPageState extends State<SyncExportPage> {
         final pending = store.enrichmentPendingCount;
         final active = store.enrichmentActiveCount;
         final retrying = store.enrichmentRetryingCount;
-        final failed = store.enrichmentFailedCount;
-        final failedIds = store.enrichmentFailedIds;
-        final failureMessage = failed > 0 && failedIds.isNotEmpty
-            ? store.enrichmentFailureMessage(failedIds.first)
+        final enrichmentFailures = store.enrichmentFailureEntries;
+        final failed = enrichmentFailures.length;
+        final failureMessage = failed > 0
+            ? enrichmentFailures.first.message
             : null;
-        final embeddingFailed = store.embeddingFailedCount;
-        final embeddingFailedIds = store.embeddingFailedIds;
-        final embeddingMessage =
-            embeddingFailed > 0 && embeddingFailedIds.isNotEmpty
-            ? store.embeddingFailureMessage(embeddingFailedIds.first)
+        final embeddingFailures = store.embeddingFailureEntries;
+        final embeddingFailed = embeddingFailures.length;
+        final embeddingMessage = embeddingFailed > 0
+            ? embeddingFailures.first.message
             : null;
         final enrichmentPending = store.enrichmentPendingIds;
         final enrichmentActive = store.enrichmentActiveIds;
@@ -531,18 +530,19 @@ class _SyncExportPageState extends State<SyncExportPage> {
                       label: const Text('重试失败'),
                     ),
                     TextButton.icon(
-                      onPressed: () {
-                        final count = store.enrichmentFailedCount;
-                        store.clearAllFailedEnrichment();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('已清除 $count 条失败记录')),
+                      onPressed: () async {
+                        final messenger = ScaffoldMessenger.of(context);
+                        final count = store.visibleEnrichmentFailureCount;
+                        await store.dismissAllEnrichmentFailures();
+                        messenger.showSnackBar(
+                          SnackBar(content: Text('已忽略 $count 条失败记录')),
                         );
                       },
                       icon: const Icon(
                         Icons.cleaning_services_outlined,
                         size: 18,
                       ),
-                      label: const Text('清除失败'),
+                      label: const Text('忽略失败'),
                     ),
                   ],
                 ),
@@ -573,6 +573,21 @@ class _SyncExportPageState extends State<SyncExportPage> {
                       },
                       icon: const Icon(Icons.refresh_outlined, size: 18),
                       label: const Text('重试向量'),
+                    ),
+                    TextButton.icon(
+                      onPressed: () async {
+                        final messenger = ScaffoldMessenger.of(context);
+                        final count = store.visibleEmbeddingFailureCount;
+                        await store.dismissAllEmbeddingFailures();
+                        messenger.showSnackBar(
+                          SnackBar(content: Text('已忽略 $count 条向量失败记录')),
+                        );
+                      },
+                      icon: const Icon(
+                        Icons.cleaning_services_outlined,
+                        size: 18,
+                      ),
+                      label: const Text('忽略失败'),
                     ),
                   ],
                 ),

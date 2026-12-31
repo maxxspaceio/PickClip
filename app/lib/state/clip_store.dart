@@ -116,6 +116,16 @@ enum SyncStatus { synced, syncing, pending, failed }
 /// a failed enrichment job.
 enum ItemStatusFilter { pending, failed, ready }
 
+/// A terminal background job failure visible in the queue panel. It can come
+/// from the in-memory retry queue or from item metadata persisted before a
+/// process restart.
+class BackgroundJobFailure {
+  const BackgroundJobFailure({required this.id, required this.message});
+
+  final String id;
+  final String message;
+}
+
 /// Application-level state: item library, search query, auth, AI and IO
 /// services.
 class ClipStore extends ChangeNotifier {
@@ -558,6 +568,41 @@ class ClipStore extends ChangeNotifier {
   String? enrichmentFailureMessage(String id) =>
       _enrichQueue.failureMessageFor(id);
 
+  /// Enrichment failures persisted on items. Unlike [enrichmentFailedIds],
+  /// this survives an app restart because the queue itself is in memory only.
+  List<BackgroundJobFailure> get persistedEnrichmentFailures {
+    return _items
+        .where((item) => item.enrichmentFailed)
+        .map(
+          (item) => BackgroundJobFailure(
+            id: item.id,
+            message: item.enrichmentErrorDetail.isEmpty
+                ? 'AI 整理失败'
+                : item.enrichmentErrorDetail,
+          ),
+        )
+        .toList();
+  }
+
+  /// Current-session and restart-recovered enrichment failures, deduplicated
+  /// by item id. Queue errors take precedence because they are the latest
+  /// attempt's error.
+  List<BackgroundJobFailure> get enrichmentFailureEntries {
+    final byId = <String, BackgroundJobFailure>{};
+    for (final id in _enrichQueue.failedJobIds) {
+      byId[id] = BackgroundJobFailure(
+        id: id,
+        message: enrichmentFailureMessage(id) ?? 'AI 整理失败',
+      );
+    }
+    for (final failure in persistedEnrichmentFailures) {
+      byId.putIfAbsent(failure.id, () => failure);
+    }
+    return byId.values.toList();
+  }
+
+  int get visibleEnrichmentFailureCount => enrichmentFailureEntries.length;
+
   /// Cancels a still-pending enrichment job. Returns true when a waiting job
   /// was removed; an active job cannot be interrupted. The item's pending
   /// marker is cleared, and cancellation is not recorded as an enrichment
@@ -578,6 +623,50 @@ class ClipStore extends ChangeNotifier {
   /// Drops every retained enrichment failure without requeuing it, leaving
   /// item-level metadata markers untouched.
   void clearAllFailedEnrichment() => _enrichQueue.clearAllFailed();
+
+  /// Dismisses one terminal enrichment failure in both the in-memory queue and
+  /// persisted item metadata. The item remains in the library.
+  Future<void> dismissEnrichmentFailure(String itemId) async {
+    _enrichQueue.clearFailed(itemId);
+    final current = await _repository.getById(itemId);
+    if (current != null && current.enrichmentFailed) {
+      await _repository.update(
+        current.copyWith(
+          metadata: _mergeMetadata(current, const {
+            'enrichmentError': false,
+            'enrichmentErrorDetail': '',
+          }),
+        ),
+      );
+    }
+    await _refreshLocal();
+    notifyListeners();
+  }
+
+  /// Dismisses all current-session and restart-recovered enrichment failures.
+  /// Returns the number of failure records dismissed.
+  Future<int> dismissAllEnrichmentFailures() async {
+    final ids = enrichmentFailureEntries.map((failure) => failure.id).toSet();
+    _enrichQueue.clearAllFailed();
+    for (final id in ids) {
+      final current = await _repository.getById(id);
+      if (current != null && current.enrichmentFailed) {
+        await _repository.update(
+          current.copyWith(
+            metadata: _mergeMetadata(current, const {
+              'enrichmentError': false,
+              'enrichmentErrorDetail': '',
+            }),
+          ),
+        );
+      }
+    }
+    if (ids.isNotEmpty) {
+      await _refreshLocal();
+      notifyListeners();
+    }
+    return ids.length;
+  }
 
   /// Standalone vectorization queue visibility: jobs waiting to run, active
   /// embedding jobs, and those retained after exhausting the retry budget.
@@ -606,6 +695,41 @@ class ClipStore extends ChangeNotifier {
   String? embeddingFailureMessage(String id) =>
       _embeddingQueue.failureMessageFor(id);
 
+  /// Vectorization failures persisted on items, including failures recovered
+  /// after an app restart. Pending retries clear the error before submission.
+  List<BackgroundJobFailure> get persistedEmbeddingFailures {
+    return _items
+        .where(
+          (item) =>
+              !item.embeddingPending && item.embeddingErrorDetail.isNotEmpty,
+        )
+        .map(
+          (item) => BackgroundJobFailure(
+            id: item.id,
+            message: item.embeddingErrorDetail,
+          ),
+        )
+        .toList();
+  }
+
+  /// Current-session and restart-recovered embedding failures, deduplicated
+  /// by item id.
+  List<BackgroundJobFailure> get embeddingFailureEntries {
+    final byId = <String, BackgroundJobFailure>{};
+    for (final id in _embeddingQueue.failedJobIds) {
+      byId[id] = BackgroundJobFailure(
+        id: id,
+        message: embeddingFailureMessage(id) ?? '向量嵌入失败',
+      );
+    }
+    for (final failure in persistedEmbeddingFailures) {
+      byId.putIfAbsent(failure.id, () => failure);
+    }
+    return byId.values.toList();
+  }
+
+  int get visibleEmbeddingFailureCount => embeddingFailureEntries.length;
+
   /// Cancels a still-pending embedding job. Returns true when a waiting job
   /// was removed; an active job cannot be interrupted. The persisted pending
   /// marker is cleared so the item is not requeued on the next load.
@@ -615,6 +739,46 @@ class ClipStore extends ChangeNotifier {
       unawaited(_clearEmbeddingPendingMarker(itemId));
     }
     return cancelled;
+  }
+
+  /// Dismisses one terminal embedding failure in both the in-memory queue and
+  /// persisted item metadata. The AI summary and tags remain unchanged.
+  Future<void> dismissEmbeddingFailure(String itemId) async {
+    _embeddingQueue.clearFailed(itemId);
+    final current = await _repository.getById(itemId);
+    if (current != null && current.embeddingErrorDetail.isNotEmpty) {
+      await _repository.update(
+        current.copyWith(
+          metadata: _mergeMetadata(current, const {'embeddingErrorDetail': ''}),
+        ),
+      );
+    }
+    await _refreshLocal();
+    notifyListeners();
+  }
+
+  /// Dismisses all current-session and restart-recovered embedding failures.
+  /// Returns the number of failure records dismissed.
+  Future<int> dismissAllEmbeddingFailures() async {
+    final ids = embeddingFailureEntries.map((failure) => failure.id).toSet();
+    _embeddingQueue.clearAllFailed();
+    for (final id in ids) {
+      final current = await _repository.getById(id);
+      if (current != null && current.embeddingErrorDetail.isNotEmpty) {
+        await _repository.update(
+          current.copyWith(
+            metadata: _mergeMetadata(current, const {
+              'embeddingErrorDetail': '',
+            }),
+          ),
+        );
+      }
+    }
+    if (ids.isNotEmpty) {
+      await _refreshLocal();
+      notifyListeners();
+    }
+    return ids.length;
   }
 
   Future<void> _clearEmbeddingPendingMarker(String itemId) async {

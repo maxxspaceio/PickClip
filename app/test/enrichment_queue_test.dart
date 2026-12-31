@@ -902,4 +902,75 @@ void main() {
     await Future.delayed(const Duration(milliseconds: 80));
     store.dispose();
   });
+
+  test('restored enrichment failures aggregate from metadata and dismiss',
+      () async {
+    final local = _FakeLocalStore();
+    final item = _seed(
+      'restored-enrichment-fail',
+      metadata: const {
+        'enrichmentPending': false,
+        'enrichmentError': true,
+        'enrichmentErrorDetail': 'organizer unavailable',
+      },
+    );
+    await local.saveItems([item]);
+
+    final store = _store(local);
+    await store.load();
+
+    // The in-memory queue is empty after restart, but persisted terminal
+    // failures remain visible and recoverable from item metadata.
+    expect(store.enrichmentFailedCount, 0);
+    expect(store.visibleEnrichmentFailureCount, 1);
+    expect(
+      store.enrichmentFailureEntries.single.message,
+      contains('organizer unavailable'),
+    );
+
+    expect(await store.dismissAllEnrichmentFailures(), 1);
+    expect(store.visibleEnrichmentFailureCount, 0);
+
+    final dismissed = (await local.loadItems()).single;
+    expect(dismissed.enrichmentFailed, isFalse);
+    expect(dismissed.enrichmentErrorDetail, isEmpty);
+
+    await store.load();
+    expect(store.visibleEnrichmentFailureCount, 0);
+    store.dispose();
+  });
+
+  test('restored embedding failures aggregate from metadata and dismiss',
+      () async {
+    final local = _FakeLocalStore();
+    final item = _seed(
+      'restored-embedding-fail',
+      metadata: const {
+        'embeddingPending': false,
+        'embeddingErrorDetail': 'embedder unavailable',
+      },
+    );
+    await local.saveItems([item]);
+
+    final store = _store(local);
+    await store.load();
+
+    expect(store.embeddingFailedCount, 0);
+    expect(store.visibleEmbeddingFailureCount, 1);
+    expect(
+      store.embeddingFailureEntries.single.message,
+      contains('embedder unavailable'),
+    );
+
+    await store.dismissEmbeddingFailure(item.id);
+    expect(store.visibleEmbeddingFailureCount, 0);
+
+    final dismissed = (await local.loadItems()).single;
+    expect(dismissed.embeddingErrorDetail, isEmpty);
+    expect(dismissed.enrichmentFailed, isFalse);
+
+    await store.load();
+    expect(store.visibleEmbeddingFailureCount, 0);
+    store.dispose();
+  });
 }

@@ -263,7 +263,7 @@ void main() {
     expect(find.text('失败'), findsOneWidget);
     expect(find.text('空闲'), findsOneWidget);
     expect(find.text('部分条目整理失败，可在列表中重试'), findsNothing);
-    expect(find.text('清除失败'), findsNothing);
+    expect(find.text('忽略失败'), findsNothing);
     expect(find.text('部分条目向量嵌入失败，可在列表中重试'), findsNothing);
     expect(find.text('重试向量'), findsNothing);
     expect(find.text('WebDAV / 坚果云'), findsOneWidget);
@@ -296,13 +296,64 @@ void main() {
 
     await tester.pumpWidget(MaterialApp(home: SyncExportPage(store: store)));
     await tester.pump();
-    expect(find.text('清除失败'), findsOneWidget);
+    expect(find.text('忽略失败'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('清除失败'));
-    await tester.tap(find.text('清除失败'));
+    await tester.ensureVisible(find.text('忽略失败'));
+    await tester.tap(find.text('忽略失败'));
+    await tester.pumpAndSettle();
+    expect(store.visibleEnrichmentFailureCount, 0);
+    expect(find.text('忽略失败'), findsNothing);
+
+    store.dispose();
+  });
+
+  testWidgets('restored persisted failures show retry and ignore actions', (
+    tester,
+  ) async {
+    final local = _FakeLocalStore();
+    final now = DateTime.utc(2026, 12, 21, 10);
+    await local.saveItems([
+      ClipItem(
+        id: 'restored-enrichment',
+        userId: 'local-user',
+        canonicalUrl: 'https://example.com/enrichment',
+        url: 'https://example.com/enrichment',
+        title: '整理失败条目',
+        content: '正文',
+        clippedAt: now,
+        createdAt: now,
+        updatedAt: now,
+        metadata: const {
+          'enrichmentError': true,
+          'enrichmentErrorDetail': 'organizer unavailable',
+        },
+      ),
+      ClipItem(
+        id: 'restored-embedding',
+        userId: 'local-user',
+        canonicalUrl: 'https://example.com/embedding',
+        url: 'https://example.com/embedding',
+        title: '向量失败条目',
+        content: '正文',
+        clippedAt: now,
+        createdAt: now,
+        updatedAt: now,
+        metadata: const {'embeddingErrorDetail': 'embedder unavailable'},
+      ),
+    ]);
+    final store = ClipStore(repository: ItemRepository(local: local));
+    await store.load();
+
+    await tester.pumpWidget(MaterialApp(home: SyncExportPage(store: store)));
     await tester.pump();
-    expect(store.enrichmentFailedCount, 0);
-    expect(find.text('清除失败'), findsNothing);
+
+    expect(store.visibleEnrichmentFailureCount, 1);
+    expect(store.visibleEmbeddingFailureCount, 1);
+    expect(find.text('organizer unavailable'), findsOneWidget);
+    expect(find.text('embedder unavailable'), findsOneWidget);
+    expect(find.text('重试失败'), findsOneWidget);
+    expect(find.text('忽略失败'), findsNWidgets(2));
+    expect(find.text('重试向量'), findsOneWidget);
 
     store.dispose();
   });
