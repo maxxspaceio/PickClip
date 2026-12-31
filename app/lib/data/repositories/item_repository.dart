@@ -30,6 +30,10 @@ class ItemRepository {
   /// the last operation succeeded or no remote call was attempted.
   Object? lastError;
 
+  /// Tombstone RPCs already in flight from the delete path. Sync pulls can
+  /// otherwise observe the pending marker and duplicate the same write.
+  final Set<String> _tombstonesInFlight = {};
+
   Future<List<ClipItem>> fetchLocal() async {
     final cached = (await _local.loadItems())
         .where((e) => !e.isDeleted)
@@ -41,6 +45,10 @@ class ItemRepository {
   Future<List<ClipItem>> fetchAll() async {
     if (_remote != null) {
       try {
+        // Retry tombstones that failed on the delete path before pulling the
+        // deletion feed. The feed only purges local rows after the remote has
+        // the tombstone and its cursor has advanced.
+        await _syncPendingTombstones();
         // Incremental pull: only rows changed after the local cursor, unless
         // the local cache is empty (first sync after install / fresh device).
         final localCursor = await _local.latestUpdatedAtMs();
@@ -114,6 +122,7 @@ class ItemRepository {
   Future<List<ClipItem>> fetchChangedSinceLocalCursor() async {
     final remote = _remote;
     if (remote == null) return fetchLocal();
+    await _syncPendingTombstones();
     final localCursor = await _local.latestUpdatedAtMs();
     final remoteItems = await remote.fetchItems(
       sinceMs: localCursor == 0 ? null : localCursor,
@@ -308,10 +317,19 @@ class ItemRepository {
   Future<void> softDelete(String id) async {
     final item = await getById(id);
     if (item == null) return;
-    final tombstoned = item.copyWith(deletedAt: DateTime.now().toUtc());
+    final canSync = !isLocalOnly(item);
+    final tombstoned = item.copyWith(
+      deletedAt: DateTime.now().toUtc(),
+      metadata: {
+        ...item.metadata,
+        // A missing marker is treated as pending for rows deleted by older
+        // builds, whose initial tombstone result was not persisted.
+        if (canSync) deleteSyncPendingMetadataKey: true,
+      },
+    );
     await _local.upsert(tombstoned);
-    if (!isLocalOnly(item)) {
-      await _runRemote(() => _remote!.tombstone(id));
+    if (canSync) {
+      await _pushTombstone(tombstoned);
     }
   }
 
@@ -614,6 +632,50 @@ class ItemRepository {
 
   /// True when the item was captured local-only and must stay on-device.
   static bool isLocalOnly(ClipItem item) => item.metadata['localOnly'] == true;
+
+  /// Client-only retry state for a soft-delete tombstone whose remote write
+  /// failed. Absent values are treated as pending to heal rows from older
+  /// builds that did not persist the result of the initial tombstone call.
+  static const String deleteSyncPendingMetadataKey = 'deleteSyncPending';
+
+  bool _tombstoneNeedsRetry(ClipItem item) {
+    if (!item.isDeleted || isLocalOnly(item)) return false;
+    return item.metadata[deleteSyncPendingMetadataKey] != false;
+  }
+
+  /// Retries persisted local tombstones before pulling the deletion feed.
+  /// Successful pushes clear the marker; failures stay pending for the next
+  /// sync. Remote tombstone writes are idempotent.
+  Future<void> _syncPendingTombstones() async {
+    final remote = _remote;
+    if (remote == null) return;
+    final rows = await _local.loadItems();
+    for (final item in rows) {
+      if (!_tombstoneNeedsRetry(item)) continue;
+      await _pushTombstone(item);
+    }
+  }
+
+  Future<void> _pushTombstone(ClipItem item) async {
+    final remote = _remote;
+    if (remote == null || isLocalOnly(item)) return;
+    if (!_tombstonesInFlight.add(item.id)) return;
+    try {
+      await remote.tombstone(item.id);
+      if (item.metadata[deleteSyncPendingMetadataKey] != false) {
+        await _local.upsert(
+          item.copyWith(
+            metadata: {...item.metadata, deleteSyncPendingMetadataKey: false},
+          ),
+        );
+      }
+      lastError = null;
+    } catch (e) {
+      lastError = e;
+    } finally {
+      _tombstonesInFlight.remove(item.id);
+    }
+  }
 
   /// Semantic search via the `match_items` RPC. Returns an empty list when
   /// offline, unsigned in, or the RPC fails; keyword search still works.

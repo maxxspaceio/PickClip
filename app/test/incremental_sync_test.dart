@@ -264,6 +264,125 @@ void main() {
     );
 
     test(
+      'failed tombstone retries until success and purges only after feed ack',
+      () async {
+        final local = _FakeLocalStore();
+        final deletionTime = DateTime.utc(2026, 12, 21, 9);
+        await local.upsert(_item('gone', updatedAt: deletionTime));
+
+        final remote = _RecordingRemote(deletedItems: []);
+        remote.failTombstone = true;
+        final repo = ItemRepository(local: local, remote: remote);
+
+        await repo.softDelete('gone');
+        var rows = await local.loadItems();
+        expect(rows.single.isDeleted, isTrue);
+        expect(
+          rows.single.metadata[ItemRepository.deleteSyncPendingMetadataKey],
+          isTrue,
+        );
+        expect(remote.tombstoneCalls, 1);
+        expect(repo.lastError, isA<StateError>());
+
+        // A later pull retries the persisted marker even while the deletion
+        // feed is empty. A failed retry keeps the marker and error state.
+        await repo.fetchChangedSinceLocalCursor();
+        expect(remote.tombstoneCalls, 2);
+        rows = await local.loadItems();
+        expect(
+          rows.single.metadata[ItemRepository.deleteSyncPendingMetadataKey],
+          isTrue,
+        );
+
+        remote.failTombstone = false;
+        await repo.fetchChangedSinceLocalCursor();
+        expect(remote.tombstoneCalls, 3);
+        rows = await local.loadItems();
+        expect(rows.single.isDeleted, isTrue);
+        expect(
+          rows.single.metadata[ItemRepository.deleteSyncPendingMetadataKey],
+          isFalse,
+        );
+        final expectedCursor = rows.single.updatedAt.millisecondsSinceEpoch;
+        // No deletion feed row means the local tombstone is retained.
+        expect(
+          await local.readSyncMeta('item_deletion_cursor:anonymous'),
+          isNull,
+        );
+
+        // Once the remote deletion feed confirms the tombstone, the normal
+        // cursor-gated purge removes the local row.
+        remote.deletedItems = rows;
+        await repo.fetchAll();
+        expect(await local.loadItems(), isEmpty);
+        expect(
+          await local.readSyncMeta('item_deletion_cursor:anonymous'),
+          expectedCursor,
+        );
+      },
+    );
+
+    test('successful tombstones do not retry, while legacy unmarked rows heal once', () async {
+      final local = _FakeLocalStore();
+      final deletionTime = DateTime.utc(2026, 12, 21, 9);
+      await local.upsert(_item('synced'));
+      await local.upsert(
+        _item(
+          'legacy',
+          updatedAt: deletionTime,
+        ).copyWith(deletedAt: deletionTime),
+      );
+
+      final remote = _RecordingRemote(deletedItems: []);
+      final repo = ItemRepository(local: local, remote: remote);
+
+      await repo.softDelete('synced');
+      expect(remote.tombstoneCalls, 1);
+
+      await repo.fetchChangedSinceLocalCursor();
+      expect(remote.tombstoneCalls, 2);
+      var rows = await local.loadItems();
+      final synced = rows.firstWhere((e) => e.id == 'synced');
+      final legacy = rows.firstWhere((e) => e.id == 'legacy');
+      expect(
+        synced.metadata[ItemRepository.deleteSyncPendingMetadataKey],
+        isFalse,
+      );
+      expect(
+        legacy.metadata[ItemRepository.deleteSyncPendingMetadataKey],
+        isFalse,
+      );
+
+      // Both rows are now settled; an empty deletion feed must not cause
+      // repeated tombstone RPCs on every pull.
+      await repo.fetchChangedSinceLocalCursor();
+      expect(remote.tombstoneCalls, 2);
+    });
+
+    test(
+      'local-only deletions never request a remote tombstone retry',
+      () async {
+        final local = _FakeLocalStore();
+        await local.upsert(
+          _item('local').copyWith(metadata: const {'localOnly': true}),
+        );
+        final remote = _RecordingRemote();
+        final repo = ItemRepository(local: local, remote: remote);
+
+        await repo.softDelete('local');
+        await repo.fetchChangedSinceLocalCursor();
+
+        expect(remote.tombstoneCalls, 0);
+        final row = (await local.loadItems()).single;
+        expect(row.isDeleted, isTrue);
+        expect(
+          row.metadata.containsKey(ItemRepository.deleteSyncPendingMetadataKey),
+          isFalse,
+        );
+      },
+    );
+
+    test(
       'fetchAll reconciles remote tombstones through the full pull path',
       () async {
         final local = _FakeLocalStore();
@@ -348,6 +467,8 @@ class _RecordingRemote extends RemoteItemStore {
   List<ClipItem> deletedItems;
   int? lastSinceMs;
   int? lastDeletedSinceMs;
+  int tombstoneCalls = 0;
+  bool failTombstone = false;
 
   @override
   Future<List<ClipItem>> fetchItems({int? sinceMs}) async {
@@ -369,7 +490,12 @@ class _RecordingRemote extends RemoteItemStore {
   Future<void> upsertItem(ClipItem item) async {}
 
   @override
-  Future<void> tombstone(String id) async {}
+  Future<void> tombstone(String id) async {
+    tombstoneCalls++;
+    if (failTombstone) {
+      throw StateError('tombstone unavailable');
+    }
+  }
 
   @override
   Future<void> upsertEmbedding({
