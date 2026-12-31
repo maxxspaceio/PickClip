@@ -19,6 +19,8 @@ button { padding: 8px 12px; border: 1px solid #C3C6D7; border-radius: 8px; backg
 button.primary { background: #004AC6; color: #fff; border-color: #004AC6; flex: 1; }
 button.big { width: 100%; margin-top: 12px; padding: 10px; }
 button.link { border: none; background: none; color: #004AC6; padding: 0; text-decoration: underline; }
+button.link.danger { color: #BA1A1A; margin-top: 4px; }
+.field-hint { margin: 4px 0 2px; font-size: 11px; line-height: 1.5; color: #737686; }
 .whoami { font-size: 12px; color: #434655; margin-bottom: 8px; }
 details summary { cursor: pointer; color: #434655; font-weight: 600; }
 

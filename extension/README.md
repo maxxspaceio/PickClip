@@ -25,7 +25,7 @@ npm test           # 编译测试并运行 node:test（20 个用例）
 1. `npm run build` 生成 `dist/`。
 2. 打开 `chrome://extensions`（Edge 为 `edge://extensions`），开启「开发者模式」。
 3. 点「加载已解压的扩展程序」，选择 `extension/` 目录（manifest.json 所在目录）。
-4. 点开扩展弹窗，在「设置」里填 Supabase URL、anon key，以及可选的 AI Key。
+4. 点开扩展弹窗，在「设置」里填 Supabase URL、anon key，以及可选的 AI Key。AI Key 只保存在浏览器会话存储中，关闭浏览器后清除；也可在弹窗内手动清除。
 5. 登录后打开任意网页，点「剪藏当前页」。
 
 > 扩展直接调用 Supabase REST，不需要额外后端；RLS 按 `auth.uid()` 隔离。

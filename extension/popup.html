@@ -58,13 +58,17 @@
       <input id="cfg-url" type="text" placeholder="https://xxxx.supabase.co" />
       <label>Anon Key</label>
       <input id="cfg-anon" type="password" placeholder="anon / publishable key" />
-      <label>AI API Key（可选）</label>
-      <input id="cfg-ai-key" type="password" placeholder="OpenAI 兼容 Key" />
+      <label for="cfg-ai-key">AI API Key（可选）</label>
+      <input id="cfg-ai-key" type="password" autocomplete="off" placeholder="OpenAI 兼容 Key" />
+      <p class="field-hint">Key 仅保存在当前浏览器会话，关闭浏览器后自动清除；留空保存不会修改已保存的 Key。</p>
+      <button id="clear-ai-key" class="link danger" type="button">清除已保存的 Key</button>
       <label>AI Base URL</label>
       <input id="cfg-ai-base" type="text" placeholder="https://api.deepseek.com" />
       <label>AI Model</label>
       <input id="cfg-ai-model" type="text" placeholder="deepseek-chat" />
-      <button id="save-config">保存配置</button>
+      <div class="row">
+        <button id="save-config" class="primary">保存配置</button>
+      </div>
     </details>
   </section>
 

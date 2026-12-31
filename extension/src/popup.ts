@@ -1,7 +1,17 @@
 /**
  * 弹窗逻辑：配置 Supabase / AI、登录、采集当前页、AI 摘要、上传条目。
  */
-import { SupabaseClient, type StorageAdapter } from './supabase';
+import { MemoryStorage, SupabaseClient, type StorageAdapter } from './supabase';
+import {
+  aiKeyInputPlaceholder,
+  clearAiKey,
+  loadExtensionConfig,
+  saveAiKey,
+  saveExtensionSettings,
+  type ConfigStorage,
+  type ExtensionSettings,
+  type ResolvedExtensionConfig,
+} from './config';
 import { siteNameFromUrl, validateHttpUrl } from './url';
 import { parseHtmlPreview } from './html';
 import { matchAdapter } from './site_adapters';
@@ -20,46 +30,37 @@ import {
   QUEUE_EMPTY_TEXT,
 } from './popup-core';
 
-interface ExtensionConfig {
-  supabaseUrl: string;
-  anonKey: string;
-  aiKey: string;
-  aiBaseUrl: string;
-  aiModel: string;
-}
-
-const CONFIG_KEY = 'pickclip.config';
-
 class ChromeStorage implements StorageAdapter {
+  constructor(private readonly area: any = chrome.storage.local) {}
+
   async get(key: string): Promise<string | null> {
-    const data = await chrome.storage.local.get(key);
-    return data[key] ?? null;
+    const data = await this.area.get(key);
+    const value = data?.[key];
+    return typeof value === 'string' ? value : null;
   }
   async set(key: string, value: string): Promise<void> {
-    await chrome.storage.local.set({ [key]: value });
+    await this.area.set({ [key]: value });
   }
   async remove(key: string): Promise<void> {
-    await chrome.storage.local.remove(key);
+    await this.area.remove(key);
   }
+}
+
+function createConfigStorage(): ConfigStorage {
+  const sessionArea = chrome.storage?.session;
+  return {
+    local: new ChromeStorage(chrome.storage.local),
+    // Older MV3 runtimes without storage.session use an in-memory fallback.
+    // It is deliberately not persisted to chrome.storage.local.
+    session: sessionArea ? new ChromeStorage(sessionArea) : new MemoryStorage(),
+  };
 }
 
 const $ = (id: string) => document.getElementById(id) as HTMLInputElement | HTMLButtonElement | HTMLTextAreaElement;
 const $el = (id: string) => document.getElementById(id) as HTMLElement;
 
-async function loadConfig(): Promise<ExtensionConfig> {
-  const data = await chrome.storage.local.get(CONFIG_KEY);
-  const cfg = (data[CONFIG_KEY] ?? {}) as Partial<ExtensionConfig>;
-  return {
-    supabaseUrl: cfg.supabaseUrl ?? '',
-    anonKey: cfg.anonKey ?? '',
-    aiKey: cfg.aiKey ?? '',
-    aiBaseUrl: cfg.aiBaseUrl ?? 'https://api.deepseek.com',
-    aiModel: cfg.aiModel ?? 'deepseek-chat',
-  };
-}
-
-async function saveConfig(cfg: ExtensionConfig): Promise<void> {
-  await chrome.storage.local.set({ [CONFIG_KEY]: cfg });
+async function loadConfig(storage: ConfigStorage = createConfigStorage()): Promise<ResolvedExtensionConfig> {
+  return loadExtensionConfig(storage);
 }
 
 /**
@@ -73,7 +74,7 @@ function setStatus(msg: string, ok = true): void {
 }
 
 /** 后端未配置时在登录/剪藏面板上方显示引导提示；已填写则隐藏。 */
-function refreshBackendWarning(cfg: ExtensionConfig): void {
+function refreshBackendWarning(cfg: ExtensionSettings): void {
   const warn = $el('backend-warning');
   if (isBackendConfigured(cfg)) {
     warn.hidden = true;
@@ -242,8 +243,9 @@ async function renderQueue(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  const cfg = await loadConfig();
-  const storage = new ChromeStorage();
+  const configStorage = createConfigStorage();
+  const cfg = await loadConfig(configStorage);
+  const storage = configStorage.local;
   const client = new SupabaseClient(
     { url: cfg.supabaseUrl, anonKey: cfg.anonKey },
     storage,
@@ -253,7 +255,11 @@ async function main(): Promise<void> {
   // 填充配置表单
   ($('cfg-url') as HTMLInputElement).value = cfg.supabaseUrl;
   ($('cfg-anon') as HTMLInputElement).value = cfg.anonKey;
-  ($('cfg-ai-key') as HTMLInputElement).value = cfg.aiKey;
+  // Never populate the secret into the DOM value. The placeholder tells the
+  // user that a session-only key is active; saving an empty field preserves it.
+  const aiKeyInput = $('cfg-ai-key') as HTMLInputElement;
+  aiKeyInput.value = '';
+  aiKeyInput.placeholder = aiKeyInputPlaceholder(Boolean(cfg.aiKey));
   ($('cfg-ai-base') as HTMLInputElement).value = cfg.aiBaseUrl;
   ($('cfg-ai-model') as HTMLInputElement).value = cfg.aiModel;
 
@@ -279,16 +285,31 @@ async function main(): Promise<void> {
   await renderQueue();
 
   $('save-config').addEventListener('click', async () => {
-    const next: ExtensionConfig = {
+    const next: ExtensionSettings = {
       supabaseUrl: ($('cfg-url') as HTMLInputElement).value.trim(),
       anonKey: ($('cfg-anon') as HTMLInputElement).value.trim(),
-      aiKey: ($('cfg-ai-key') as HTMLInputElement).value.trim(),
       aiBaseUrl: ($('cfg-ai-base') as HTMLInputElement).value.trim() || 'https://api.deepseek.com',
       aiModel: ($('cfg-ai-model') as HTMLInputElement).value.trim() || 'deepseek-chat',
     };
-    await saveConfig(next);
+    await saveExtensionSettings(configStorage, next);
+    const submittedAiKey = ($('cfg-ai-key') as HTMLInputElement).value.trim();
+    if (submittedAiKey) {
+      await saveAiKey(configStorage, submittedAiKey);
+    }
+    const resolved = await loadConfig(configStorage);
+    ($('cfg-ai-key') as HTMLInputElement).value = '';
+    ($('cfg-ai-key') as HTMLInputElement).placeholder =
+      aiKeyInputPlaceholder(Boolean(resolved.aiKey));
     refreshBackendWarning(next);
     setStatus('配置已保存', true);
+  });
+
+  $('clear-ai-key').addEventListener('click', async () => {
+    await clearAiKey(configStorage);
+    const input = $('cfg-ai-key') as HTMLInputElement;
+    input.value = '';
+    input.placeholder = aiKeyInputPlaceholder(false);
+    setStatus('已清除本次浏览器会话中的 AI API Key', true);
   });
 
   $('login-btn').addEventListener('click', async () => {
@@ -363,7 +384,7 @@ async function main(): Promise<void> {
     setStatus('正在整理…', true);
 
     // 可选 AI 摘要 / 分类 / 标签（每次剪藏重新读取配置，避免保存后未生效）
-    const freshCfg = await loadConfig();
+    const freshCfg = await loadConfig(configStorage);
     let summary = '';
     let category = '';
     let tags: string[] = [];
