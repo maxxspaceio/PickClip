@@ -65,7 +65,29 @@ class _SyncExportPageState extends State<SyncExportPage> {
     }
   }
 
-  Future<void> _pickAndImport() async {
+  Future<void> _pickAndImport() {
+    return _pickAndImportPaths(() async {
+      final files = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['html', 'htm', 'json', 'csv', 'txt', 'md', 'markdown'],
+      );
+      return files.map((file) => file.path).whereType<String>().toList();
+    });
+  }
+
+  Future<void> _pickFolderAndImport() {
+    return _pickAndImportPaths(() async {
+      final directoryUri = await FilePicker.pickDirectory(
+        dialogTitle: '选择包含 Markdown、书签或 CSV 导出文件的文件夹',
+      );
+      final directory = directoryUri?.toFilePath();
+      return directory == null ? <String>[] : [directory];
+    });
+  }
+
+  Future<void> _pickAndImportPaths(
+    Future<List<String>> Function() pickPaths,
+  ) async {
     setState(() {
       _busy = true;
       _cancelled = false;
@@ -76,11 +98,7 @@ class _SyncExportPageState extends State<SyncExportPage> {
       _message = null;
     });
     try {
-      final files = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['html', 'htm', 'json', 'csv', 'txt', 'md', 'markdown'],
-      );
-      final paths = files.map((file) => file.path).whereType<String>().toList();
+      final paths = await pickPaths();
       if (paths.isEmpty) return;
 
       final result = await store.importFromFiles(
@@ -618,7 +636,15 @@ class _SyncExportPageState extends State<SyncExportPage> {
         label: 'Markdown / Obsidian 笔记文件',
         action: _busy ? '导入中' : '选择文件',
         enabled: !_busy,
-        note: '支持 .md 笔记正文、YAML front matter 中的原链接、标签、集合、作者与日期；文件夹递归扫描仍待接入。',
+        note: '支持 .md 笔记正文、YAML front matter 中的原链接、标签、集合、作者与日期。',
+        onTap: _pickAndImport,
+      ),
+      _ImportRow(
+        label: 'Markdown / Obsidian 文件夹',
+        action: _busy ? '导入中' : '选择文件夹',
+        enabled: !_busy,
+        note: '递归扫描文件夹中的 .md、.markdown、书签 HTML、JSON、CSV 和 TXT；跳过 .git、.obsidian 等隐藏目录。',
+        onTap: _pickFolderAndImport,
       ),
       const _ImportRow(
         label: 'Notion / Readwise / Pocket CSV',
@@ -629,8 +655,9 @@ class _SyncExportPageState extends State<SyncExportPage> {
       _ImportRow(
         label: 'Chrome / Edge 书签及 CSV / 链接清单',
         action: _busy ? '导入中' : '批量选择',
-        enabled: true,
+        enabled: !_busy,
         note: '可一次选择多个书签 HTML、JSON、CSV、TXT 或 Markdown 文件。',
+        onTap: _pickAndImport,
       ),
     ];
     return _ActionCard(
@@ -644,7 +671,7 @@ class _SyncExportPageState extends State<SyncExportPage> {
               padding: const EdgeInsets.only(bottom: AppSpacing.sm),
               child: _ImportRowView(
                 row: row,
-                onTap: row.enabled && !_busy ? _pickAndImport : null,
+                onTap: row.enabled && !_busy ? row.onTap : null,
               ),
             ),
           AnimatedBuilder(
@@ -1100,12 +1127,14 @@ class _ImportRow {
     required this.action,
     required this.enabled,
     required this.note,
+    this.onTap,
   });
 
   final String label;
   final String action;
   final bool enabled;
   final String? note;
+  final VoidCallback? onTap;
 }
 
 class _ImportRowView extends StatelessWidget {
@@ -1130,7 +1159,7 @@ class _ImportRowView extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(row.label, style: AppTextStyles.bodyMd),
-                if (!row.enabled && (row.note ?? '').isNotEmpty)
+                if ((row.note ?? '').isNotEmpty)
                   Text(
                     row.note!,
                     style: AppTextStyles.bodySm.copyWith(

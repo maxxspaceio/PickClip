@@ -259,6 +259,10 @@ class _SettingsPageState extends State<SettingsPage> {
                 onPressed: _busy ? null : _pickAndImportFiles,
                 child: const Text('选择书签 / CSV / Markdown 文件'),
               ),
+              FilledButton.tonal(
+                onPressed: _busy ? null : _pickAndImportFolder,
+                child: const Text('递归导入文件夹'),
+              ),
               if (_importing)
                 TextButton(
                   onPressed: _cancelRequested ? null : _requestCancelImport,
@@ -285,7 +289,7 @@ class _SettingsPageState extends State<SettingsPage> {
           const SizedBox(height: 8),
           Text(
             '支持浏览器书签 HTML、Raindrop / Pinboard JSON、Instapaper / Pinboard CSV、'
-            'Markdown / Obsidian 笔记，以及一行一个链接的文本；可一次多选文件批量导入，'
+            'Markdown / Obsidian 笔记，以及一行一个链接的文本；可一次多选文件，或递归选择文件夹。'
             '文件夹或 front matter 映射为集合，标签映射为标签，跨文件重复网址自动跳过。',
             style: AppTextStyles.bodySm.copyWith(color: AppColors.onSurfaceVariant),
           ),
@@ -294,7 +298,27 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  Future<void> _pickAndImportFiles() async {
+  Future<void> _pickAndImportFiles() {
+    return _runImport(() async {
+      final files = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['html', 'htm', 'json', 'csv', 'txt', 'md', 'markdown'],
+      );
+      return files.map((f) => f.path).whereType<String>().toList();
+    });
+  }
+
+  Future<void> _pickAndImportFolder() {
+    return _runImport(() async {
+      final directoryUri = await FilePicker.pickDirectory(
+        dialogTitle: '选择包含 Markdown、书签或 CSV 导出文件的文件夹',
+      );
+      final directory = directoryUri?.toFilePath();
+      return directory == null ? <String>[] : [directory];
+    });
+  }
+
+  Future<void> _runImport(Future<List<String>> Function() pickPaths) async {
     setState(() {
       _busy = true;
       _importing = true;
@@ -306,15 +330,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _message = null;
     });
     try {
-      final files = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['html', 'htm', 'json', 'csv', 'txt', 'md', 'markdown'],
-      );
-      if (files.isEmpty) return;
-      final paths = files
-          .map((f) => f.path)
-          .whereType<String>()
-          .toList();
+      final paths = await pickPaths();
       if (paths.isEmpty) return;
       final result = await widget.store.importFromFiles(
         paths,

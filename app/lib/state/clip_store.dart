@@ -23,6 +23,7 @@ import '../services/ai/ai_service.dart';
 import '../services/ai/embedding_provider.dart';
 import '../services/import_export/bookmark_importer.dart';
 import '../services/import_export/exporter.dart';
+import '../services/import_export/import_file_discovery.dart';
 import '../services/import_export/import_queue.dart';
 import '../services/library/library_view_preferences.dart';
 import '../services/link_preview/link_fetcher.dart';
@@ -1477,6 +1478,7 @@ class ClipStore extends ChangeNotifier {
     BatchImportProgress? onProgress,
     bool Function()? shouldCancel,
   }) async {
+    final expandedPaths = ImportFileDiscovery.expandPaths(paths);
     final seen = _existingCanonicals();
     final results = <BatchFileResult>[];
     var cancelled = false;
@@ -1491,10 +1493,10 @@ class ClipStore extends ChangeNotifier {
     // waiting for the next file boundary. Cleared in [finally].
     _importQueue.shouldCancel = shouldCancel;
     try {
-      for (var i = 0; i < paths.length; i++) {
-        final path = paths[i];
+      for (var i = 0; i < expandedPaths.length; i++) {
+        final path = expandedPaths[i];
         final fileName = _baseName(path);
-        onProgress?.call(i, paths.length, fileName);
+        onProgress?.call(i, expandedPaths.length, fileName);
         if (shouldCancel?.call() ?? false) {
           cancelled = true;
           break;
@@ -1549,7 +1551,7 @@ class ClipStore extends ChangeNotifier {
       _importQueue.shouldCancel = null;
     }
 
-    onProgress?.call(paths.length, paths.length, '');
+    onProgress?.call(expandedPaths.length, expandedPaths.length, '');
     if (totalAdded > 0) await load();
     return BatchImportResult(
       files: results,

@@ -306,6 +306,45 @@ tags: [笔记, 导入]
       },
     );
 
+    test('recursively imports supported files from a selected folder',
+        () async {
+      final store = await buildStore();
+      final vault = Directory('${tmp.path}/vault')..createSync();
+      File('${vault.path}/a.md').writeAsStringSync('''
+---
+title: 文件夹笔记 A
+url: https://example.com/folder-a
+---
+
+正文 A
+''');
+      final subdirectory = Directory('${vault.path}/sub')..createSync();
+      File('${subdirectory.path}/b.markdown').writeAsStringSync('''
+---
+title: 文件夹笔记 B
+url: https://example.com/folder-b
+---
+
+正文 B
+''');
+      File('${vault.path}/image.png').writeAsBytesSync([1, 2, 3]);
+
+      final result = await store.importFromFiles([vault.path]);
+
+      expect(result.totalParsed, 2);
+      expect(result.totalAdded, 2);
+      expect(result.failedFiles, 0);
+      expect(store.items, hasLength(2));
+      expect(
+        store.items.every(
+          (item) =>
+              (item.metadata['sourcePath'] as String?)?.contains('/vault/') ==
+              true,
+        ),
+        isTrue,
+      );
+    });
+
     test('deduplicates same URL across files and within batch', () async {
       final store = await buildStore();
       final a = writeFile(
