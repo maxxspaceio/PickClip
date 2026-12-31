@@ -214,6 +214,73 @@ void main() {
       await queue.drain();
     });
 
+    test(
+      'shouldCancel cancels waiting entries after the running entry settles',
+      () async {
+        final queue = ImportQueue(maxConcurrency: 1);
+        final gate = Completer<void>();
+        final (running, _) = await queue.submit(
+          canonicalUrl: 'https://example.com/run',
+          sourceFile: 'a.txt',
+          sourceIndex: 0,
+          task: (_) => gate.future,
+        );
+        final (waiting1, _) = await queue.submit(
+          canonicalUrl: 'https://example.com/w1',
+          sourceFile: 'a.txt',
+          sourceIndex: 1,
+          task: (_) async {},
+        );
+        final (waiting2, _) = await queue.submit(
+          canonicalUrl: 'https://example.com/w2',
+          sourceFile: 'a.txt',
+          sourceIndex: 2,
+          task: (_) async {},
+        );
+
+        // Request cancellation while the first write is in flight. The running
+        // entry is allowed to finish; waiting rows are dropped before starting.
+        queue.shouldCancel = () => true;
+        gate.complete();
+        await queue.drain();
+
+        expect(running.status, ImportEntryStatus.succeeded);
+        expect(waiting1.status, ImportEntryStatus.cancelled);
+        expect(waiting2.status, ImportEntryStatus.cancelled);
+        expect(queue.succeededCount, 1);
+        expect(queue.cancelledCount, 2);
+        expect(queue.pendingCount, 0);
+        expect(queue.isIdle, isTrue);
+      },
+    );
+
+    test(
+      'shouldCancel false keeps draining; cleared predicate does not leak',
+      () async {
+        final queue = ImportQueue();
+        queue.shouldCancel = () => false;
+        final (first, _) = await queue.submit(
+          canonicalUrl: 'https://example.com/ok',
+          sourceFile: 'a.txt',
+          sourceIndex: 0,
+          task: (_) async {},
+        );
+        await queue.drain();
+        expect(first.status, ImportEntryStatus.succeeded);
+
+        queue.shouldCancel = null;
+        final (later, outcome) = await queue.submit(
+          canonicalUrl: 'https://example.com/later',
+          sourceFile: 'b.txt',
+          sourceIndex: 0,
+          task: (_) async {},
+        );
+        await queue.drain();
+        expect(later.status, ImportEntryStatus.succeeded);
+        expect(outcome, ImportSubmitOutcome.scheduled);
+      },
+    );
+
     test('clearFailed drops a retained failure without requeuing it', () async {
       final queue = ImportQueue();
       final (entry, _) = await queue.submit(
@@ -254,10 +321,7 @@ void main() {
       expect(metadata['sourceIndex'], 7);
       expect(metadata['sourceFormat'], 'netscape-html');
       expect(metadata['tag'], 'read');
-      expect(metadata['sourceFields'], {
-        'folder': 'collection',
-        'tags': 'tag',
-      });
+      expect(metadata['sourceFields'], {'folder': 'collection', 'tags': 'tag'});
     });
 
     test('sourceFieldsFromMetadata tolerates dynamic JSON maps', () {

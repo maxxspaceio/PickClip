@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -64,6 +65,26 @@ class _FlakyRepository extends ItemRepository {
         !failedOnce.contains(item.canonicalUrl)) {
       failedOnce.add(item.canonicalUrl);
       throw StateError('local write rejected');
+    }
+    await super.add(item);
+  }
+}
+
+/// Repository whose first matching write blocks until the test releases it, so
+/// a batch cancel can be requested while one record is still running.
+class _BlockingFirstRepository extends ItemRepository {
+  _BlockingFirstRepository(LocalStore local) : super(local: local);
+
+  final Completer<void> started = Completer<void>();
+  final Completer<void> gate = Completer<void>();
+  bool _blocked = false;
+
+  @override
+  Future<void> add(ClipItem item) async {
+    if (!_blocked && item.canonicalUrl.contains('/row0')) {
+      _blocked = true;
+      started.complete();
+      await gate.future;
     }
     await super.add(item);
   }
@@ -293,20 +314,57 @@ https://example.com/mapped,映射标题,映射备注''';
       expect(result.totalAdded, 1);
     });
 
-    test('cancellation stops before the next file', () async {
+    test('cancellation between files stops later files', () async {
       final store = await buildStore();
       final a = writeFile('a.txt', 'https://example.com/a,甲');
       final b = writeFile('b.txt', 'https://example.com/b,乙');
-      var checks = 0;
+      var cancel = false;
 
-      final result = await store.importFromFiles([
-        a,
-        b,
-      ], shouldCancel: () => checks++ >= 1);
+      final result = await store.importFromFiles(
+        [a, b],
+        onProgress: (done, total, _) {
+          // Request cancel once the first file has been processed, right as
+          // the second file is about to start.
+          if (done == 1) cancel = true;
+        },
+        shouldCancel: () => cancel,
+      );
 
       expect(result.cancelled, true);
       expect(result.files.length, 1);
       expect(result.totalAdded, 1);
+    });
+
+    test('cancellation stops remaining rows within one large file', () async {
+      final local = _FakeLocalStore();
+      final repo = _BlockingFirstRepository(local);
+      final store = ClipStore(repository: repo);
+      await store.load();
+
+      final rows = List.generate(
+        6,
+        (i) => 'https://example.com/row$i,标题$i',
+      ).join('\n');
+      final file = writeFile('big.txt', rows);
+
+      var cancel = false;
+      final future = store.importFromFiles([file], shouldCancel: () => cancel);
+
+      // Wait until the first record's write is in flight, then request cancel.
+      await repo.started.future;
+      cancel = true;
+      repo.gate.complete();
+
+      final result = await future;
+
+      expect(result.cancelled, isTrue);
+      expect(result.totalParsed, 6);
+      // Only the write that was already running completed; rows 1..5 were
+      // cancelled before reaching the repository.
+      expect(result.totalAdded, 1);
+      expect(store.items.length, 1);
+      expect(store.items.single.canonicalUrl, 'https://example.com/row0');
+      expect(store.importPendingCount, 0);
     });
   });
 
@@ -364,10 +422,7 @@ https://example.com/good/one,成功行''';
       expect(second.failedItems, 0);
       expect(store.items.length, 2);
       expect(store.importFailedCount, 0);
-      expect(
-        store.items.any((e) => e.canonicalUrl.contains('/bad/')),
-        isTrue,
-      );
+      expect(store.items.any((e) => e.canonicalUrl.contains('/bad/')), isTrue);
     });
   });
 }

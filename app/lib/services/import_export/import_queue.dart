@@ -114,6 +114,15 @@ class ImportQueue {
   /// can refresh its UI. No-op by default.
   void Function()? onChanged;
 
+  /// Cooperative cancellation consulted before each waiting entry is started.
+  ///
+  /// When it returns true, every still-pending entry is cancelled and the
+  /// queue stops draining; the entry currently running is allowed to finish
+  /// because a SQLite write cannot be interrupted mid-flight. The predicate is
+  /// cleared by the caller once a batch ends, so it never affects a later
+  /// submission.
+  bool Function()? shouldCancel;
+
   final List<ImportEntry> _pending = [];
   final List<ImportEntry> _running = [];
   final List<ImportEntry> _failedEntries = [];
@@ -213,6 +222,12 @@ class ImportQueue {
   /// Moves pending entries onto a worker up to [maxConcurrency].
   void _pump() {
     while (_running.length < maxConcurrency && _pending.isNotEmpty) {
+      // A batch-level cancel is cooperative: the running write is allowed to
+      // settle, but rows still waiting are cancelled before they start.
+      if (shouldCancel?.call() ?? false) {
+        cancelPending();
+        break;
+      }
       final entry = _pending.removeAt(0);
       _running.add(entry);
       unawaited(_run(entry));

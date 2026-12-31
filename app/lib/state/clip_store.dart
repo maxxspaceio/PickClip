@@ -877,13 +877,13 @@ class ClipStore extends ChangeNotifier {
   }
 
   LibraryViewState _currentViewState() => LibraryViewState(
-        sortOrder: _sortOrder.name,
-        tag: _activeTag,
-        collection: _activeCollection,
-        category: _activeCategory,
-        source: _activeSource,
-        status: _activeStatus?.name,
-      );
+    sortOrder: _sortOrder.name,
+    tag: _activeTag,
+    collection: _activeCollection,
+    category: _activeCategory,
+    source: _activeSource,
+    status: _activeStatus?.name,
+  );
 
   void _persistViewPreferences() {
     final preferences = _viewPreferences;
@@ -1477,52 +1477,66 @@ class ClipStore extends ChangeNotifier {
     var totalFailedItems = 0;
     var failedFiles = 0;
 
-    for (var i = 0; i < paths.length; i++) {
-      final path = paths[i];
-      final fileName = _baseName(path);
-      onProgress?.call(i, paths.length, fileName);
-      if (shouldCancel?.call() ?? false) {
-        cancelled = true;
-        break;
+    // Shared with the import queue's pump so a cancel requested while one large
+    // file is being written stops the remaining rows promptly instead of
+    // waiting for the next file boundary. Cleared in [finally].
+    _importQueue.shouldCancel = shouldCancel;
+    try {
+      for (var i = 0; i < paths.length; i++) {
+        final path = paths[i];
+        final fileName = _baseName(path);
+        onProgress?.call(i, paths.length, fileName);
+        if (shouldCancel?.call() ?? false) {
+          cancelled = true;
+          break;
+        }
+        try {
+          final text = await File(path).readAsString();
+          final parsed = bookmarkImporter.parse(
+            text,
+            fileName: path,
+            userId: _auth.userId ?? 'local-user',
+          );
+          final (added, skipped, failedItems) = await _addParsed(
+            parsed,
+            seen,
+            fileName,
+          );
+          totalParsed += parsed.length;
+          totalAdded += added;
+          totalSkipped += skipped;
+          totalFailedItems += failedItems;
+          results.add(
+            BatchFileResult(
+              fileName: fileName,
+              parsed: parsed.length,
+              added: added,
+              skippedDuplicates: skipped,
+              failedItems: failedItems,
+            ),
+          );
+        } catch (e) {
+          failedFiles++;
+          results.add(
+            BatchFileResult(
+              fileName: fileName,
+              parsed: 0,
+              added: 0,
+              skippedDuplicates: 0,
+              failedItems: 0,
+              error: '$e',
+            ),
+          );
+        }
+        // The queue pump has already cancelled remaining rows of this file once
+        // the current write settles; stop processing further files as well.
+        if (shouldCancel?.call() ?? false) {
+          cancelled = true;
+          break;
+        }
       }
-      try {
-        final text = await File(path).readAsString();
-        final parsed = bookmarkImporter.parse(
-          text,
-          fileName: path,
-          userId: _auth.userId ?? 'local-user',
-        );
-        final (added, skipped, failedItems) = await _addParsed(
-          parsed,
-          seen,
-          fileName,
-        );
-        totalParsed += parsed.length;
-        totalAdded += added;
-        totalSkipped += skipped;
-        totalFailedItems += failedItems;
-        results.add(
-          BatchFileResult(
-            fileName: fileName,
-            parsed: parsed.length,
-            added: added,
-            skippedDuplicates: skipped,
-            failedItems: failedItems,
-          ),
-        );
-      } catch (e) {
-        failedFiles++;
-        results.add(
-          BatchFileResult(
-            fileName: fileName,
-            parsed: 0,
-            added: 0,
-            skippedDuplicates: 0,
-            failedItems: 0,
-            error: '$e',
-          ),
-        );
-      }
+    } finally {
+      _importQueue.shouldCancel = null;
     }
 
     onProgress?.call(paths.length, paths.length, '');
@@ -1880,8 +1894,7 @@ class ClipStore extends ChangeNotifier {
       oldName: target,
       newName: null,
     );
-    if (_activeCollection != null &&
-        _sameLabel(_activeCollection!, target)) {
+    if (_activeCollection != null && _sameLabel(_activeCollection!, target)) {
       _activeCollection = null;
     }
     notifyListeners();

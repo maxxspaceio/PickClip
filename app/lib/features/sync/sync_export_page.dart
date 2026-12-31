@@ -120,7 +120,7 @@ class _SyncExportPageState extends State<SyncExportPage> {
   String _batchImportMessage(BatchImportResult result) {
     final base = result.cancelled
         ? '已取消导入：新增 ${result.totalAdded} 条，跳过重复 ${result.totalSkipped} 条'
-              '（共解析 ${result.totalParsed} 条）；后续文件未处理。'
+              '（共解析 ${result.totalParsed} 条）；尚未写入的记录与后续文件已停止。'
         : '导入完成：新增 ${result.totalAdded} 条，跳过重复 ${result.totalSkipped} 条'
               '（共解析 ${result.totalParsed} 条）。';
     if (result.failedFiles == 0) return base;
