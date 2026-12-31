@@ -213,6 +213,38 @@ https://example.com/mapped,映射标题,映射备注''';
         '备注': 'excerpt',
       });
     });
+
+    test('imports Markdown notes with body and vault path provenance', () async {
+      final local = _FakeLocalStore();
+      final repo = ItemRepository(local: local);
+      final store = ClipStore(repository: repo);
+      await store.load();
+
+      const markdown = '''---
+title: 本地笔记
+url: https://example.com/markdown
+tags: [笔记, 导入]
+---
+
+这是 Markdown 正文。
+''';
+      final result = await store.importFromText(
+        markdown,
+        fileName: 'note.md',
+        sourcePath: '/vault/note.md',
+      );
+
+      expect(result.parsed, 1);
+      expect(result.added, 1);
+      final item = store.items.single;
+      expect(item.title, '本地笔记');
+      expect(item.content, contains('这是 Markdown 正文'));
+      expect(item.tagIds, ['笔记', '导入']);
+      expect(item.metadata['sourceFormat'], 'markdown-note');
+      expect(item.metadata['sourceFile'], 'note.md');
+      expect(item.metadata['sourcePath'], '/vault/note.md');
+      expect(item.metadata['sourceIndex'], 0);
+    });
   });
 
   group('ClipStore.importFromFiles', () {

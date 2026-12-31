@@ -299,6 +299,104 @@ void main() {
     expect(item.canonicalUrl, 'https://example.com/x');
   });
 
+  group('Markdown / Obsidian notes', () {
+    test('parses front matter, body, tags, collections and dates', () {
+      const markdown = '''---
+title: 笔记标题
+url: https://example.com/note?utm_source=test
+tags: [AI, 工具]
+collections:
+  - 阅读
+  - 工作
+author: Maxx
+published: 2026-12-01
+created: 2026-11-30T08:30:00Z
+---
+
+# 笔记标题
+
+这是笔记正文，包含 [原文链接](https://example.com/body)。
+''';
+
+      final items = importer.parse(
+        markdown,
+        fileName: 'note.markdown',
+        sourcePath: '/vault/工作/note.markdown',
+      );
+
+      expect(items, hasLength(1));
+      final item = items.single;
+      expect(item.canonicalUrl, 'https://example.com/note');
+      expect(item.url, 'https://example.com/note?utm_source=test');
+      expect(item.title, '笔记标题');
+      expect(item.author, 'Maxx');
+      expect(item.tagIds, ['AI', '工具']);
+      expect(item.collectionIds, ['阅读', '工作']);
+      expect(item.publishedAt?.year, 2026);
+      expect(item.publishedAt?.month, 12);
+      expect(item.publishedAt?.day, 1);
+      expect(item.clippedAt.toUtc(), DateTime.utc(2026, 11, 30, 8, 30));
+      expect(item.content, contains('这是笔记正文'));
+      expect(item.content, contains('https://example.com/body'));
+      expect(item.excerpt, '这是笔记正文，包含 原文链接。');
+      expect(item.metadata['sourceFormat'], 'markdown-note');
+      expect(item.metadata['sourcePath'], '/vault/工作/note.markdown');
+      expect(item.metadata['sourceFields'], {
+        'title': 'title',
+        'url': 'url',
+        'tags': 'tag',
+        'collections': 'collection',
+        'author': 'author',
+        'published': 'publishedAt',
+        'created': 'savedAt',
+      });
+    });
+
+    test('uses first body markdown link when front matter has no URL', () {
+      const markdown = '''# 无 front matter
+
+参考 [项目主页](https://example.com/body-source)。
+''';
+
+      final item = importer.parse(markdown, fileName: 'note.md').single;
+
+      expect(item.url, 'https://example.com/body-source');
+      expect(item.canonicalUrl, 'https://example.com/body-source');
+      expect(item.title, '无 front matter');
+      expect(item.content, contains('https://example.com/body-source'));
+    });
+
+    test('uses deterministic local file locator for notes without a link', () {
+      const markdown = '# 本地笔记\n\n只有正文，没有链接。';
+
+      final first = importer.parse(
+        markdown,
+        fileName: 'local.md',
+        sourcePath: '/vault/local.md',
+      ).single;
+      final second = importer.parse(
+        markdown,
+        fileName: 'local.md',
+        sourcePath: '/vault/local.md',
+      ).single;
+
+      expect(first.url, 'file:///vault/local.md');
+      expect(first.canonicalUrl, startsWith('local://markdown/'));
+      expect(first.siteName, '本地 Markdown');
+      expect(first.content, contains('只有正文'));
+      expect(second.url, 'file:///vault/local.md');
+      expect(second.canonicalUrl, first.canonicalUrl);
+
+      final moved = importer.parse(
+        markdown,
+        fileName: 'local.md',
+        sourcePath: '/other-vault/local.md',
+      ).single;
+      expect(moved.url, 'file:///other-vault/local.md');
+      expect(moved.canonicalUrl, first.canonicalUrl);
+    });
+  });
+
   test('empty input returns no records', () {
     expect(importer.parse('   ', fileName: 'x.json'), isEmpty);
   });

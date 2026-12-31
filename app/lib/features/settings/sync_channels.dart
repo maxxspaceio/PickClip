@@ -141,10 +141,9 @@ class ExternalImporter {
     ),
     ExternalImporter(
       id: 'obsidian',
-      label: 'Obsidian 笔记库',
-      status: SyncChannelStatus.blocked,
-      description: '扫描本地 vault 并导入 Markdown 笔记。',
-      blocker: '暂未接入：需要 vault 路径扫描与 front matter 解析；当前仅支持通用 Markdown 文件导入。',
+      label: 'Markdown / Obsidian 笔记文件',
+      status: SyncChannelStatus.available,
+      description: '导入选中的 .md 笔记：保留正文，并解析 front matter 中的原链接、标签、集合、作者与日期。',
     ),
     ExternalImporter(
       id: 'notion',

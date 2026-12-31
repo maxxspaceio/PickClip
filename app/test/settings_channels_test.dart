@@ -93,7 +93,6 @@ void main() {
       'Notion 工作区',
       'Readwise 高亮',
       'Pocket 收藏',
-      'Obsidian 笔记库',
     ]) {
       await reveal(label);
       final tile = tester.widget<ListTile>(

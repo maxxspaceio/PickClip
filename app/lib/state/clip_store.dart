@@ -1427,10 +1427,15 @@ class ClipStore extends ChangeNotifier {
   /// canonical URLs — already in the library or repeated within the batch —
   /// are skipped. Imported items are written through the repository (local
   /// cache + best-effort remote upsert) but do not trigger AI embedding.
-  Future<ImportResult> importFromText(String text, {String? fileName}) async {
+  Future<ImportResult> importFromText(
+    String text, {
+    String? fileName,
+    String? sourcePath,
+  }) async {
     final parsed = bookmarkImporter.parse(
       text,
       fileName: fileName,
+      sourcePath: sourcePath,
       userId: _auth.userId ?? 'local-user',
     );
     final seen = _existingCanonicals();
@@ -1451,7 +1456,11 @@ class ClipStore extends ChangeNotifier {
   /// Read a picked file and import it.
   Future<ImportResult> importFromFile(String path) async {
     final text = await File(path).readAsString();
-    return importFromText(text, fileName: path);
+    return importFromText(
+      text,
+      fileName: _baseName(path),
+      sourcePath: path,
+    );
   }
 
   /// Import several picked files in one batch.
@@ -1494,7 +1503,8 @@ class ClipStore extends ChangeNotifier {
           final text = await File(path).readAsString();
           final parsed = bookmarkImporter.parse(
             text,
-            fileName: path,
+            fileName: fileName,
+            sourcePath: path,
             userId: _auth.userId ?? 'local-user',
           );
           final (added, skipped, failedItems) = await _addParsed(

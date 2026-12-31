@@ -35,10 +35,13 @@ import '../../data/models/clip_item.dart';
 class BookmarkRecord {
   BookmarkRecord({
     required this.url,
+    this.canonicalUrl,
     this.title,
     this.excerpt,
+    this.content,
     this.author,
     this.siteName,
+    this.sourcePath,
     this.tags = const [],
     this.collections = const [],
     this.savedAt,
@@ -47,10 +50,22 @@ class BookmarkRecord {
   });
 
   final String url;
+
+  /// Optional stable dedup key when [url] is a device-local file locator
+  /// that can change after a vault move or sync to another device.
+  final String? canonicalUrl;
   final String? title;
   final String? excerpt;
+
+  /// Markdown note body, or null for bookmark formats that only carry a
+  /// short selection/excerpt.
+  final String? content;
   final String? author;
   final String? siteName;
+
+  /// Absolute or vault-relative source file path when the record came from a
+  /// picked local file. The display-only [sourceFile] remains the base name.
+  final String? sourcePath;
   final List<String> tags;
   final List<String> collections;
 
@@ -74,6 +89,14 @@ class _JsonParse {
   final String format;
 }
 
+/// Minimal parsed Obsidian-style YAML front matter.
+class _MarkdownFrontmatter {
+  const _MarkdownFrontmatter(this.values, this.sourceFields);
+
+  final Map<String, Object?> values;
+  final Map<String, String> sourceFields;
+}
+
 class BookmarkImporter {
   BookmarkImporter({Uuid? uuid}) : _uuid = uuid ?? const Uuid();
   final Uuid _uuid;
@@ -83,11 +106,35 @@ class BookmarkImporter {
   List<ClipItem> parse(
     String content, {
     String? fileName,
+    String? sourcePath,
     String userId = 'local-user',
   }) {
     final name = (fileName ?? '').toLowerCase();
     final trimmed = content.trim();
     if (trimmed.isEmpty) return const [];
+
+    if (name.endsWith('.md') || name.endsWith('.markdown')) {
+      // A Markdown file without front matter that is mostly a list of links
+      // is a bookmark export; preserve the historical one-record-per-link
+      // behavior. A prose note (or any note with YAML metadata) is imported
+      // as one clip with its full body.
+      if (_looksLikeMarkdownLinkList(trimmed)) {
+        final records = _parseUrlList(
+          trimmed,
+          sourcePath: sourcePath,
+        );
+        return _toItems(records, userId, sourceFormat: 'url-list');
+      }
+      final note = _parseMarkdownNote(
+        trimmed,
+        sourcePath: sourcePath,
+      );
+      return _toItems(
+        [note],
+        userId,
+        sourceFormat: 'markdown-note',
+      );
+    }
 
     if (name.endsWith('.json') || _looksLikeJson(trimmed)) {
       final parsed = _parseJson(trimmed);
@@ -378,10 +425,381 @@ class BookmarkImporter {
     return records;
   }
 
+  // ---------------------------------------------------------------------------
+  // Markdown / Obsidian notes
+  // ---------------------------------------------------------------------------
+
   static final RegExp _markdownLink =
       RegExp(r'\[([^\]]*)\]\((https?://[^)\s]+)\)');
 
-  List<BookmarkRecord> _parseUrlList(String text) {
+  bool _looksLikeMarkdownLinkList(String text) {
+    if (text.startsWith('---')) return false;
+    final lines = text
+        .split('\n')
+        .map((line) => line.trim())
+        .where((line) => line.isNotEmpty)
+        .toList();
+    if (lines.length < 2) return false;
+
+    final linkLine = RegExp(r'https?://|\[[^\]]+\]\(https?://');
+    final linkLines = lines.where((line) => linkLine.hasMatch(line)).length;
+    return linkLines >= 2 && linkLines * 2 >= lines.length;
+  }
+
+  /// Parses a single Markdown note. Obsidian-style YAML front matter is read
+  // with a small offline parser; unsupported nested YAML maps are ignored
+  // rather than failing the whole file. The note body is preserved as clip
+  // content, and a source URL may come from front matter or the first body
+  // link. Notes without an HTTP URL use a deterministic local file locator
+  // so repeated imports still deduplicate.
+  BookmarkRecord _parseMarkdownNote(String text, {String? sourcePath}) {
+    var body = text;
+    final values = <String, Object?>{};
+    final sourceFields = <String, String>{};
+
+    if (text.startsWith('---')) {
+      final end = _frontmatterEnd(text);
+      if (end != null) {
+        final firstNewline = text.indexOf('\n');
+        final frontmatter = text.substring(firstNewline + 1, end);
+        body = text.substring(end).replaceFirst(RegExp(r'^[^\n]*\n?'), '').trim();
+        final parsed = _parseSimpleFrontmatter(frontmatter);
+        values
+          ..clear()
+          ..addAll(parsed.values);
+        sourceFields.addAll(parsed.sourceFields);
+      }
+    }
+
+    final explicitUrl = _firstScalarField(values, const [
+      'url',
+      'link',
+      'source',
+      'href',
+      'originalUrl',
+      'original_url',
+      'canonicalUrl',
+      'canonical_url',
+      'website',
+    ]);
+    final bodyLink = _markdownLink.firstMatch(body)?.group(2)?.trim();
+    final localUrl = _localFileUri(sourcePath);
+    final contentLocator =
+        'local://markdown/${UrlNormalizer.contentHash(body)}';
+    final sourceUrl = explicitUrl ?? bodyLink;
+    final url = sourceUrl ?? localUrl ?? contentLocator;
+
+    final title = _firstScalarField(values, const [
+      'title',
+      'name',
+      'noteTitle',
+      'note_title',
+    ]) ?? _markdownHeading(body) ?? _firstMarkdownLine(body);
+
+    final explicitExcerpt = _firstScalarField(values, const [
+      'excerpt',
+      'summary',
+      'description',
+      'note',
+      'abstract',
+    ]);
+    var excerpt = explicitExcerpt ?? _markdownExcerpt(body);
+    if (excerpt != null && excerpt == title) excerpt = null;
+
+    final tags = _listField(values, const [
+      'tag',
+      'tags',
+      'label',
+      'labels',
+    ]);
+    final collections = _listField(values, const [
+      'collection',
+      'collections',
+      'folder',
+      'folders',
+      'category',
+      'categories',
+      'directory',
+      'directories',
+    ]);
+    final author = _firstScalarField(values, const [
+      'author',
+      'authors',
+      'creator',
+    ]);
+    final siteName = _firstScalarField(values, const [
+      'siteName',
+      'site_name',
+      'site',
+      'domain',
+      'sourceName',
+      'source_name',
+    ]);
+    final publishedAt = _parseDate(_firstScalarField(values, const [
+      'publishedAt',
+      'published_at',
+      'published',
+      'datePublished',
+      'date_published',
+      'publicationDate',
+      'publication_date',
+      'date',
+    ]));
+    final savedAt = _parseDate(_firstScalarField(values, const [
+      'createdAt',
+      'created_at',
+      'created',
+      'savedAt',
+      'saved_at',
+      'saved',
+      'added',
+      'clippedAt',
+      'clipped_at',
+      'dateCreated',
+      'date_created',
+    ]));
+
+    return BookmarkRecord(
+      url: url,
+      canonicalUrl: sourceUrl ?? contentLocator,
+      title: title,
+      excerpt: excerpt,
+      content: body.trim().isEmpty ? null : body.trim(),
+      author: author,
+      siteName: siteName ?? (_isHttp(url) ? null : '本地 Markdown'),
+      sourcePath: sourcePath,
+      tags: tags,
+      collections: collections,
+      savedAt: savedAt,
+      publishedAt: publishedAt,
+      sourceFields: sourceFields,
+    );
+  }
+
+  int? _frontmatterEnd(String text) {
+    final firstNewline = text.indexOf('\n');
+    if (firstNewline < 0) return null;
+    final lines = text.split('\n');
+    for (var i = 1; i < lines.length; i++) {
+      final trimmed = lines[i].trim();
+      if (trimmed == '---' || trimmed == '...') {
+        return text.indexOf(lines[i], firstNewline);
+      }
+    }
+    return null;
+  }
+
+  _MarkdownFrontmatter _parseSimpleFrontmatter(String yaml) {
+    final values = <String, Object?>{};
+    final sourceFields = <String, String>{};
+    final lines = yaml.split('\n');
+
+    for (var i = 0; i < lines.length; i++) {
+      final line = lines[i];
+      if (line.trim().isEmpty || line.trim().startsWith('#')) continue;
+      final match = RegExp(r'^([A-Za-z0-9_-]+)\s*:\s*(.*)$').firstMatch(line);
+      if (match == null) continue;
+
+      final key = match.group(1)!;
+      final rawValue = match.group(2)!.trim();
+      Object? value;
+      if (rawValue.isEmpty) {
+        final block = <String>[];
+        while (i + 1 < lines.length) {
+          final next = lines[i + 1];
+          if (!next.startsWith(RegExp(r'\s+')) ||
+              !next.trim().startsWith('-')) {
+            break;
+          }
+          final item = next.trim().replaceFirst(RegExp(r'^-\s+'), '');
+          final parsed = _unquoteYamlScalar(item);
+          if (parsed.isNotEmpty) block.add(parsed);
+          i++;
+        }
+        value = block;
+      } else if (rawValue.startsWith('[') && rawValue.endsWith(']')) {
+        value = _parseYamlFlowList(rawValue);
+      } else {
+        value = _unquoteYamlScalar(rawValue);
+      }
+
+      values[key] = value;
+      final semantic = _markdownFieldSemantic(key);
+      if (semantic != null) sourceFields[key] = semantic;
+    }
+
+    return _MarkdownFrontmatter(values, sourceFields);
+  }
+
+  List<String> _parseYamlFlowList(String raw) {
+    final inner = raw.substring(1, raw.length - 1);
+    final result = <String>[];
+    for (final match in RegExp(
+      r""""([^"]*)"|'([^']*)'|([^,\[\]]+)""",
+    ).allMatches(inner)) {
+      final value =
+          (match.group(1) ?? match.group(2) ?? match.group(3) ?? '').trim();
+      if (value.isNotEmpty) result.add(value);
+    }
+    return result;
+  }
+
+  String _unquoteYamlScalar(String value) {
+    var result = value.trim();
+    if (result.length >= 2) {
+      final first = result[0];
+      final last = result[result.length - 1];
+      if ((first == '"' && last == '"') ||
+          (first == "'" && last == "'")) {
+        result = result.substring(1, result.length - 1);
+      }
+    }
+    return result.replaceAll(r'\"', '"').replaceAll(r"\'", "'").trim();
+  }
+
+  String? _markdownFieldSemantic(String key) {
+    switch (_normalizeFieldName(key)) {
+      case 'url':
+      case 'link':
+      case 'source':
+      case 'href':
+      case 'originalurl':
+      case 'canonicalurl':
+      case 'website':
+        return 'url';
+      case 'title':
+      case 'name':
+      case 'notetitle':
+        return 'title';
+      case 'excerpt':
+      case 'summary':
+      case 'description':
+      case 'note':
+      case 'abstract':
+        return 'excerpt';
+      case 'author':
+      case 'authors':
+      case 'creator':
+        return 'author';
+      case 'tag':
+      case 'tags':
+      case 'label':
+      case 'labels':
+        return 'tag';
+      case 'collection':
+      case 'collections':
+      case 'folder':
+      case 'folders':
+      case 'category':
+      case 'categories':
+      case 'directory':
+      case 'directories':
+        return 'collection';
+      case 'createdat':
+      case 'created':
+      case 'savedat':
+      case 'saved':
+      case 'added':
+      case 'clippedat':
+      case 'datecreated':
+        return 'savedAt';
+      case 'publishedat':
+      case 'published':
+      case 'datepublished':
+      case 'publicationdate':
+      case 'date':
+        return 'publishedAt';
+      case 'sitename':
+      case 'site':
+      case 'domain':
+        return 'siteName';
+      default:
+        return null;
+    }
+  }
+
+  String _normalizeFieldName(String key) =>
+      key.toLowerCase().replaceAll('_', '').replaceAll('-', '');
+
+  String? _firstScalarField(Map<String, Object?> values, List<String> names) {
+    final normalizedNames = names.map(_normalizeFieldName).toSet();
+    for (final entry in values.entries) {
+      if (!normalizedNames.contains(_normalizeFieldName(entry.key))) continue;
+      final value = entry.value;
+      if (value is String && value.trim().isNotEmpty) return value.trim();
+      if (value is List && value.isNotEmpty) {
+        final first = value.first?.toString().trim();
+        if (first != null && first.isNotEmpty) return first;
+      }
+    }
+    return null;
+  }
+
+  List<String> _listField(Map<String, Object?> values, List<String> names) {
+    final normalizedNames = names.map(_normalizeFieldName).toSet();
+    final result = <String>[];
+    for (final entry in values.entries) {
+      if (!normalizedNames.contains(_normalizeFieldName(entry.key))) continue;
+      final value = entry.value;
+      if (value is List) {
+        result.addAll(value.map((item) => item?.toString().trim() ?? ''));
+      } else if (value is String) {
+        result.addAll(value.split(RegExp(r'[,;，、]')));
+      }
+    }
+    return _dedupe(result.where((item) => item.isNotEmpty).toList());
+  }
+
+  String? _markdownHeading(String body) {
+    final match = RegExp(
+      r'^\s{0,3}#{1,6}\s+(.+)$',
+      multiLine: true,
+    ).firstMatch(body);
+    return match == null ? null : _cleanMarkdownInline(match.group(1)!);
+  }
+
+  String? _firstMarkdownLine(String body) {
+    for (final raw in body.split('\n')) {
+      final line = raw.trim();
+      if (line.isEmpty) continue;
+      return _cleanMarkdownInline(line);
+    }
+    return null;
+  }
+
+  String? _markdownExcerpt(String body) {
+    final paragraphs = body
+        .split(RegExp(r'\n\s*\n'))
+        .map((block) => block.trim())
+        .where((block) => block.isNotEmpty && !block.startsWith('#'));
+    if (paragraphs.isEmpty) return null;
+    var text = _cleanMarkdownInline(paragraphs.first);
+    text = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (text.isEmpty) return null;
+    return text.length > 240 ? text.substring(0, 240) : text;
+  }
+
+  String _cleanMarkdownInline(String input) {
+    var text = input
+        .replaceAll(RegExp(r'!\[([^\]]*)\]\([^)]*\)'), r'$1')
+        .replaceAllMapped(
+          RegExp(r'\[([^\]]+)\]\([^)]*\)'),
+          (match) => match.group(1)!,
+        )
+        .replaceAll(RegExp(r'[`*_~>]+'), ' ')
+        .replaceAll(RegExp(r'<[^>]+>'), ' ');
+    return text.replaceAll(RegExp(r'\s+'), ' ').trim();
+  }
+
+  String? _localFileUri(String? path) {
+    if (path == null || path.trim().isEmpty) return null;
+    var normalized = path.trim().replaceAll('\\', '/');
+    if (normalized.startsWith('file://')) return normalized;
+    if (!normalized.startsWith('/')) normalized = '/$normalized';
+    return 'file://$normalized';
+  }
+
+  List<BookmarkRecord> _parseUrlList(String text, {String? sourcePath}) {
     final records = <BookmarkRecord>[];
     for (final line in text.split('\n')) {
       final trimmed = line.trim();
@@ -392,6 +810,7 @@ class BookmarkImporter {
         records.add(BookmarkRecord(
           url: markdown.group(2)!,
           title: title == null || title.isEmpty ? null : title,
+          sourcePath: sourcePath,
         ));
         continue;
       }
@@ -402,7 +821,11 @@ class BookmarkImporter {
       final title = parts.length > 1 && parts[1].trim().isNotEmpty
           ? parts[1].trim()
           : null;
-      records.add(BookmarkRecord(url: url, title: title));
+      records.add(BookmarkRecord(
+        url: url,
+        title: title,
+        sourcePath: sourcePath,
+      ));
     }
     return records;
   }
@@ -418,22 +841,28 @@ class BookmarkImporter {
   }) {
     final now = DateTime.now().toUtc();
     return records.map((record) {
-      final canonical = UrlNormalizer.canonicalize(record.url);
+      final canonical = UrlNormalizer.canonicalize(
+        record.canonicalUrl ?? record.url,
+      );
       final savedAt = record.savedAt?.toUtc() ?? now;
       final publishedAt = record.publishedAt?.toUtc();
       final tags = _normalize(record.tags);
       final collections = _normalize(record.collections);
+      final content = record.content?.trim();
+      final hasContent = content != null && content.isNotEmpty;
       return ClipItem(
         id: _uuid.v4(),
         userId: userId,
         canonicalUrl: canonical,
         url: record.url,
+        contentHash: hasContent ? UrlNormalizer.contentHash(content) : null,
         title: (record.title == null || record.title!.isEmpty)
             ? canonical
             : record.title!,
         siteName: _siteName(record.siteName, record.url),
         author: record.author,
         excerpt: record.excerpt?.trim().isEmpty == true ? null : record.excerpt?.trim(),
+        content: hasContent ? content : null,
         publishedAt: publishedAt,
         tagIds: tags,
         collectionIds: collections,
@@ -443,6 +872,8 @@ class BookmarkImporter {
         metadata: {
           'imported': true,
           'sourceFormat': sourceFormat,
+          if (record.sourcePath != null && record.sourcePath!.isNotEmpty)
+            'sourcePath': record.sourcePath,
           if (record.sourceFields.isNotEmpty)
             'sourceFields': Map<String, String>.from(record.sourceFields),
         },
@@ -556,7 +987,14 @@ class BookmarkImporter {
     if (text.isEmpty) return null;
     final numeric = int.tryParse(text);
     if (numeric != null) return _parseEpoch(text);
-    return DateTime.tryParse(text);
+    final parsed = DateTime.tryParse(text);
+    // A source date without a timezone represents a calendar day, not a
+    // local-midnight instant. Keep it stable across device timezones and
+    // avoid converting it to the previous UTC day during row serialization.
+    if (parsed != null && !text.contains('T') && !text.contains(' ')) {
+      return DateTime.utc(parsed.year, parsed.month, parsed.day);
+    }
+    return parsed;
   }
 
   /// Netscape `ADD_DATE` and most CSV exports store Unix seconds; some newer

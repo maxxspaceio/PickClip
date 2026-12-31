@@ -48,15 +48,22 @@ void main() {
         'raindrop',
         'instapaper',
         'pinboard',
+        'obsidian',
       ]);
       expect(ExternalImporter.blocked.map((i) => i.id), [
         'twitter-favorites',
         'bilibili-favorites',
-        'obsidian',
         'notion',
         'readwise',
         'pocket',
       ]);
+
+      final markdown = ExternalImporter.importers.firstWhere(
+        (i) => i.id == 'obsidian',
+      );
+      expect(markdown.label, contains('Markdown'));
+      expect(markdown.description, contains('front matter'));
+      expect(markdown.blocker, isNull);
     });
 
     test('blocked importers carry a non-empty blocker note', () {

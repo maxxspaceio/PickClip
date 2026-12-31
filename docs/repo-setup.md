@@ -59,7 +59,7 @@ git push origin main
 | WebDAV / 坚果云 | 待接入 | WebDAV 客户端、服务器地址与凭据；当前版本不发起 WebDAV 请求 |
 | S3 / Cloudflare R2 对象存储 | 待接入 | endpoint、bucket 与访问密钥；当前版本不发起 S3 / R2 请求 |
 | 局域网直连（LAN） | 待接入 | 局域网设备发现与对等连接的原生能力；当前版本不提供 LAN 传输 |
-| Obsidian 笔记库 | 待接入 | 本地 vault 路径扫描与 Markdown front matter 解析；当前仅支持通用 Markdown 文件导入 |
+| Obsidian / Markdown 笔记文件 | 部分接入 | 可手动选择 `.md` 文件，保留正文并解析常见 front matter；递归扫描整个 vault 目录与附件复制仍待接入 |
 | Notion 工作区 | 待接入 | Notion OAuth 与 API 集成；当前版本不发起 Notion 请求 |
 | Readwise 高亮 | 待接入 | Readwise API token；当前版本不发起 Readwise 请求 |
 | Pocket 收藏 | 待接入 | Pocket OAuth；当前版本不发起 Pocket 请求 |

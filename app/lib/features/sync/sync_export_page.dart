@@ -78,7 +78,7 @@ class _SyncExportPageState extends State<SyncExportPage> {
     try {
       final files = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['html', 'htm', 'json', 'csv', 'txt', 'md'],
+        allowedExtensions: ['html', 'htm', 'json', 'csv', 'txt', 'md', 'markdown'],
       );
       final paths = files.map((file) => file.path).whereType<String>().toList();
       if (paths.isEmpty) return;
@@ -615,12 +615,10 @@ class _SyncExportPageState extends State<SyncExportPage> {
   Widget _buildImportCard() {
     final rows = [
       _ImportRow(
-        label: 'Obsidian Markdown 文件夹',
-        action: '选择目录',
-        enabled: false,
-        note: ExternalImporter.importers
-            .firstWhere((i) => i.id == 'obsidian')
-            .blocker,
+        label: 'Markdown / Obsidian 笔记文件',
+        action: _busy ? '导入中' : '选择文件',
+        enabled: !_busy,
+        note: '支持 .md 笔记正文、YAML front matter 中的原链接、标签、集合、作者与日期；文件夹递归扫描仍待接入。',
       ),
       const _ImportRow(
         label: 'Notion / Readwise / Pocket CSV',

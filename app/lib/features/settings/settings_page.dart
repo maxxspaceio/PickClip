@@ -257,7 +257,7 @@ class _SettingsPageState extends State<SettingsPage> {
             children: [
               FilledButton.tonal(
                 onPressed: _busy ? null : _pickAndImportFiles,
-                child: const Text('选择多个书签 / CSV 文件'),
+                child: const Text('选择书签 / CSV / Markdown 文件'),
               ),
               if (_importing)
                 TextButton(
@@ -285,8 +285,8 @@ class _SettingsPageState extends State<SettingsPage> {
           const SizedBox(height: 8),
           Text(
             '支持浏览器书签 HTML、Raindrop / Pinboard JSON、Instapaper / Pinboard CSV、'
-            '以及一行一个链接的文本；可一次多选文件批量导入，文件夹映射为集合，'
-            '标签映射为标签，跨文件重复网址自动跳过。',
+            'Markdown / Obsidian 笔记，以及一行一个链接的文本；可一次多选文件批量导入，'
+            '文件夹或 front matter 映射为集合，标签映射为标签，跨文件重复网址自动跳过。',
             style: AppTextStyles.bodySm.copyWith(color: AppColors.onSurfaceVariant),
           ),
         ],
@@ -308,7 +308,7 @@ class _SettingsPageState extends State<SettingsPage> {
     try {
       final files = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['html', 'htm', 'json', 'csv', 'txt', 'md'],
+        allowedExtensions: ['html', 'htm', 'json', 'csv', 'txt', 'md', 'markdown'],
       );
       if (files.isEmpty) return;
       final paths = files

@@ -81,6 +81,21 @@
   `ArticleExtractor.extractBySelector` 取节点并复用正文的去标签/实体解码，
   选择器命中非空文本时优先于 meta/JSON-LD，空节点则回退既有元数据链路。
 
+### 6.1 Markdown / Obsidian 笔记文件导入
+
+- `.md` / `.markdown` 文件现在按单条笔记导入：保留 Markdown 正文到
+  `content`，并解析常见 YAML front matter 字段（`url/source/link`、
+  `title`、`tags/labels`、`collection/folder/category`、`author`、
+  `published/date`、`created/saved` 等）；原始字段名写入
+  `metadata.sourceFields`，本地文件绝对路径写入 `metadata.sourcePath`。
+- front matter 没有原链接时，依次回退到正文首个 Markdown 链接、
+  `file://` 本地路径或内容哈希定位符，保证重复导入可去重；日期-only
+  字段按 UTC 日历日解析，避免时区转换导致日期回退。
+- 无 front matter 且主要由多行链接组成的 Markdown 导出仍按旧的链接清单
+  行为逐行导入，避免把书签列表误当成一篇笔记。
+- 当前支持用户手动选择一个或多个 `.md` 文件；递归扫描整个 Obsidian
+  vault 目录、文件夹选择与附件复制仍未接入。
+
 ## 未落地（后续阶段）
 
 - **完整 Readability 与 PDF/代码站适配**：本轮落地的是选择器 + 密度评分的

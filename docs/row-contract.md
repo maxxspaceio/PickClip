@@ -25,7 +25,7 @@
 | `language` | `language` | `language` | 语言代码，可选 |
 | `word_count` | `wordCount` | `word_count` | 字数 |
 | `reading_minutes` | `readingMinutes` | `reading_minutes` | 预计阅读分钟 |
-| `metadata` | `metadata` | `metadata` | 自由 JSON；来源、hostname、整理状态等。导入行可含 `sourceFormat`、`sourceFile`、`sourceIndex`、`sourceFields` 与 `imported`，其中 `sourceFields` 记录原始列/元素名到规范语义字段的映射；软删除行可含客户端重试标记 `deleteSyncPending`，标记为 `false` 表示墓碑已成功推送，缺失时按待重试兼容旧数据 |
+| `metadata` | `metadata` | `metadata` | 自由 JSON；来源、hostname、整理状态等。导入行可含 `sourceFormat`、`sourceFile`、`sourcePath`、`sourceIndex`、`sourceFields` 与 `imported`，其中 `sourceFields` 记录原始列/元素名到规范语义字段的映射，`sourcePath` 记录本地文件的绝对路径或 vault 相对路径；软删除行可含客户端重试标记 `deleteSyncPending`，标记为 `false` 表示墓碑已成功推送，缺失时按待重试兼容旧数据 |
 | `revision` | `revision` | `revision` | 版本号，每次修改 +1 |
 | `device_source` | `deviceSource` | `device_source` | 最后修改设备：`extension` / `ios-share` / `android` / `windows` … |
 | `deleted_at` | `deletedAt` | （不下发） | 软删除墓碑；非空表示已删除，仍参与增量同步 |
