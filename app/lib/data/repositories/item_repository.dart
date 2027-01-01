@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:uuid/uuid.dart';
 
 import '../local/local_store.dart';
@@ -560,13 +562,17 @@ class ItemRepository {
     String? mimeType,
     int? sizeBytes,
     String? userId,
+    String? localFilePath,
+    String? attachmentId,
   }) async {
-    final id = const Uuid().v4();
+    final id = attachmentId ?? const Uuid().v4();
     final now = DateTime.now().toUtc();
     final uid = userId ?? 'local-user';
     final kind = AttachmentPaths.kindFromMime(mimeType);
 
-    String storagePath = AttachmentPaths.localPath(id);
+    String storagePath = localFilePath == null
+        ? AttachmentPaths.localPath(id)
+        : AttachmentPaths.localFileUri(localFilePath);
     var uploaded = false;
     final remote = _remote;
     if (remote != null) {
@@ -605,6 +611,15 @@ class ItemRepository {
     await _local.saveAttachment(attachment);
     if (uploaded) {
       await _runRemote(() => remote!.upsertAttachment(attachment));
+      if (localFilePath != null) {
+        try {
+          final copiedFile = File(localFilePath);
+          if (await copiedFile.exists()) await copiedFile.delete();
+        } catch (_) {
+          // The bytes are already remote; a leftover local cache file does
+          // not block attachment creation.
+        }
+      }
     }
     return attachment;
   }
@@ -614,8 +629,30 @@ class ItemRepository {
       _local.loadAttachments(itemId);
 
   /// Hard-deletes the attachment locally and soft-deletes it on the remote.
+  /// App-managed local files are removed best-effort after their metadata row
+  /// is deleted.
   Future<void> deleteAttachment(String id) async {
+    Attachment? localAttachment;
+    for (final attachment in await _local.loadAllAttachments()) {
+      if (attachment.id == id) {
+        localAttachment = attachment;
+        break;
+      }
+    }
+
     await _local.deleteAttachment(id);
+
+    final localPath = localAttachment?.localFilePath;
+    if (localPath != null) {
+      try {
+        final file = File(localPath);
+        if (await file.exists()) await file.delete();
+      } catch (_) {
+        // Metadata deletion is authoritative; an orphaned file can be
+        // cleaned up later without blocking the user's delete action.
+      }
+    }
+
     await _runRemote(() => _remote!.deleteAttachment(id));
   }
 

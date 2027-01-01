@@ -23,6 +23,7 @@ import '../services/ai/ai_service.dart';
 import '../services/ai/embedding_provider.dart';
 import '../services/import_export/bookmark_importer.dart';
 import '../services/import_export/exporter.dart';
+import '../services/import_export/import_attachment_store.dart';
 import '../services/import_export/import_file_discovery.dart';
 import '../services/import_export/import_queue.dart';
 import '../services/import_export/wikilink_resolver.dart';
@@ -138,6 +139,7 @@ class ClipStore extends ChangeNotifier {
     EmbeddingProvider? embedder,
     Exporter? exporter,
     BookmarkImporter? bookmarkImporter,
+    ImportAttachmentStore? attachmentStore,
     LinkFetcher? fetcher,
     LibraryViewPreferences? viewPreferences,
     Duration? remoteReloadDebounce,
@@ -150,6 +152,7 @@ class ClipStore extends ChangeNotifier {
        embedder = embedder ?? const CloudEmbeddingProvider(),
        exporter = exporter ?? Exporter(),
        bookmarkImporter = bookmarkImporter ?? BookmarkImporter(),
+       _attachmentStore = attachmentStore ?? ImportAttachmentStore(),
        // ignore: prefer_initializing_formals
        _fetcher = fetcher,
        _remoteReloadDelay =
@@ -169,6 +172,7 @@ class ClipStore extends ChangeNotifier {
   final EmbeddingProvider embedder;
   final Exporter exporter;
   final BookmarkImporter bookmarkImporter;
+  final ImportAttachmentStore _attachmentStore;
   final Duration _remoteReloadDelay;
   final TaskQueue _enrichQueue = TaskQueue();
 
@@ -1601,11 +1605,13 @@ class ClipStore extends ChangeNotifier {
         sourceIndex: i,
         sourceFields: ImportEntry.sourceFieldsFromMetadata(item.metadata),
         metadata: item.metadata,
-        task: (entry) => _repository.add(
-          item.copyWith(
+        task: (entry) async {
+          final saved = item.copyWith(
             metadata: {...item.metadata, ...entry.toItemMetadata()},
-          ),
-        ),
+          );
+          await _repository.add(saved);
+          await _importMarkdownAttachments(saved);
+        },
       );
       // Only records that actually ran in this import call — new entries or
       // retained failures retried via resubmission — contribute to the
@@ -1626,6 +1632,72 @@ class ClipStore extends ChangeNotifier {
       }
     }
     return (added, skipped, failedItems);
+  }
+
+  /// Copies local files referenced by an imported Markdown note into
+  /// app-managed storage and creates attachment metadata rows. Missing or
+  /// unreadable attachments are best-effort: the note itself was already
+  /// imported and the original reference remains in item metadata.
+  Future<void> _importMarkdownAttachments(ClipItem item) async {
+    final references = item.metadata['attachmentReferences'];
+    if (references is! List || references.isEmpty) return;
+
+    List<Attachment> existing;
+    try {
+      existing = await _repository.listAttachments(item.id);
+    } catch (_) {
+      return;
+    }
+    final existingIds = existing.map((attachment) => attachment.id).toSet();
+
+    for (final raw in references) {
+      if (raw is! Map) continue;
+      final resolvedPath = raw['resolvedPath']?.toString();
+      if (resolvedPath == null || resolvedPath.isEmpty) continue;
+
+      final source = File(resolvedPath);
+      if (!await source.exists()) continue;
+
+      final attachmentId =
+          _stableImportAttachmentId(item.id, resolvedPath);
+      if (existingIds.contains(attachmentId)) continue;
+
+      final fileName = _baseName(resolvedPath);
+      try {
+        final copied = await _attachmentStore.copy(
+          sourcePath: resolvedPath,
+          itemId: item.id,
+          attachmentId: attachmentId,
+          fileName: fileName,
+        );
+        final bytes = await File(copied.path).readAsBytes();
+        await _repository.addAttachment(
+          attachmentId: attachmentId,
+          itemId: item.id,
+          fileName: fileName,
+          bytes: bytes,
+          mimeType: raw['mimeType']?.toString() ??
+              AttachmentPaths.mimeFromExtension(fileName),
+          sizeBytes: copied.sizeBytes,
+          userId: _auth.userId ?? 'local-user',
+          localFilePath: copied.path,
+        );
+        existingIds.add(attachmentId);
+      } catch (_) {
+        // Attachment copying must not fail an otherwise successful note
+        // import. The reference list remains available for a later retry.
+      }
+    }
+  }
+
+  String _stableImportAttachmentId(String itemId, String sourcePath) {
+    return _uuid.v5(
+      // The current uuid package exposes the URL namespace as a deprecated
+      // String constant; v5 still requires that String.
+      // ignore: deprecated_member_use
+      Uuid.NAMESPACE_URL,
+      '$itemId\u0000$sourcePath',
+    );
   }
 
   /// Backfills wikilink target associations after an import batch. This also

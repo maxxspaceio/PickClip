@@ -97,13 +97,17 @@
   受支持的 Markdown、书签 HTML、JSON、CSV 与 TXT 文件；扫描会跳过
   `.git`、`.obsidian` 等隐藏目录。导入解析会把正文内的本地图片、PDF 等
   附件引用写入 `metadata.attachmentReferences`，包含原始引用、解析后的
-  源文件路径、类型与 MIME；实际字节复制、附件入库与移动端 content URI
-  目录读取仍未接入。
+  源文件路径、类型与 MIME。笔记入库后，存在且可读的本地附件会先复制到
+  应用文档目录的 `pickclip_attachments/<itemId>/` 下并写入附件表；未上传
+  成功时 `storage_path` 使用 `file://` URI 指向本地字节，成功上传后则改用
+  远端 Storage 路径并清理临时副本。缺失或不可读附件不会阻断笔记导入，
+  原始引用仍保留在元数据中。
 - Markdown 导入后会在当前库内按 vault 相对路径、文件名和笔记标题解析
   wikilink；唯一命中写入 `resolvedItemId` / `resolvedSourcePath`，多命中
   标记为 `ambiguous` 并保留候选 ID，未命中标记为 `unresolved`。目标笔记
-  晚于来源笔记导入时，后续导入会回填此前未解析的链接。阅读器内跳转
-  与附件二进制复制仍未接入。
+  晚于来源笔记导入时，后续导入会回填此前未解析的链接。阅读器内
+  wikilink 跳转、附件点击预览/打开、已复制附件的云端上传与移动端
+  content URI 目录读取仍未接入。
 
 ## 未落地（后续阶段）
 

@@ -19,6 +19,22 @@ class AttachmentPaths {
   /// Local-only placeholder path used before the file is uploaded.
   static String localPath(String attachmentId) => 'local://$attachmentId';
 
+  /// Persisted local file URI for an attachment copied during import or
+  /// created offline. Unlike [localPath], this points at readable bytes.
+  static String localFileUri(String filePath) => Uri.file(filePath).toString();
+
+  /// True when [storagePath] points at an on-device file rather than the
+  /// placeholder namespace or remote Storage.
+  static bool isLocalFileUri(String storagePath) =>
+      storagePath.startsWith('file://');
+
+  /// Returns the filesystem path represented by a local file URI, or null for
+  /// placeholder and remote paths.
+  static String? localFilePath(String storagePath) {
+    if (!isLocalFileUri(storagePath)) return null;
+    return Uri.tryParse(storagePath)?.toFilePath();
+  }
+
   /// Strips path separators, control characters and characters that are
   /// unsafe in object keys; collapses whitespace and keeps the extension.
   static String sanitizeFileName(String raw) {

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pickclip/data/local/local_store.dart';
 import 'package:pickclip/data/models/attachment.dart';
@@ -314,6 +316,35 @@ void main() {
         expect(list.first.fileName, '截图.png');
       },
     );
+
+    test('removes the copied local file after its bytes upload successfully',
+        () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'pickclip-attachment-upload',
+      );
+      addTearDown(() {
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+      final copiedFile = File('${tempDir.path}/imported.png')
+        ..writeAsBytesSync([1, 2, 3]);
+
+      final local = _FakeLocalStore();
+      final remote = _FakeRemote();
+      final repo = ItemRepository(local: local, remote: remote);
+      await repo.add(_item('item-1'));
+
+      final attachment = await repo.addAttachment(
+        itemId: 'item-1',
+        fileName: 'imported.png',
+        bytes: [1, 2, 3],
+        mimeType: 'image/png',
+        userId: 'user-1',
+        localFilePath: copiedFile.path,
+      );
+
+      expect(attachment.isUploaded, isTrue);
+      expect(await copiedFile.exists(), isFalse);
+    });
 
     test(
       'addAttachment keeps local-only placeholder when upload unsupported',

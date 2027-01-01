@@ -3,16 +3,19 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pickclip/data/local/local_store.dart';
+import 'package:pickclip/data/models/attachment.dart';
 import 'package:pickclip/data/models/clip_item.dart';
 import 'package:pickclip/data/models/item_revision.dart';
 import 'package:pickclip/data/repositories/item_repository.dart';
 import 'package:pickclip/services/import_export/bookmark_importer.dart';
+import 'package:pickclip/services/import_export/import_attachment_store.dart';
 import 'package:pickclip/state/clip_store.dart';
 
 /// In-memory local store for unit tests.
 class _FakeLocalStore extends LocalStore {
   final Map<String, ClipItem> _rows = {};
   final Map<String, List<ItemRevision>> _revisions = {};
+  final Map<String, List<Attachment>> _attachments = {};
 
   @override
   Future<List<ClipItem>> loadItems() async => _rows.values.toList();
@@ -47,6 +50,28 @@ class _FakeLocalStore extends LocalStore {
   @override
   Future<void> deleteRevisions(String itemId) async =>
       _revisions.remove(itemId);
+
+  @override
+  Future<void> saveAttachment(Attachment attachment) async {
+    final list = _attachments.putIfAbsent(attachment.itemId, () => []);
+    list.removeWhere((existing) => existing.id == attachment.id);
+    list.add(attachment);
+  }
+
+  @override
+  Future<List<Attachment>> loadAttachments(String itemId) async =>
+      List.unmodifiable(_attachments[itemId] ?? const []);
+
+  @override
+  Future<List<Attachment>> loadAllAttachments() async =>
+      List.unmodifiable(_attachments.values.expand((list) => list));
+
+  @override
+  Future<void> deleteAttachment(String id) async {
+    for (final list in _attachments.values) {
+      list.removeWhere((attachment) => attachment.id == id);
+    }
+  }
 
   @override
   Future<List<String>> searchFts(String query, {int limit = 50}) async =>
@@ -292,6 +317,88 @@ Linked body.
       expect(links[0]['resolvedItemId'], target.id);
       expect(links[0]['resolvedSourcePath'], '/vault/target.md');
       expect(links[1]['resolutionStatus'], 'unresolved');
+    });
+
+    test('copies existing Markdown attachments into local attachment storage',
+        () async {
+      final vault = await Directory.systemTemp.createTemp('pickclip-md-vault');
+      final attachmentRoot =
+          await Directory.systemTemp.createTemp('pickclip-attachments');
+      addTearDown(() {
+        if (vault.existsSync()) vault.deleteSync(recursive: true);
+        if (attachmentRoot.existsSync()) {
+          attachmentRoot.deleteSync(recursive: true);
+        }
+      });
+
+      final imageBytes = [0x89, 0x50, 0x4e, 0x47, 1, 2, 3];
+      File('${vault.path}/image.png').writeAsBytesSync(imageBytes);
+      final note = File('${vault.path}/note.md')
+        ..writeAsStringSync('![图表](image.png)\n\n笔记正文。');
+
+      final local = _FakeLocalStore();
+      final repo = ItemRepository(local: local);
+      final store = ClipStore(
+        repository: repo,
+        attachmentStore: ImportAttachmentStore(rootDirectory: attachmentRoot),
+      );
+      await store.load();
+
+      final result = await store.importFromFile(note.path);
+
+      expect(result.added, 1);
+      final item = store.items.single;
+      final attachments = await repo.listAttachments(item.id);
+      expect(attachments, hasLength(1));
+
+      final attachment = attachments.single;
+      expect(attachment.fileName, 'image.png');
+      expect(attachment.mimeType, 'image/png');
+      expect(attachment.sizeBytes, imageBytes.length);
+      expect(attachment.hasLocalFile, isTrue);
+      expect(attachment.isUploaded, isFalse);
+      expect(attachment.localFilePath, isNotNull);
+
+      final copied = File(attachment.localFilePath!);
+      expect(await copied.exists(), isTrue);
+      expect(await copied.readAsBytes(), imageBytes);
+
+      await store.deleteAttachment(attachment.id);
+      expect(await copied.exists(), isFalse);
+      expect(await repo.listAttachments(item.id), isEmpty);
+    });
+
+    test('keeps Markdown import successful when an attachment file is missing',
+        () async {
+      final vault = await Directory.systemTemp.createTemp('pickclip-md-missing');
+      final attachmentRoot =
+          await Directory.systemTemp.createTemp('pickclip-attachments-missing');
+      addTearDown(() {
+        if (vault.existsSync()) vault.deleteSync(recursive: true);
+        if (attachmentRoot.existsSync()) {
+          attachmentRoot.deleteSync(recursive: true);
+        }
+      });
+
+      final note = File('${vault.path}/note.md')
+        ..writeAsStringSync('![缺失](missing.png)\n\n笔记正文。');
+
+      final local = _FakeLocalStore();
+      final repo = ItemRepository(local: local);
+      final store = ClipStore(
+        repository: repo,
+        attachmentStore: ImportAttachmentStore(rootDirectory: attachmentRoot),
+      );
+      await store.load();
+
+      final result = await store.importFromFile(note.path);
+
+      expect(result.added, 1);
+      expect(await repo.listAttachments(store.items.single.id), isEmpty);
+      expect(
+        store.items.single.metadata['attachmentReferences'],
+        hasLength(1),
+      );
     });
   });
 

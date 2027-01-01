@@ -1,7 +1,11 @@
+import '../sync/attachment_paths.dart';
+
 /// A file attached to an item (screenshot, image or generic file). The file
 /// bytes live in the Supabase Storage `attachments` bucket; this row only
-/// stores metadata and the bucket-relative `storage_path`. Mirrors the
-/// `public.attachments` table (see supabase/migrations/0001_init.sql).
+/// stores metadata and the bucket-relative `storage_path`. Offline imports
+/// may store a `file://` URI while their bytes remain in app-managed local
+/// storage. Mirrors the `public.attachments` table (see
+/// supabase/migrations/0001_init.sql).
 class Attachment {
   const Attachment({
     required this.id,
@@ -82,6 +86,15 @@ class Attachment {
   }
 
   /// True when the row has been uploaded to the remote Storage bucket;
-  /// local-only rows (no upload yet) are not backfilled as remote metadata.
-  bool get isUploaded => !storagePath.startsWith('local://');
+  /// local-only placeholder and file URI rows are not backfilled as remote
+  /// metadata.
+  bool get isUploaded =>
+      !storagePath.startsWith('local://') &&
+      !AttachmentPaths.isLocalFileUri(storagePath);
+
+  /// True when the attachment bytes are available at a local file URI.
+  bool get hasLocalFile => AttachmentPaths.isLocalFileUri(storagePath);
+
+  /// Filesystem path for a local file URI attachment.
+  String? get localFilePath => AttachmentPaths.localFilePath(storagePath);
 }

@@ -38,6 +38,25 @@ void main() {
     });
   });
 
+  group('AttachmentPaths.local file URIs', () {
+    test('round-trips an absolute filesystem path', () {
+      final uri = AttachmentPaths.localFileUri('/tmp/pickclip/a.png');
+
+      expect(uri, startsWith('file://'));
+      expect(AttachmentPaths.isLocalFileUri(uri), isTrue);
+      expect(AttachmentPaths.localFilePath(uri), '/tmp/pickclip/a.png');
+    });
+
+    test('does not classify placeholder or remote paths as local files', () {
+      expect(AttachmentPaths.isLocalFileUri('local://att-1'), isFalse);
+      expect(
+        AttachmentPaths.isLocalFileUri('user/item/att-1.png'),
+        isFalse,
+      );
+      expect(AttachmentPaths.localFilePath('local://att-1'), isNull);
+    });
+  });
+
   group('AttachmentPaths.mimeFromExtension', () {
     test('maps common extensions', () {
       expect(AttachmentPaths.mimeFromExtension('截图.png'), 'image/png');
