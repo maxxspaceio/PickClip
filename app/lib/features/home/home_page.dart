@@ -133,6 +133,8 @@ class _HomePageState extends State<HomePage> {
                           child: _DetailPane(
                             store: store,
                             selectedId: _selectedId,
+                            onOpenItem: (id) =>
+                                setState(() => _selectedId = id),
                           ),
                         ),
                     ],
@@ -1025,10 +1027,15 @@ class _FilterChips extends StatelessWidget {
 
 /// Right reading pane shown only in the wide layout.
 class _DetailPane extends StatelessWidget {
-  const _DetailPane({required this.store, required this.selectedId});
+  const _DetailPane({
+    required this.store,
+    required this.selectedId,
+    required this.onOpenItem,
+  });
 
   final ClipStore store;
   final String? selectedId;
+  final ValueChanged<String> onOpenItem;
 
   @override
   Widget build(BuildContext context) {
@@ -1049,6 +1056,7 @@ class _DetailPane extends StatelessWidget {
       store: store,
       itemId: selectedId!,
       embedded: true,
+      onOpenItem: onOpenItem,
     );
   }
 }

@@ -116,6 +116,9 @@ class WikilinkResolver {
         .toList();
   }
 
+  /// Normalizes a vault-relative wikilink target for path/basename matching.
+  static String normalizePath(String input) => _normalizePath(input);
+
   static String _normalizePath(String input) {
     var path = input.trim().replaceAll('\\', '/');
     if (path.startsWith('./')) path = path.substring(2);
@@ -139,6 +142,10 @@ class WikilinkResolver {
     }
     return segments.join('/');
   }
+
+  /// Removes a supported Markdown note extension from a target path.
+  static String stripNoteExtension(String path) =>
+      _stripNoteExtension(path);
 
   static String _stripNoteExtension(String path) {
     final lower = path.toLowerCase();

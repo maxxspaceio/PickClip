@@ -141,22 +141,27 @@ class _DetailRouterState extends State<_DetailRouter> {
   }
 }
 
-ClipItem _item({Map<String, dynamic> metadata = const {}}) {
+ClipItem _item({
+  Map<String, dynamic> metadata = const {},
+  String? content,
+  String id = 'item-1',
+  String title = '测试文章标题',
+}) {
   final now = DateTime.now().toUtc();
   return ClipItem(
-    id: 'item-1',
+    id: id,
     metadata: metadata,
     userId: 'user-1',
     canonicalUrl: 'https://example.com/article',
     url: 'https://example.com/article',
-    title: '测试文章标题',
+    title: title,
     siteName: 'Example',
     author: '作者',
     publishedAt: DateTime(2026, 12, 20, 8, 30).toUtc(),
     clippedAt: now,
     createdAt: now,
     updatedAt: now,
-    content: '这是正文内容，用于验证阅读栏渲染。',
+    content: content ?? '这是正文内容，用于验证阅读栏渲染。',
     excerpt: '这是 AI 概要，总结了文章要点。',
     categoryPath: 'AI 工程与架构',
     tagIds: ['AI', '架构'],
@@ -1028,6 +1033,152 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('返回正文'), findsOneWidget);
     expect(find.text('查看源码'), findsNothing);
+
+    store.dispose();
+  });
+
+  testWidgets('reader wikilink opens resolved note from body and related list',
+      (tester) async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    final now = DateTime.now().toUtc();
+
+    ClipItem markdownNote(
+      String id,
+      String path,
+      String title, {
+      Map<String, dynamic> wikilinkMetadata = const {},
+      String? content,
+    }) {
+      return ClipItem(
+        id: id,
+        userId: 'user-1',
+        canonicalUrl: 'https://example.com/$id',
+        url: 'https://example.com/$id',
+        title: title,
+        clippedAt: now,
+        createdAt: now,
+        updatedAt: now,
+        content: content,
+        metadata: {
+          'sourceFormat': 'markdown-note',
+          'sourcePath': path,
+          ...wikilinkMetadata,
+        },
+      );
+    }
+
+    await repo.add(markdownNote(
+      'source-note',
+      'notes/source.md',
+      '来源笔记',
+      content: '正文中的 [[目标笔记|跳转目标]] 链接。',
+      wikilinkMetadata: {
+        'wikilinks': [
+          {'target': '目标笔记', 'alias': '跳转目标'},
+        ],
+      },
+    ));
+    await repo.add(markdownNote('target-note', 'notes/target.md', '目标笔记'));
+    await store.load();
+
+    final opened = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ItemDetailPage(
+          store: store,
+          itemId: 'source-note',
+          embedded: true,
+          onOpenItem: opened.add,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final inlineLink = find.textContaining('跳转目标');
+    expect(inlineLink, findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('wikilink-related-target-note')),
+      findsOneWidget,
+    );
+
+    await tester.tap(inlineLink);
+    await tester.pump();
+    expect(opened, ['target-note']);
+
+    await tester.tap(
+      find.byKey(const ValueKey('wikilink-related-target-note')),
+    );
+    await tester.pump();
+    expect(opened, ['target-note', 'target-note']);
+
+    store.dispose();
+  });
+
+  testWidgets('reader wikilink ambiguity exposes each candidate',
+      (tester) async {
+    final local = _FakeLocalStore();
+    final repo = ItemRepository(local: local);
+    final store = ClipStore(repository: repo);
+    final now = DateTime.now().toUtc();
+
+    ClipItem markdownNote(
+      String id,
+      String path,
+      String title, {
+      Map<String, dynamic> wikilinkMetadata = const {},
+    }) {
+      return ClipItem(
+        id: id,
+        userId: 'user-1',
+        canonicalUrl: 'https://example.com/$id',
+        url: 'https://example.com/$id',
+        title: title,
+        clippedAt: now,
+        createdAt: now,
+        updatedAt: now,
+        metadata: {
+          'sourceFormat': 'markdown-note',
+          'sourcePath': path,
+          ...wikilinkMetadata,
+        },
+      );
+    }
+
+    await repo.add(markdownNote(
+      'ambiguous-source',
+      'notes/source.md',
+      '来源笔记',
+      wikilinkMetadata: {
+        'wikilinks': [
+          {'target': '共享笔记'},
+        ],
+      },
+    ));
+    await repo.add(markdownNote('candidate-a', 'a/共享笔记.md', '共享笔记 A'));
+    await repo.add(markdownNote('candidate-b', 'b/共享笔记.md', '共享笔记 B'));
+    await store.load();
+
+    final opened = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ItemDetailPage(
+          store: store,
+          itemId: 'ambiguous-source',
+          embedded: true,
+          onOpenItem: opened.add,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('2 个匹配'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('wikilink-candidate-candidate-b')),
+    );
+    await tester.pump();
+    expect(opened, ['candidate-b']);
 
     store.dispose();
   });

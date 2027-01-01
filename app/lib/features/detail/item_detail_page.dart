@@ -17,6 +17,7 @@ import '../../state/clip_store.dart';
 import 'highlight_selection.dart';
 import 'reader_layout.dart';
 import 'reader_meta.dart';
+import 'wikilink_reader.dart';
 
 class ItemDetailPage extends StatefulWidget {
   const ItemDetailPage({
@@ -25,6 +26,7 @@ class ItemDetailPage extends StatefulWidget {
     required this.itemId,
     this.embedded = false,
     this.progressStore,
+    this.onOpenItem,
   });
 
   final ClipStore store;
@@ -38,6 +40,10 @@ class ItemDetailPage extends StatefulWidget {
   /// AppBar, the reader toolbar doubles as the top bar. When false (pushed
   /// route) an AppBar with back navigation is shown.
   final bool embedded;
+
+  /// Switches the wide-workspace selection when a reader wikilink is tapped.
+  /// Pushed routes leave this null and navigate through the router instead.
+  final ValueChanged<String>? onOpenItem;
 
   @override
   State<ItemDetailPage> createState() => _ItemDetailPageState();
@@ -231,6 +237,17 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
     if (!mounted) return;
     await _load();
   }
+
+  void _openLinkedItem(String itemId) {
+    if (widget.onOpenItem != null) {
+      widget.onOpenItem!(itemId);
+      return;
+    }
+    context.push('/item/$itemId');
+  }
+
+  WikilinkReaderModel _wikilinkModel(ClipItem item) =>
+      WikilinkReaderModel.fromItem(item, widget.store.items);
 
   /// Dialog to add a highlight: quote (required), optional context, color.
   /// [initialQuote] / [initialContext] prefill the fields when opened from a
@@ -966,65 +983,17 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
   /// Renders the body as rich text, one paragraph per row with inter-paragraph
   /// spacing. Saved highlight backgrounds are applied to the located
   /// substrings; unmatched quotes are only listed below.
-  Widget _buildBodyRich(String content) {
-    final paragraphs = ReaderLayout.split(content);
-    final matches = _bodyMatches();
-
-    final children = <Widget>[];
-    for (var i = 0; i < paragraphs.length; i++) {
-      final paragraph = paragraphs[i];
-      final localMatches = <HighlightMatch>[];
-      for (final match in matches) {
-        // Keep only intervals fully inside this paragraph; a highlight that
-        // crosses a paragraph break is dropped defensively.
-        if (match.start < paragraph.blockStart ||
-            match.end > paragraph.blockEnd) {
-          continue;
-        }
-        final localStart =
-            (match.start - paragraph.textStart).clamp(0, paragraph.text.length);
-        final localEnd =
-            (match.end - paragraph.textStart).clamp(localStart, paragraph.text.length);
-        localMatches.add(HighlightMatch(
-          start: localStart,
-          end: localEnd,
-          quote: match.quote,
-          color: match.color,
-        ));
-      }
-
-      final segments =
-          HighlightSelection.buildSegments(paragraph.text, localMatches);
-      final span = Text.rich(
-        TextSpan(
-          children: [
-            for (final seg in segments)
-              TextSpan(
-                text: seg.text,
-                style: seg.match == null
-                    ? AppTextStyles.bodyLg
-                    : AppTextStyles.bodyLg.copyWith(
-                        background: Paint()
-                          ..color = _colors[seg.match!.color] ??
-                              _colors['yellow']!,
-                      ),
-              ),
-          ],
-        ),
-        style: AppTextStyles.bodyLg,
-      );
-
-      children.add(
-        Padding(
-          padding: EdgeInsets.only(top: i == 0 ? 0 : AppSpacing.md),
-          child: span,
-        ),
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: children,
+  Widget _buildBodyRich(
+    String content,
+    WikilinkReaderModel wikilinks,
+    Map<String, ClipItem> itemsById,
+  ) {
+    return WikilinkBodyText(
+      content: content,
+      highlights: _bodyMatches(),
+      model: wikilinks,
+      itemsById: itemsById,
+      onOpenItem: _openLinkedItem,
     );
   }
 
@@ -1421,6 +1390,10 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
   @override
   Widget build(BuildContext context) {
     final item = _item;
+    final wikilinks = item == null ? null : _wikilinkModel(item);
+    final itemsById = {
+      for (final entry in widget.store.items) entry.id: entry,
+    };
     _scheduleRestoreIfNeeded();
     final hasExcerpt = item?.excerpt?.trim().isNotEmpty ?? false;
     final body = _loading
@@ -1526,7 +1499,13 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                                   child: KeyedSubtree(
                                     key: _bodyKey,
                                     child: ReaderMeta.hasBodyContent(item)
-                                        ? _buildBodyRich(item.content ?? '')
+                                        ? _buildBodyRich(
+                                            item.content ?? '',
+                                            wikilinks ??
+                                                const WikilinkReaderModel(
+                                                    links: []),
+                                            itemsById,
+                                          )
                                         : Text(
                                             '暂无正文内容。',
                                             style: AppTextStyles.bodyLg
@@ -1536,6 +1515,14 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                                           ),
                                   ),
                                 ),
+                              if (wikilinks != null && !wikilinks.isEmpty) ...[
+                                const SizedBox(height: AppSpacing.xl),
+                                WikilinkRelatedNotes(
+                                  model: wikilinks,
+                                  itemsById: itemsById,
+                                  onOpenItem: _openLinkedItem,
+                                ),
+                              ],
                               const SizedBox(height: AppSpacing.xl),
                               // Frontmatter block
                               Container(
