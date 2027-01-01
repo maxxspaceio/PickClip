@@ -25,10 +25,12 @@ library;
 
 import 'dart:convert';
 
+import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
 import '../../core/utils/url_normalizer.dart';
 import '../../data/models/clip_item.dart';
+import '../../data/sync/attachment_paths.dart';
 
 /// Raw parsed record before it is turned into a [ClipItem]; keeps parser
 /// concerns separate from row construction.
@@ -48,6 +50,7 @@ class BookmarkRecord {
     this.publishedAt,
     this.sourceFields = const {},
     this.wikilinks = const [],
+    this.attachmentReferences = const [],
   });
 
   final String url;
@@ -77,6 +80,9 @@ class BookmarkRecord {
   /// Obsidian-style wikilinks extracted from a Markdown note body.
   final List<MarkdownWikilink> wikilinks;
 
+  /// Local images and binary files referenced by a Markdown note body.
+  final List<MarkdownAttachmentReference> attachmentReferences;
+
   /// Time the bookmark was saved / clipped in the source service; maps to
   /// [ClipItem.clippedAt] / [ClipItem.createdAt].
   final DateTime? savedAt;
@@ -104,6 +110,40 @@ class MarkdownWikilink {
         'target': target,
         if (heading != null && heading!.isNotEmpty) 'heading': heading!,
         if (alias != null && alias!.isNotEmpty) 'alias': alias!,
+      };
+}
+
+/// A local file referenced by a Markdown note. The parser only records the
+/// source-relative location and MIME hint; copying bytes into the attachment
+/// store is a separate import step because directory access and local blob
+/// persistence are platform-dependent.
+class MarkdownAttachmentReference {
+  const MarkdownAttachmentReference({
+    required this.src,
+    required this.kind,
+    this.alt,
+    this.resolvedPath,
+    this.mimeType,
+  });
+
+  /// Raw reference as written in the note.
+  final String src;
+
+  /// Attachment table kind: `image`, `snapshot` or `file`.
+  final String kind;
+  final String? alt;
+
+  /// Absolute or vault-relative filesystem path when [src] is a local file.
+  final String? resolvedPath;
+  final String? mimeType;
+
+  Map<String, dynamic> toMetadata() => {
+        'src': src,
+        'kind': kind,
+        if (alt != null && alt!.isNotEmpty) 'alt': alt!,
+        if (resolvedPath != null && resolvedPath!.isNotEmpty)
+          'resolvedPath': resolvedPath!,
+        if (mimeType != null && mimeType!.isNotEmpty) 'mimeType': mimeType!,
       };
 }
 
@@ -456,6 +496,12 @@ class BookmarkImporter {
 
   static final RegExp _markdownLink =
       RegExp(r'\[([^\]]*)\]\((https?://[^)\s]+)\)');
+  static final RegExp _markdownImage =
+      RegExp(r'!\[([^\]]*)\]\(([^)\s]+)(?:\s+[^)]*)?\)');
+  static final RegExp _markdownLinkReference =
+      RegExp(r'\[([^\]]*)\]\(([^)\s]+)(?:\s+[^)]*)?\)');
+  static final RegExp _obsidianEmbed =
+      RegExp(r'!\[\[([^\[\]]+)\]\]');
   static final RegExp _wikilink = RegExp(r'\[\[([^\[\]]+)\]\]');
   static final RegExp _markdownCodeBlock =
       RegExp(r'```.*?```', multiLine: true, dotAll: true);
@@ -473,6 +519,12 @@ class BookmarkImporter {
     final seen = <String>{};
 
     for (final match in _wikilink.allMatches(visibleBody)) {
+      // Obsidian embeds (`![[asset.png]]`) are attachment references, not
+      // note-to-note wikilinks.
+      if (match.start > 0 &&
+          visibleBody.substring(match.start - 1, match.start) == '!') {
+        continue;
+      }
       final raw = match.group(1)?.trim() ?? '';
       if (raw.isEmpty) continue;
 
@@ -505,6 +557,95 @@ class BookmarkImporter {
       ));
     }
     return List.unmodifiable(result);
+  }
+
+  List<MarkdownAttachmentReference> _extractAttachmentReferences(
+    String body, {
+    String? sourcePath,
+  }) {
+    final visibleBody = body
+        .replaceAll(_markdownCodeBlock, ' ')
+        .replaceAll(_markdownInlineCode, ' ');
+    final result = <MarkdownAttachmentReference>[];
+    final seen = <String>{};
+
+    void addReference(String rawSrc, String? rawAlt) {
+      var src = rawSrc.trim();
+      if (src.isEmpty) return;
+      if (src.startsWith('<') && src.endsWith('>')) {
+        src = src.substring(1, src.length - 1);
+      }
+      if (_isHttp(src) || src.startsWith('//') || src.startsWith('data:')) {
+        return;
+      }
+
+      final resolvedPath = _resolveLocalAttachmentPath(src, sourcePath);
+      if (resolvedPath == null || resolvedPath.isEmpty) return;
+      if (!seen.add(resolvedPath)) return;
+
+      final alt = rawAlt?.trim();
+      final mimeType = AttachmentPaths.mimeFromExtension(resolvedPath);
+      result.add(MarkdownAttachmentReference(
+        src: src,
+        alt: alt != null && alt.isNotEmpty ? alt : null,
+        resolvedPath: resolvedPath,
+        mimeType: mimeType,
+        kind: AttachmentPaths.kindFromMime(mimeType),
+      ));
+    }
+
+    for (final match in _markdownImage.allMatches(visibleBody)) {
+      addReference(match.group(2) ?? '', match.group(1));
+    }
+
+    for (final match in _obsidianEmbed.allMatches(visibleBody)) {
+      final raw = match.group(1)?.trim() ?? '';
+      if (raw.isEmpty) continue;
+      final parts = raw.split('|');
+      addReference(parts.first.trim(),
+          parts.length > 1 ? parts.sublist(1).join('|').trim() : null);
+    }
+
+    for (final match in _markdownLinkReference.allMatches(visibleBody)) {
+      // Image syntax is handled by the dedicated regex and deduped by path.
+      if (match.start > 0 &&
+          visibleBody.substring(match.start - 1, match.start) == '!') {
+        continue;
+      }
+      addReference(match.group(2) ?? '', match.group(1));
+    }
+
+    return List.unmodifiable(result);
+  }
+
+  String? _resolveLocalAttachmentPath(String rawSrc, String? sourcePath) {
+    var path = rawSrc.trim();
+    if (path.startsWith('<') && path.endsWith('>')) {
+      path = path.substring(1, path.length - 1);
+    }
+
+    if (path.startsWith('file://')) {
+      final uri = Uri.tryParse(path);
+      final filePath = uri?.toFilePath();
+      if (filePath == null || filePath.isEmpty) return null;
+      path = filePath;
+    } else {
+      final fragment = path.indexOf('#');
+      if (fragment >= 0) path = path.substring(0, fragment);
+      final query = path.indexOf('?');
+      if (query >= 0) path = path.substring(0, query);
+      path = path.replaceAll('\\', '/');
+    }
+    if (path.isEmpty) return null;
+
+    final isWindowsDrive = RegExp(r'^[a-zA-Z]:/').hasMatch(path);
+    if (p.isAbsolute(path) || isWindowsDrive) return p.normalize(path);
+
+    if (sourcePath == null || sourcePath.trim().isEmpty) {
+      return p.normalize(path);
+    }
+    final sourceDir = p.dirname(sourcePath.trim().replaceAll('\\', '/'));
+    return p.normalize(p.join(sourceDir, path));
   }
 
   String? _markdownNoteName(String? sourcePath) {
@@ -570,6 +711,8 @@ class BookmarkImporter {
     }
 
     final wikilinks = _extractWikilinks(body, sourcePath: sourcePath);
+    final attachmentReferences =
+        _extractAttachmentReferences(body, sourcePath: sourcePath);
     final explicitUrl = _firstScalarField(values, const [
       'url',
       'link',
@@ -673,6 +816,7 @@ class BookmarkImporter {
       publishedAt: publishedAt,
       sourceFields: sourceFields,
       wikilinks: wikilinks,
+      attachmentReferences: attachmentReferences,
     );
   }
 
@@ -983,6 +1127,10 @@ class BookmarkImporter {
           if (record.wikilinks.isNotEmpty)
             'wikilinks':
                 record.wikilinks.map((link) => link.toMetadata()).toList(),
+          if (record.attachmentReferences.isNotEmpty)
+            'attachmentReferences': record.attachmentReferences
+                .map((reference) => reference.toMetadata())
+                .toList(),
         },
       );
     }).toList();

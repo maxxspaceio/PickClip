@@ -412,6 +412,86 @@ created: 2026-11-30T08:30:00Z
       ]);
     });
 
+    test('extracts local Markdown images and files with resolved paths', () {
+      const markdown = '''# 笔记
+
+![hero](assets/hero.png "Hero title")
+![photo](./images/photo.jpg)
+![parent](../attachments/old.webp)
+![[assets/diagram.pdf|设计图]]
+[说明文档](./docs/guide.md)
+[远程图片](https://example.com/a.png)
+`![code](assets/code.png)`
+''';
+
+      final item = importer.parse(
+        markdown,
+        fileName: 'note.md',
+        sourcePath: '/vault/工作/note.md',
+      ).single;
+
+      expect(item.metadata['attachmentReferences'], [
+        {
+          'src': 'assets/hero.png',
+          'kind': 'image',
+          'alt': 'hero',
+          'resolvedPath': '/vault/工作/assets/hero.png',
+          'mimeType': 'image/png',
+        },
+        {
+          'src': './images/photo.jpg',
+          'kind': 'image',
+          'alt': 'photo',
+          'resolvedPath': '/vault/工作/images/photo.jpg',
+          'mimeType': 'image/jpeg',
+        },
+        {
+          'src': '../attachments/old.webp',
+          'kind': 'image',
+          'alt': 'parent',
+          'resolvedPath': '/vault/attachments/old.webp',
+          'mimeType': 'image/webp',
+        },
+        {
+          'src': 'assets/diagram.pdf',
+          'kind': 'file',
+          'alt': '设计图',
+          'resolvedPath': '/vault/工作/assets/diagram.pdf',
+          'mimeType': 'application/pdf',
+        },
+        {
+          'src': './docs/guide.md',
+          'kind': 'file',
+          'alt': '说明文档',
+          'resolvedPath': '/vault/工作/docs/guide.md',
+          'mimeType': 'text/markdown',
+        },
+      ]);
+      expect(item.metadata['wikilinks'], isNull);
+    });
+
+    test('deduplicates attachment references by resolved path and ignores code',
+        () {
+      const markdown = '''![hero](assets/hero.png)
+![hero again](./assets/hero.png)
+```markdown
+![code](assets/code.png)
+```
+''';
+
+      final item = importer.parse(
+        markdown,
+        fileName: 'note.md',
+        sourcePath: '/vault/note.md',
+      ).single;
+
+      expect(item.metadata['attachmentReferences'], hasLength(1));
+      expect(
+        (item.metadata['attachmentReferences'] as List).single['resolvedPath'],
+        '/vault/assets/hero.png',
+      );
+    });
+
     test('uses first body markdown link when front matter has no URL', () {
       const markdown = '''# 无 front matter
 

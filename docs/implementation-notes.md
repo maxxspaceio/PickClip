@@ -95,8 +95,10 @@
   行为逐行导入，避免把书签列表误当成一篇笔记。
 - 当前支持用户手动选择一个或多个 `.md` 文件，也可选择文件夹递归扫描
   受支持的 Markdown、书签 HTML、JSON、CSV 与 TXT 文件；扫描会跳过
-  `.git`、`.obsidian` 等隐藏目录。附件复制与移动端 content URI 目录读取
-  仍未接入。
+  `.git`、`.obsidian` 等隐藏目录。导入解析会把正文内的本地图片、PDF 等
+  附件引用写入 `metadata.attachmentReferences`，包含原始引用、解析后的
+  源文件路径、类型与 MIME；实际字节复制、附件入库与移动端 content URI
+  目录读取仍未接入。
 - Markdown 导入后会在当前库内按 vault 相对路径、文件名和笔记标题解析
   wikilink；唯一命中写入 `resolvedItemId` / `resolvedSourcePath`，多命中
   标记为 `ambiguous` 并保留候选 ID，未命中标记为 `unresolved`。目标笔记
