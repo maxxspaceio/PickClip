@@ -18,6 +18,7 @@ import '../data/remote/supabase_client.dart';
 import '../data/remote/supabase_items_api.dart';
 import '../data/repositories/item_repository.dart';
 import '../data/sync/attachment_paths.dart';
+import '../services/attachments/attachment_upload_result.dart';
 import '../services/background/task_queue.dart';
 import '../services/ai/ai_service.dart';
 import '../services/ai/embedding_provider.dart';
@@ -2164,6 +2165,16 @@ class ClipStore extends ChangeNotifier {
   /// are opened directly and metadata-only placeholders have no URL.
   Future<Uri?> resolveAttachmentDownloadUri(Attachment attachment) =>
       _repository.resolveAttachmentDownloadUri(attachment);
+
+  /// Manually retries uploading a local attachment whose background upload
+  /// failed. Automatic retries also run during attachment reconciliation.
+  Future<AttachmentUploadResult> retryAttachmentUpload(
+    Attachment attachment,
+  ) =>
+      _repository.uploadLocalAttachment(
+        attachment,
+        userId: _auth.userId,
+      );
 
   /// Picks a file from the device, reads its bytes and attaches it to the
   /// item. Uploads to Storage when signed in; otherwise keeps a local-only row.

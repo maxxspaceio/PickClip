@@ -14,6 +14,7 @@ import '../../data/models/clip_item.dart';
 import '../../data/models/highlight.dart';
 import '../../data/sync/attachment_paths.dart';
 import '../../services/attachments/attachment_opener.dart';
+import '../../services/attachments/attachment_upload_result.dart';
 import '../../state/clip_store.dart';
 import 'highlight_selection.dart';
 import 'reader_layout.dart';
@@ -56,6 +57,7 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
   List<Attachment> _attachments = [];
   bool _attaching = false;
   String? _openingAttachmentId;
+  String? _uploadingAttachmentId;
   bool _loading = true;
   bool _loadFailed = false;
   bool _retryingFailure = false;
@@ -146,6 +148,8 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
       _restoringProgress = false;
       _highlights = [];
       _attachments = [];
+      _openingAttachmentId = null;
+      _uploadingAttachmentId = null;
       _selectedContent = null;
       _scrollProgress.value = 0;
       // The source/body flag is read per item id from [_sourceViewByItem], so
@@ -610,6 +614,38 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
     } finally {
       if (mounted) {
         setState(() => _openingAttachmentId = null);
+      }
+    }
+  }
+
+  Future<void> _uploadAttachment(Attachment attachment) async {
+    if (_uploadingAttachmentId != null) return;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _uploadingAttachmentId = attachment.id);
+    try {
+      final result = await widget.store.retryAttachmentUpload(attachment);
+      if (!mounted) return;
+      await _load();
+      if (!mounted) return;
+      final message = switch (result.status) {
+        AttachmentUploadStatus.uploaded ||
+        AttachmentUploadStatus.alreadyUploaded =>
+          '附件已上传到云端',
+        AttachmentUploadStatus.missingLocalFile => '本地附件文件已不存在',
+        AttachmentUploadStatus.unreadableLocalFile => '无法读取本地附件文件',
+        AttachmentUploadStatus.remoteUnavailable => '云端同步当前不可用，请稍后重试',
+        AttachmentUploadStatus.noLocalBytes => '该附件没有可上传的本地文件',
+        AttachmentUploadStatus.failed => '附件上传失败，将在同步时自动重试',
+      };
+      messenger.showSnackBar(SnackBar(content: Text(message)));
+    } catch (_) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        const SnackBar(content: Text('附件上传失败，请稍后重试')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _uploadingAttachmentId = null);
       }
     }
   }
@@ -1721,7 +1757,8 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                                     trailing: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        if (_openingAttachmentId == a.id)
+                                        if (_openingAttachmentId == a.id ||
+                                            _uploadingAttachmentId == a.id)
                                           const Padding(
                                             padding: EdgeInsets.all(12),
                                             child: SizedBox(
@@ -1731,7 +1768,18 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                                                   strokeWidth: 2),
                                             ),
                                           )
-                                        else
+                                        else ...[
+                                          if (a.hasLocalFile &&
+                                              widget.store.isSignedIn)
+                                            IconButton(
+                                              icon: const Icon(
+                                                Icons.cloud_upload_outlined,
+                                                size: 18,
+                                              ),
+                                              tooltip: '上传到云端',
+                                              onPressed: () =>
+                                                  _uploadAttachment(a),
+                                            ),
                                           IconButton(
                                             icon: const Icon(
                                               Icons.open_in_new,
@@ -1740,6 +1788,7 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                                             tooltip: '打开附件',
                                             onPressed: () => _openAttachment(a),
                                           ),
+                                        ],
                                         IconButton(
                                           icon: const Icon(Icons.close, size: 18),
                                           tooltip: '删除附件',

@@ -10,6 +10,7 @@ import '../models/item_revision.dart';
 import '../remote/remote_item_store.dart';
 import '../remote/supabase_items_api.dart' show SemanticMatch;
 import '../sync/attachment_paths.dart';
+import '../../services/attachments/attachment_upload_result.dart';
 import '../sync/item_conflict_merger.dart';
 
 /// Reads/writes clipped items. Local cache is the source of truth offline;
@@ -624,6 +625,94 @@ class ItemRepository {
     return attachment;
   }
 
+  /// Retries uploading bytes for an attachment whose import-time upload
+  /// failed or was interrupted. The local file is retained until its bytes
+  /// have been uploaded and the local metadata row points at Storage.
+  ///
+  /// When [syncMetadata] is false, only the binary upload and local row
+  /// update are performed; [syncAttachments] performs metadata reconciliation
+  /// in one pass and counts the resulting push.
+  Future<AttachmentUploadResult> uploadLocalAttachment(
+    Attachment attachment, {
+    String? userId,
+    bool syncMetadata = true,
+  }) async {
+    if (attachment.isUploaded) {
+      return AttachmentUploadResult.alreadyUploaded(attachment);
+    }
+    if (!attachment.hasLocalFile) {
+      return AttachmentUploadResult.noLocalBytes();
+    }
+
+    final remote = _remote;
+    if (remote == null) {
+      return AttachmentUploadResult.remoteUnavailable();
+    }
+
+    final localPath = attachment.localFilePath;
+    if (localPath == null) {
+      return AttachmentUploadResult.noLocalBytes();
+    }
+    final file = File(localPath);
+    if (!await file.exists()) {
+      return AttachmentUploadResult.missingLocalFile();
+    }
+
+    List<int> bytes;
+    try {
+      bytes = await file.readAsBytes();
+    } catch (e) {
+      lastError = e;
+      return AttachmentUploadResult.unreadableLocalFile(e);
+    }
+
+    final uid = userId ?? attachment.userId;
+    final storagePath = AttachmentPaths.buildStoragePath(
+      userId: uid,
+      itemId: attachment.itemId,
+      attachmentId: attachment.id,
+      fileName: attachment.fileName ?? 'attachment',
+    );
+
+    String? uploadedPath;
+    try {
+      uploadedPath = await remote.uploadAttachmentBytes(
+        storagePath: storagePath,
+        bytes: bytes,
+        mimeType: attachment.mimeType,
+      );
+    } catch (e) {
+      lastError = e;
+      return AttachmentUploadResult.failed(e);
+    }
+    if (uploadedPath == null || uploadedPath.trim().isEmpty) {
+      return AttachmentUploadResult.remoteUnavailable();
+    }
+
+    final updated = attachment.copyWith(
+      storagePath: uploadedPath,
+      sizeBytes: attachment.sizeBytes ?? bytes.length,
+    );
+    try {
+      await _local.saveAttachment(updated);
+    } catch (e) {
+      lastError = e;
+      return AttachmentUploadResult.failed(e);
+    }
+
+    if (syncMetadata) {
+      await _runRemote(() => remote.upsertAttachment(updated));
+    }
+
+    try {
+      if (await file.exists()) await file.delete();
+    } catch (_) {
+      // The bytes are already in Storage and the metadata row is updated;
+      // an orphaned cache file can be cleaned up later.
+    }
+    return AttachmentUploadResult.uploaded(updated);
+  }
+
   /// Active attachments for an item, newest first.
   Future<List<Attachment>> listAttachments(String itemId) =>
       _local.loadAttachments(itemId);
@@ -705,16 +794,35 @@ class ItemRepository {
       // Attachments of a soft-deleted or local-only item stay local; only
       // uploaded rows for a synced parent are backfilled to the remote.
       var pushed = 0;
+      Object? firstUploadError;
       final localItems = {for (final e in await _local.loadItems()) e.id: e};
-      for (final a in localRows) {
+      for (final initial in localRows) {
+        var a = initial;
         final parent = localItems[a.itemId];
         if (parent == null || parent.isDeleted || isLocalOnly(parent)) continue;
+
+        // Import-time upload failures leave a readable file:// row. Retry the
+        // binary upload before reconciling its metadata; missing files and
+        // upload failures stay local and are retried on the next sync.
+        if (a.hasLocalFile) {
+          final upload = await uploadLocalAttachment(
+            a,
+            userId: parent.userId,
+            syncMetadata: false,
+          );
+          if (upload.attachment != null) {
+            a = upload.attachment!;
+          } else if (upload.error != null && firstUploadError == null) {
+            firstUploadError = upload.error;
+          }
+        }
+
         if (!remoteIds.contains(a.id) && a.isUploaded) {
           await remote.upsertAttachment(a);
           pushed++;
         }
       }
-      lastError = null;
+      lastError = firstUploadError;
       return pushed;
     } catch (e) {
       lastError = e;

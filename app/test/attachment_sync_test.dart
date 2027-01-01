@@ -11,6 +11,7 @@ import 'package:pickclip/data/remote/supabase_items_api.dart'
     show SemanticMatch;
 import 'package:pickclip/data/repositories/item_repository.dart';
 import 'package:pickclip/data/sync/attachment_paths.dart';
+import 'package:pickclip/services/attachments/attachment_upload_result.dart';
 
 class _FakeLocalStore implements LocalStore {
   final Map<String, ClipItem> _rows = {};
@@ -168,7 +169,10 @@ class _FakeRemote implements RemoteItemStore {
 
   final List<Attachment> pushed = [];
   final List<Attachment> remoteAttachments = [];
+  final List<String> uploadedPaths = [];
+  final List<List<int>> uploadedBytes = [];
   bool failAttachments = false;
+  bool failUploadBytes = false;
   bool uploadSupported = true;
   String? signedUrl = 'https://example.com/signed';
   bool failSignedUrl = false;
@@ -224,8 +228,12 @@ class _FakeRemote implements RemoteItemStore {
     required List<int> bytes,
     String? mimeType,
   }) async {
-    if (failAttachments) throw Exception('network down');
+    if (failAttachments || failUploadBytes) {
+      throw Exception('network down');
+    }
     if (!uploadSupported) return null;
+    uploadedPaths.add(storagePath);
+    uploadedBytes.add(bytes);
     return storagePath;
   }
 
@@ -495,6 +503,147 @@ void main() {
 
       expect(pushed, 0);
       expect(remote.pushed, isEmpty);
+    });
+
+    test('syncAttachments retries readable file:// attachment bytes',
+        () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'pickclip-attachment-retry',
+      );
+      addTearDown(() {
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+      final file = File('${tempDir.path}/imported.png')
+        ..writeAsBytesSync([1, 2, 3]);
+
+      final local = _FakeLocalStore();
+      final remote = _FakeRemote();
+      await local.saveItems([_item('item-1')]);
+      await local.saveAttachment(
+        _att(
+          'local-a1',
+          'item-1',
+          'imported.png',
+          storagePath: AttachmentPaths.localFileUri(file.path),
+        ),
+      );
+      final repo = ItemRepository(local: local, remote: remote);
+
+      final pushed = await repo.syncAttachments();
+
+      expect(pushed, 1);
+      expect(remote.uploadedPaths.single, startsWith('user-1/item-1/local-a1-'));
+      expect(remote.uploadedBytes.single, [1, 2, 3]);
+      expect(await file.exists(), isFalse);
+      final saved = (await local.loadAttachments('item-1')).single;
+      expect(saved.isUploaded, isTrue);
+      expect(saved.storagePath, remote.uploadedPaths.single);
+      expect(remote.pushed.single.id, saved.id);
+    });
+
+    test('syncAttachments keeps file:// row when local bytes are missing',
+        () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'pickclip-attachment-missing',
+      );
+      addTearDown(() {
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+      final missing = File('${tempDir.path}/missing.png');
+
+      final local = _FakeLocalStore();
+      final remote = _FakeRemote();
+      await local.saveItems([_item('item-1')]);
+      await local.saveAttachment(
+        _att(
+          'local-missing',
+          'item-1',
+          'missing.png',
+          storagePath: AttachmentPaths.localFileUri(missing.path),
+        ),
+      );
+      final repo = ItemRepository(local: local, remote: remote);
+
+      final pushed = await repo.syncAttachments();
+
+      expect(pushed, 0);
+      expect(remote.uploadedPaths, isEmpty);
+      expect(remote.pushed, isEmpty);
+      final saved = (await local.loadAttachments('item-1')).single;
+      expect(saved.hasLocalFile, isTrue);
+    });
+
+    test('syncAttachments retains local file after upload failure', () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'pickclip-attachment-upload-failure',
+      );
+      addTearDown(() {
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+      final file = File('${tempDir.path}/imported.png')
+        ..writeAsBytesSync([1, 2, 3]);
+
+      final local = _FakeLocalStore();
+      final remote = _FakeRemote()..failUploadBytes = true;
+      await local.saveItems([_item('item-1')]);
+      await local.saveAttachment(
+        _att(
+          'local-failed',
+          'item-1',
+          'imported.png',
+          storagePath: AttachmentPaths.localFileUri(file.path),
+        ),
+      );
+      final repo = ItemRepository(local: local, remote: remote);
+
+      final pushed = await repo.syncAttachments();
+
+      expect(pushed, 0);
+      expect(await file.exists(), isTrue);
+      final saved = (await local.loadAttachments('item-1')).single;
+      expect(saved.hasLocalFile, isTrue);
+      expect(repo.lastError, isNotNull);
+    });
+
+    test('uploadLocalAttachment reports non-file and unavailable states',
+        () async {
+      final local = _FakeLocalStore();
+      final remote = _FakeRemote();
+      final repo = ItemRepository(local: local, remote: remote);
+      final uploaded = _att('remote-a1', 'item-1', '云端.png');
+      final placeholder = _att(
+        'placeholder-a1',
+        'item-1',
+        '等待.png',
+        storagePath: AttachmentPaths.localPath('placeholder-a1'),
+      );
+
+      expect(
+        await repo.uploadLocalAttachment(uploaded),
+        isA<AttachmentUploadResult>()
+            .having((r) => r.status, 'status',
+                AttachmentUploadStatus.alreadyUploaded),
+      );
+      expect(
+        await repo.uploadLocalAttachment(placeholder),
+        isA<AttachmentUploadResult>()
+            .having((r) => r.status, 'status',
+                AttachmentUploadStatus.noLocalBytes),
+      );
+
+      final offlineRepo = ItemRepository(local: local);
+      final localFile = _att(
+        'local-a1',
+        'item-1',
+        '本地.png',
+        storagePath: AttachmentPaths.localFileUri('/tmp/does-not-exist.png'),
+      );
+      expect(
+        await offlineRepo.uploadLocalAttachment(localFile),
+        isA<AttachmentUploadResult>()
+            .having((r) => r.status, 'status',
+                AttachmentUploadStatus.remoteUnavailable),
+      );
     });
 
     test('syncAttachments skips local-only placeholder rows', () async {
