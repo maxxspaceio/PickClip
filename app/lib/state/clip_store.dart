@@ -2160,6 +2160,11 @@ class ClipStore extends ChangeNotifier {
   Future<List<Attachment>> listAttachments(String itemId) =>
       _repository.listAttachments(itemId);
 
+  /// Resolves a short-lived download URL for a cloud attachment. Local files
+  /// are opened directly and metadata-only placeholders have no URL.
+  Future<Uri?> resolveAttachmentDownloadUri(Attachment attachment) =>
+      _repository.resolveAttachmentDownloadUri(attachment);
+
   /// Picks a file from the device, reads its bytes and attaches it to the
   /// item. Uploads to Storage when signed in; otherwise keeps a local-only row.
   /// Returns the created attachment, or null if the user cancelled.

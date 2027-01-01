@@ -237,6 +237,12 @@ class _FakeRemote implements RemoteItemStore {
     required List<int> bytes,
     String? mimeType,
   }) async => storagePath;
+
+  @override
+  Future<String?> createAttachmentSignedUrl(
+    String storagePath, {
+    int expiresInSeconds = 3600,
+  }) async => null;
 }
 
 ClipItem _item(String id) {

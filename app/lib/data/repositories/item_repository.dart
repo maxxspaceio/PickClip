@@ -628,6 +628,26 @@ class ItemRepository {
   Future<List<Attachment>> listAttachments(String itemId) =>
       _local.loadAttachments(itemId);
 
+  /// Resolves a readable URL for an uploaded attachment. Local file URIs are
+  /// handled directly by the UI opener; metadata-only placeholders return
+  /// null because their bytes were never persisted.
+  Future<Uri?> resolveAttachmentDownloadUri(Attachment attachment) async {
+    if (!attachment.isUploaded) return null;
+    try {
+      final url = await _remote?.createAttachmentSignedUrl(
+        attachment.storagePath,
+      );
+      if (url == null || url.trim().isEmpty) return null;
+      final uri = Uri.tryParse(url);
+      if (uri == null || !uri.hasScheme || !uri.host.isNotEmpty) {
+        return null;
+      }
+      return uri;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Hard-deletes the attachment locally and soft-deletes it on the remote.
   /// App-managed local files are removed best-effort after their metadata row
   /// is deleted.

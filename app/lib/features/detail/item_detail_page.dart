@@ -13,6 +13,7 @@ import '../../data/models/attachment.dart';
 import '../../data/models/clip_item.dart';
 import '../../data/models/highlight.dart';
 import '../../data/sync/attachment_paths.dart';
+import '../../services/attachments/attachment_opener.dart';
 import '../../state/clip_store.dart';
 import 'highlight_selection.dart';
 import 'reader_layout.dart';
@@ -54,6 +55,7 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
   List<Highlight> _highlights = [];
   List<Attachment> _attachments = [];
   bool _attaching = false;
+  String? _openingAttachmentId;
   bool _loading = true;
   bool _loadFailed = false;
   bool _retryingFailure = false;
@@ -578,6 +580,38 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
     if (confirmed != true) return;
     await widget.store.deleteAttachment(a.id);
     await _load();
+  }
+
+  Future<void> _openAttachment(Attachment attachment) async {
+    if (_openingAttachmentId != null) return;
+    setState(() => _openingAttachmentId = attachment.id);
+    final opener = AttachmentOpener(
+      resolveRemoteUrl: widget.store.resolveAttachmentDownloadUri,
+    );
+    try {
+      final result = await opener.open(attachment);
+      if (!mounted || result.isOpened) return;
+      final message = switch (result.status) {
+        AttachmentOpenStatus.missingLocalFile => '本地附件文件已不存在',
+        AttachmentOpenStatus.remoteUrlUnavailable =>
+          '暂时无法获取云端附件链接，请稍后重试',
+        AttachmentOpenStatus.unsupported => '该附件只有元数据，文件尚未同步到本机',
+        AttachmentOpenStatus.launchFailed => '没有可打开此附件的应用',
+        AttachmentOpenStatus.opened => '',
+      };
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message)),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('附件打开失败，请稍后重试')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _openingAttachmentId = null);
+      }
+    }
   }
 
   /// Shared confirmation dialog used by the main item, highlight and
@@ -1662,6 +1696,7 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                                 for (final a in _attachments)
                                   ListTile(
                                     contentPadding: EdgeInsets.zero,
+                                    onTap: () => _openAttachment(a),
                                     leading: Icon(
                                       a.kind == 'image'
                                           ? Icons.image_outlined
@@ -1676,12 +1711,42 @@ class _ItemDetailPageState extends State<ItemDetailPage> {
                                         a.mimeType!,
                                       if (a.sizeBytes != null)
                                         AttachmentPaths.formatSize(a.sizeBytes),
-                                      if (!a.isUploaded) '本地未上传',
+                                      if (a.hasLocalFile)
+                                        '本机文件'
+                                      else if (a.isUploaded)
+                                        '云端附件'
+                                      else
+                                        '等待文件同步',
                                     ].join(' · ')),
-                                    trailing: IconButton(
-                                      icon: const Icon(Icons.close, size: 18),
-                                      tooltip: '删除附件',
-                                      onPressed: () => _confirmDeleteAttachment(a),
+                                    trailing: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (_openingAttachmentId == a.id)
+                                          const Padding(
+                                            padding: EdgeInsets.all(12),
+                                            child: SizedBox(
+                                              width: 18,
+                                              height: 18,
+                                              child: CircularProgressIndicator(
+                                                  strokeWidth: 2),
+                                            ),
+                                          )
+                                        else
+                                          IconButton(
+                                            icon: const Icon(
+                                              Icons.open_in_new,
+                                              size: 18,
+                                            ),
+                                            tooltip: '打开附件',
+                                            onPressed: () => _openAttachment(a),
+                                          ),
+                                        IconButton(
+                                          icon: const Icon(Icons.close, size: 18),
+                                          tooltip: '删除附件',
+                                          onPressed: () =>
+                                              _confirmDeleteAttachment(a),
+                                        ),
+                                      ],
                                     ),
                                   ),
                             ],

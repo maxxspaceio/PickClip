@@ -304,6 +304,16 @@ class SupabaseItemsApi implements RemoteItemStore {
     return storagePath;
   }
 
+  @override
+  Future<String> createAttachmentSignedUrl(
+    String storagePath, {
+    int expiresInSeconds = 3600,
+  }) {
+    return _client.storage
+        .from('attachments')
+        .createSignedUrl(storagePath, expiresInSeconds);
+  }
+
   /// pgvector accepts a bracketed comma-separated literal, e.g. [0.1,0.2].
   static String _vectorLiteral(List<double> v) =>
       '[${v.map((e) => e.toString()).join(',')}]';

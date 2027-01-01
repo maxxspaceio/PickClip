@@ -78,4 +78,11 @@ abstract class RemoteItemStore {
     required List<int> bytes,
     String? mimeType,
   }) async => null;
+
+  /// Creates a short-lived URL for reading a private Storage attachment.
+  /// Returns null when the backend or auth state does not support it.
+  Future<String?> createAttachmentSignedUrl(
+    String storagePath, {
+    int expiresInSeconds = 3600,
+  }) async => null;
 }

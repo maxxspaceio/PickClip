@@ -10,6 +10,7 @@ import 'package:pickclip/data/remote/remote_item_store.dart';
 import 'package:pickclip/data/remote/supabase_items_api.dart'
     show SemanticMatch;
 import 'package:pickclip/data/repositories/item_repository.dart';
+import 'package:pickclip/data/sync/attachment_paths.dart';
 
 class _FakeLocalStore implements LocalStore {
   final Map<String, ClipItem> _rows = {};
@@ -169,6 +170,8 @@ class _FakeRemote implements RemoteItemStore {
   final List<Attachment> remoteAttachments = [];
   bool failAttachments = false;
   bool uploadSupported = true;
+  String? signedUrl = 'https://example.com/signed';
+  bool failSignedUrl = false;
 
   @override
   Future<List<ClipItem>> fetchItems({int? sinceMs}) async => [];
@@ -224,6 +227,15 @@ class _FakeRemote implements RemoteItemStore {
     if (failAttachments) throw Exception('network down');
     if (!uploadSupported) return null;
     return storagePath;
+  }
+
+  @override
+  Future<String?> createAttachmentSignedUrl(
+    String storagePath, {
+    int expiresInSeconds = 3600,
+  }) async {
+    if (failSignedUrl) throw Exception('signed URL unavailable');
+    return signedUrl;
   }
 
   @override
@@ -316,6 +328,43 @@ void main() {
         expect(list.first.fileName, '截图.png');
       },
     );
+
+    test('resolveAttachmentDownloadUri handles remote, local and failure',
+        () async {
+      final local = _FakeLocalStore();
+      final remote = _FakeRemote();
+      final repo = ItemRepository(local: local, remote: remote);
+      final uploaded = _att(
+        'remote-a1',
+        'item-1',
+        '截图.png',
+        storagePath: 'user-1/item-1/remote-a1-截图.png',
+      );
+
+      expect(
+        await repo.resolveAttachmentDownloadUri(uploaded),
+        Uri.parse('https://example.com/signed'),
+      );
+
+      final localFile = _att(
+        'local-a1',
+        'item-1',
+        'note.md',
+        storagePath: AttachmentPaths.localFileUri('/tmp/note.md'),
+      );
+      expect(await repo.resolveAttachmentDownloadUri(localFile), isNull);
+
+      final placeholder = _att(
+        'placeholder-a1',
+        'item-1',
+        'note.md',
+        storagePath: AttachmentPaths.localPath('placeholder-a1'),
+      );
+      expect(await repo.resolveAttachmentDownloadUri(placeholder), isNull);
+
+      remote.failSignedUrl = true;
+      expect(await repo.resolveAttachmentDownloadUri(uploaded), isNull);
+    });
 
     test('removes the copied local file after its bytes upload successfully',
         () async {
